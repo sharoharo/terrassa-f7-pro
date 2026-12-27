@@ -6,7 +6,7 @@
  *   - data:     IndexedDB status, Exportar/Importar JSON, preparado Supabase y reset
  */
 
-import { COMPETITION_PROFILES, PLAYER_STATUS_META } from '../data/defaults.js';
+import { APP_VERSION, COMPETITION_PROFILES, PLAYER_STATUS_META } from '../data/defaults.js';
 import { escapeHtml } from '../utils/ids.js';
 import { icon } from '../hud/icons.js';
 
@@ -34,7 +34,7 @@ export function renderConfigView(container, store) {
       <header class="cfg-head">
         <div>
           <h1>Configuración · ${escapeHtml(match.homeName)} vs ${escapeHtml(match.rival.name)}</h1>
-          <p class="muted-xs">Normativa F7, matriz de plantilla, pesos del motor y scouting rival</p>
+          <p class="muted-xs">Terrassa F7 Pro <strong>${APP_VERSION}</strong> · Normativa F7, matriz de plantilla, pesos del motor y scouting rival</p>
         </div>
         <button type="button" class="btn-secondary" data-action="config:close">${icon('close', 'hud-ico-sm')}<span>Volver</span></button>
       </header>
@@ -243,8 +243,25 @@ function buildDataTab(store) {
   return `
     <div class="cfg-grid-2">
       <div class="cfg-card">
+        <h2>Asistente de voz (offline es-ES)</h2>
+        <div class="chip-row">
+          <button type="button" class="chip-btn ${store.state.voice.mode === 'off' ? 'is-active' : ''}" data-action="voice:mode:off">Voz: Off</button>
+          <button type="button" class="chip-btn ${store.state.voice.mode === 'alerts' ? 'is-active' : ''}" data-action="voice:mode:alerts">Alertas</button>
+          <button type="button" class="chip-btn ${store.state.voice.mode === 'all' ? 'is-active' : ''}" data-action="voice:mode:all">Todo</button>
+        </div>
+        <label class="cfg-switch">
+          <input type="checkbox" data-voice-mute-explain ${store.state.voice.muteInExplain ? 'checked' : ''} />
+          <span>Silenciar alertas automáticas en Modo Explicación (las consultas siguen activas)</span>
+        </label>
+        <p class="muted-xs">Pulsa <strong>Mic</strong> para comandos push-to-talk o abre la guía rápida con ejemplos probables en 1 toque.</p>
+        <button type="button" class="btn-secondary full-w" data-action="drawer:voiceHelp">
+          ${icon('help', 'hud-ico-sm')}<span>Ver guía de comandos de voz</span>
+        </button>
+      </div>
+
+      <div class="cfg-card">
         <h2>Persistencia Local-First (Fase 1)</h2>
-        <p class="muted-xs">Motor activo: <strong>${escapeHtml(storageDriver)}</strong> · Offline PWA listo.</p>
+        <p class="muted-xs">Versión: <strong>Terrassa F7 Pro ${APP_VERSION}</strong> · Motor: <strong>${escapeHtml(storageDriver)}</strong> · Offline PWA listo.</p>
         <p class="muted-xs">Entidades preparadas para Supabase (Auth + RLS + JSONB):</p>
         <div class="code-meta">
           <div>match.id: <code>${escapeHtml(match.id)}</code></div>

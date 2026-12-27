@@ -12,7 +12,7 @@ import { icon } from '../hud/icons.js';
 
 export function renderPartNotes(container, store) {
   const { state } = store;
-  if (!PART_IDS.includes(state.mode)) {
+  if (!PART_IDS.includes(state.mode) || state.ui.explainMode) {
     container.innerHTML = '';
     return;
   }

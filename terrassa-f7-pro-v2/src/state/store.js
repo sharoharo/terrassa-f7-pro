@@ -81,6 +81,10 @@ export function createInitialMatchDoc(teamId = DEFAULT_TEAM_ID) {
       status: '1',      // '1' | '2' | '3' | '4' | 'FIN'
       premises: 'Salida limpia por banda derecha si el rival presiona alto. Presión 5s tras pérdida.',
 
+      // Estructuras robustas requeridas para marcador y cronómetro real
+      score: { team: 2, rival: 0 },
+      clock: { period: 1, elapsedSec: 0, running: false, lastTickAt: null },
+
       competitionRules: rules,
       lineupWeights: deepClone(DEFAULT_LINEUP_WEIGHTS),
 
@@ -164,7 +168,7 @@ export class SidelineStore {
     this.state = {
       mode: 'tactic', // 'tactic' | 'part1' | 'part2' | 'part3' | 'part4' | 'config'
       previousMode: 'tactic',
-      orientation: 'landscape', // 'landscape' | 'portrait'
+      orientation: 'portrait', // orientación vertical permanente
       storageDriver: 'pending',
 
       match: createInitialMatchDoc(),
@@ -178,10 +182,10 @@ export class SidelineStore {
         activeMoment: null,
       },
 
-      timer: {
-        seconds: 0,
-        running: false,
-        lastTickAt: null,
+      voice: {
+        mode: 'alerts', // 'off' | 'alerts' | 'all'
+        muteInExplain: true,
+        listening: false,
       },
 
       tool: {
@@ -194,10 +198,17 @@ export class SidelineStore {
         selectedVectorId: null,
         selectedTokenId: null,
         benchSwapPlayerId: null,
-        activeDrawer: null, // null | 'lineup' | 'playbook' | 'squad' | 'rivalStyle' | 'goal' | 'moreTools'
+        activeDrawer: null, // null | 'lineup' | 'playbook' | 'rivalStyle' | 'goal' | 'moreTools'
         strategyExpanded: false,
         configTab: 'rules', // 'rules' | 'squad' | 'scouting' | 'data'
         blueCardPrompt: null, // { playerId, slot, tokenId, partId }
+        explainMode: false,
+        explainLocked: true, // candado táctil activo por defecto en Modo Explicación
+        explainNotesOpen: false,
+        rivalHidden: false,
+        activePlaybookId: null,
+        activeStepIndex: 0,
+        criticalUndo: null, // { label, kind }
       },
     };
   }
@@ -208,7 +219,17 @@ export class SidelineStore {
 
     const savedMatch = await this.storage.loadActiveMatch();
     if (savedMatch && savedMatch.tacticBoard && savedMatch.parts) {
+      // Ensure score and clock exist even on records saved before this upgrade
+      savedMatch.score = savedMatch.score || { team: 0, rival: 0 };
+      savedMatch.clock = {
+        period: 1,
+        elapsedSec: 0,
+        running: false,
+        lastTickAt: null,
+        ...(savedMatch.clock || {}),
+      };
       this.state.match = savedMatch;
+      this.syncScoreFromParts();
     } else {
       await this.storage.saveMatch(this.state.match);
     }
@@ -281,18 +302,46 @@ export class SidelineStore {
     return this.state.match.players.filter((p) => !onPitch.has(p.id));
   }
 
-  getTotalScores() {
-    let home = 0;
-    let away = 0;
+  syncScoreFromParts() {
+    let team = 0;
+    let rival = 0;
     PART_IDS.forEach((pid) => {
       const part = this.state.match.parts[pid];
       if (!part) return;
       (part.goals || []).forEach((g) => {
-        if (g.team === 'home') home += 1;
-        else away += 1;
+        if (g.team === 'home') team += 1;
+        else rival += 1;
       });
     });
-    return { home, away };
+    this.state.match.score = { team, rival };
+    return this.state.match.score;
+  }
+
+  getScore() {
+    return this.syncScoreFromParts();
+  }
+
+  getTotalScores() {
+    const s = this.syncScoreFromParts();
+    return { home: s.team, away: s.rival };
+  }
+
+  getLiveElapsedSec() {
+    const c = this.state.match.clock || { elapsedSec: 0, running: false, lastTickAt: null };
+    return (Number(c.elapsedSec) || 0) + (c.running && c.lastTickAt ? Math.max(0, (Date.now() - c.lastTickAt) / 1000) : 0);
+  }
+
+  findHomePlayerByDorsal(num) {
+    const n = Number(num);
+    if (!Number.isFinite(n)) return null;
+    return this.state.match.players.find((p) => Number(p.number) === n) || null;
+  }
+
+  findRivalTokenByDorsal(num) {
+    const n = Number(num);
+    if (!Number.isFinite(n)) return null;
+    const away = this.getActiveBoard().awayTokens || [];
+    return away.find((t, idx) => Number(t.number || idx + 1) === n) || null;
   }
 
   getWarnings() {
@@ -413,11 +462,110 @@ export class SidelineStore {
     this.notify('strategy', false);
   }
 
-  setOrientation(orientation) {
-    if (this.state.orientation !== orientation) {
-      this.state.orientation = orientation;
-      this.notify('orientation', false);
+  setOrientation() {
+    // Orientación vertical permanente
+    this.state.orientation = 'portrait';
+  }
+
+  // ---- Modo Explicación & Visibilidad Rival ----
+  setExplainMode(active) {
+    const next = Boolean(active);
+    this.state.ui.explainMode = next;
+    if (next) {
+      this.state.ui.explainLocked = true; // candado táctil anti-arrastre por defecto
+      this.state.ui.selectedVectorId = null;
+      this.state.ui.selectedTokenId = null;
+      this.state.ui.activeDrawer = null;
+      this.state.ui.strategyExpanded = false;
+      this.state.ui.blueCardPrompt = null;
+      this.state.tool.active = 'move';
     }
+    this.notify('explain', false);
+  }
+
+  toggleExplainMode() {
+    this.setExplainMode(!this.state.ui.explainMode);
+  }
+
+  toggleExplainLocked() {
+    this.state.ui.explainLocked = !this.state.ui.explainLocked;
+    this.notify('explain', false);
+  }
+
+  toggleExplainNotes() {
+    this.state.ui.explainNotesOpen = !this.state.ui.explainNotesOpen;
+    this.notify('explain', false);
+  }
+
+  setRivalHidden(hidden) {
+    this.state.ui.rivalHidden = Boolean(hidden);
+    if (this.state.ui.rivalHidden && this.state.ui.selectedTokenId?.startsWith('riv_')) {
+      this.state.ui.selectedTokenId = null;
+    }
+    this.notify('overlay', false);
+  }
+
+  toggleRivalHidden() {
+    this.setRivalHidden(!this.state.ui.rivalHidden);
+  }
+
+  // ---- Voz ----
+  setVoiceMode(mode) {
+    if (!['off', 'alerts', 'all'].includes(mode)) return;
+    this.state.voice.mode = mode;
+    this.notify('voice', false);
+  }
+
+  toggleVoiceMuteInExplain() {
+    this.state.voice.muteInExplain = !this.state.voice.muteInExplain;
+    this.notify('voice', false);
+  }
+
+  setVoiceListening(flag) {
+    this.state.voice.listening = Boolean(flag);
+    this.notify('voice', false);
+  }
+
+  setCriticalUndo(payload) {
+    this.state.ui.criticalUndo = payload;
+    this.notify('critical', false);
+  }
+
+  // ---- Playbook Steps (Paso X/Y) ----
+  getActivePlayStepInfo() {
+    const playId = this.state.ui.activePlaybookId;
+    if (!playId) return null;
+    const play = this.state.playbook.find((p) => p.id === playId);
+    if (!play || !play.steps?.length) return null;
+    const idx = Math.max(0, Math.min(this.state.ui.activeStepIndex || 0, play.steps.length - 1));
+    return { play, index: idx, total: play.steps.length, step: play.steps[idx] };
+  }
+
+  getCurrentExplainNote() {
+    const stepInfo = this.getActivePlayStepInfo();
+    if (stepInfo?.step?.note) return stepInfo.step.note;
+    if (stepInfo?.play?.notes) return stepInfo.play.notes;
+    const part = this.getCurrentPart();
+    if (part?.notes) return part.notes;
+    const nextPart = this.state.match.parts[`part${Math.min(4, (this.state.match.clock?.period || 1))}`];
+    if (nextPart?.notes) return nextPart.notes;
+    return this.state.match.premises || 'Sin notas guardadas.';
+  }
+
+  prevPlayStep() {
+    const info = this.getActivePlayStepInfo();
+    if (!info) return null;
+    const nextIdx = (info.index - 1 + info.total) % info.total;
+    this.applyPlayToActiveBoard(info.play.id, nextIdx);
+    return { index: nextIdx, total: info.total, label: info.play.steps[nextIdx]?.label || `Paso ${nextIdx + 1}` };
+  }
+
+  nextPlayStep() {
+    const info = this.getActivePlayStepInfo();
+    if (!info) return null;
+    const nextIdx = (info.index + 1) % info.total;
+    this.applyPlayToActiveBoard(info.play.id, nextIdx);
+    return { index: nextIdx, total: info.total, label: info.play.steps[nextIdx]?.label || `Paso ${nextIdx + 1}` };
   }
 
   // ---- Overlays & Moments ----
@@ -479,34 +627,67 @@ export class SidelineStore {
     }
   }
 
-  // ---- Formations ----
+  // ---- Formations (sin reintroducir jugadores sancionados/lesionados) ----
   applyFormation(formationId) {
     const form = FORMATIONS[formationId] || FORMATIONS['3-3'];
     const board = this.getActiveBoard();
+    const rules = this.state.match.competitionRules;
     this.pushHistory();
 
-    const gkId = board.homeTokens.find((t) => t.slot === 'P')?.playerId || 'p_akon';
-    const others = board.homeTokens.map((t) => t.playerId).filter((id) => id && id !== gkId);
+    const isEligible = (pid) => {
+      const p = this.getPlayerById(pid);
+      if (!p) return false;
+      if (p.status === 'injured' || p.status === 'red_card') return false;
+      if (p.status === 'blue_card' && rules?.blueCard?.locksRestOfMatch !== false) return false;
+      return true;
+    };
+
+    const currentIds = board.homeTokens.map((t) => t.playerId).filter((id) => id && isEligible(id));
+    const currentSet = new Set(currentIds);
+    // Fill missing spots only from eligible bench players
+    const benchFill = this.state.match.players
+      .filter((p) => !currentSet.has(p.id) && isEligible(p.id))
+      .map((p) => p.id);
+
+    const gkCandidate =
+      board.homeTokens.find((t) => t.slot === 'P' && t.playerId && isEligible(t.playerId))?.playerId ||
+      currentIds.find((id) => this.getPlayerById(id)?.isGK) ||
+      benchFill.find((id) => this.getPlayerById(id)?.isGK) ||
+      currentIds[0] ||
+      null;
+
+    const pool = [...currentIds, ...benchFill].filter((id) => id && id !== gkCandidate);
 
     board.formationId = form.id;
     board.homeTokens = form.positions.map((pos, idx) => ({
       id: `home_${pos.slot}_${idx}`,
       team: 'home',
       slot: pos.slot,
-      playerId: pos.slot === 'P' ? gkId : others.shift() || null,
+      playerId: pos.slot === 'P' ? gkCandidate : pool.shift() || null,
       x: pos.x,
       y: pos.y,
     }));
     this.notify('formation');
   }
 
-  // ---- Rival Reading & Threats ----
+  // ---- Rival Reading & Threats (preserva tags de peligro al cambiar esquema) ----
   setRivalFormation(formationId) {
     this.state.match.rival.formation = formationId;
     if (formationId !== 'free') {
       const board = this.getActiveBoard();
       this.pushHistory();
-      board.awayTokens = buildRivalPositions(formationId, this.state.match.rival.orientationFlipped);
+      const prevTokens = board.awayTokens || [];
+      const prevThreats = this.state.match.rival.threats || [];
+      const nextTokens = buildRivalPositions(formationId, this.state.match.rival.orientationFlipped);
+      // Keep threat ids/dorsals matched 1:1
+      board.awayTokens = nextTokens.map((t, idx) => ({
+        ...t,
+        id: prevTokens[idx]?.id || t.id,
+        number: prevTokens[idx]?.number || idx + 1,
+      }));
+      this.state.match.rival.threats = prevThreats.filter((th) =>
+        board.awayTokens.some((t) => t.id === th.pieceId)
+      );
     }
     this.notify('rival');
   }
@@ -928,6 +1109,8 @@ export class SidelineStore {
     board.ball = resolved.ball;
     board.vectors = resolved.drawings;
     this.state.overlays.activeMoment = play.phase || null;
+    this.state.ui.activePlaybookId = play.id;
+    this.state.ui.activeStepIndex = Math.max(0, Math.min(stepIndex, (play.steps?.length || 1) - 1));
 
     if (PART_IDS.includes(this.state.mode)) {
       board.briefingPlayId = play.id;
@@ -985,6 +1168,10 @@ export class SidelineStore {
 
   deletePlay(playId) {
     this.state.playbook = this.state.playbook.filter((p) => p.id !== playId);
+    if (this.state.ui.activePlaybookId === playId) {
+      this.state.ui.activePlaybookId = null;
+      this.state.ui.activeStepIndex = 0;
+    }
     this.storage.savePlaybook(this.state.playbook).catch(() => {});
     this.notify('playbook');
   }
@@ -997,6 +1184,17 @@ export class SidelineStore {
     this.schedulePersist();
   }
 
+  addQuickNote(text) {
+    const clean = String(text || '').trim();
+    if (!clean) return null;
+    const part = this.getCurrentPart() || this.state.match.parts[`part${this.state.match.clock?.period || 1}`];
+    if (!part) return null;
+    const prefix = part.notes && part.notes.trim() ? `${part.notes.trim()}\n` : '';
+    part.notes = `${prefix}- ${clean}`;
+    this.notify('notes');
+    return part;
+  }
+
   togglePartNotes(partId) {
     const part = this.state.match.parts[partId];
     if (!part) return;
@@ -1005,65 +1203,145 @@ export class SidelineStore {
   }
 
   addGoal({ partId, team, playerId = null, minute = null }) {
-    const targetId = PART_IDS.includes(partId) ? partId : `part${['1', '2', '3', '4'].includes(this.state.match.status) ? this.state.match.status : '1'}`;
+    const periodNum = this.state.match.clock?.period || 1;
+    const targetId = PART_IDS.includes(partId) ? partId : `part${periodNum}`;
     const part = this.state.match.parts[targetId];
-    if (!part) return;
-    const min = minute !== null && minute !== '' ? Number(minute) : Math.max(1, Math.ceil((this.state.timer.seconds || 60) / 60));
+    if (!part) return null;
+    const liveSec = this.getLiveElapsedSec();
+    const min = minute !== null && minute !== '' ? Number(minute) : Math.max(1, Math.ceil((liveSec || 60) / 60));
     const player = playerId ? this.getPlayerById(playerId) : null;
-    part.goals.push(
-      stampEntity(
-        {
-          team,
-          playerId: team === 'home' ? player?.id || null : null,
-          playerName: team === 'home' ? player?.name || 'Gol' : this.state.match.rival.name,
-          minute: min,
-        },
-        this.state.match.team_id
-      )
+    const goal = stampEntity(
+      {
+        team,
+        playerId: team === 'home' ? player?.id || null : null,
+        playerName: team === 'home' ? player?.name || 'Gol' : this.state.match.rival.name,
+        minute: min,
+      },
+      this.state.match.team_id
     );
+    part.goals.push(goal);
+    this.syncScoreFromParts();
     this.notify('goal');
+    return { partId: targetId, goal };
   }
 
   removeGoal(partId, goalId) {
     const part = this.state.match.parts[partId];
     if (!part) return;
     part.goals = part.goals.filter((g) => g.id !== goalId);
+    this.syncScoreFromParts();
     this.notify('goal');
   }
 
-  // ---- Timer ----
+  undoLastGoal() {
+    const active = this.getCurrentPart();
+    const order = active
+      ? [active.id, ...PART_IDS.slice().reverse().filter((id) => id !== active.id)]
+      : PART_IDS.slice().reverse();
+    for (const pid of order) {
+      const part = this.state.match.parts[pid];
+      if (part?.goals?.length) {
+        const removed = part.goals.pop();
+        this.syncScoreFromParts();
+        this.notify('goal');
+        return removed;
+      }
+    }
+    return null;
+  }
+
+  // ---- Robust Wall-Clock Timer & Period Control ----
   setMatchStatus(seg) {
     this.state.match.status = seg;
     this.notify('matchStatus');
   }
 
+  pauseClock() {
+    const c = this.state.match.clock;
+    if (!c.running) return;
+    c.elapsedSec = this.getLiveElapsedSec();
+    c.running = false;
+    c.lastTickAt = null;
+    this.notify('timer');
+  }
+
+  resumeClock() {
+    const c = this.state.match.clock;
+    if (c.running) return;
+    c.running = true;
+    c.lastTickAt = Date.now();
+    this.notify('timer');
+  }
+
   toggleTimer() {
-    if (this.state.timer.running) {
-      this.state.timer.running = false;
-      this.state.timer.lastTickAt = null;
-    } else {
-      this.state.timer.running = true;
-      this.state.timer.lastTickAt = Date.now();
+    if (this.state.match.clock.running) this.pauseClock();
+    else this.resumeClock();
+  }
+
+  startPeriod(periodNum) {
+    const p = Math.max(1, Math.min(4, Number(periodNum) || 1));
+    this.state.match.clock = {
+      period: p,
+      elapsedSec: 0,
+      running: true,
+      lastTickAt: Date.now(),
+    };
+    this.state.match.status = String(p);
+    this.state.mode = `part${p}`;
+    this.state.ui.activeDrawer = null;
+
+    // Evaluate quick readiness warnings (missing GK or empty slots)
+    const part = this.state.match.parts[`part${p}`];
+    const warnings = [];
+    const tokens = part?.homeTokens || [];
+    const gk = tokens.find((t) => t.slot === 'P' && t.playerId);
+    if (!gk) warnings.push('falta portero');
+    const emptyCount = tokens.filter((t) => !t.playerId).length;
+    if (emptyCount > 0) warnings.push(`hay ${emptyCount} hueco${emptyCount > 1 ? 's' : ''} sin cubrir`);
+
+    this.notify('periodStart');
+    return { period: p, warnings };
+  }
+
+  endPeriod() {
+    const c = this.state.match.clock;
+    const finalSec = this.getLiveElapsedSec();
+    c.elapsedSec = finalSec;
+    c.running = false;
+    c.lastTickAt = null;
+
+    const currentP = c.period || 1;
+    const curPart = this.state.match.parts[`part${currentP}`];
+    const pendingSubsCount = curPart?.pendingSubs?.length || 0;
+    const score = this.syncScoreFromParts();
+
+    if (currentP >= 4) {
+      this.state.match.status = 'FIN';
+      this.notify('periodEnd');
+      return { period: 4, isFinal: true, nextPeriod: null, score, pendingSubsCount };
     }
-    this.notify('timer', false);
+
+    const nextP = currentP + 1;
+    this.state.match.status = String(nextP);
+    this.state.mode = `part${nextP}`;
+    this.notify('periodEnd');
+    return { period: currentP, isFinal: false, nextPeriod: nextP, score, pendingSubsCount };
   }
 
   tickTimer() {
-    if (!this.state.timer.running) return;
-    const now = Date.now();
-    const delta = Math.floor((now - (this.state.timer.lastTickAt || now)) / 1000);
-    if (delta >= 1) {
-      this.state.timer.seconds += delta;
-      this.state.timer.lastTickAt = now;
-      this.notify('timerTick', false);
-    }
+    if (!this.state.match.clock?.running) return;
+    this.notify('timerTick', false);
   }
 
   resetTimer() {
-    this.state.timer.seconds = 0;
-    this.state.timer.running = false;
-    this.state.timer.lastTickAt = null;
-    this.notify('timer', false);
+    const p = this.state.match.clock?.period || 1;
+    this.state.match.clock = {
+      period: p,
+      elapsedSec: 0,
+      running: false,
+      lastTickAt: null,
+    };
+    this.notify('timer');
   }
 
   // ---- Config / Rules / Roster / Matrix ----

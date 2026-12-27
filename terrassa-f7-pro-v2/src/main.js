@@ -1,9 +1,14 @@
 /**
  * Terrassa F7 Pro (Sideline Tablet v2) — Bootstrap principal PWA.
- * Cero MutationObserver, cero cloneNode, cero setTimeout para sincronizar UI.
+ * - Orientación vertical permanente (a sangre en 100dvh útil)
+ * - Modo Explicación con candado táctil y única barra inferior del entrenador
+ * - Cronómetro robusto basado en marcas reales (elapsedSec + Date.now() - lastTickAt)
+ * - Asistente y comandos de voz offline es-ES (voiceCoach + voiceCommands)
  */
 
 import { StorageAdapter } from './services/storageAdapter.js';
+import { VoiceCoach, evaluateVoiceAlerts } from './services/voiceCoach.js';
+import { VoiceCommands } from './services/voiceCommands.js';
 import { SidelineStore, PART_IDS } from './state/store.js';
 import { createPitchMetrics, renderPitchSVG } from './pitch/renderer.js';
 import { renderPitchOverlays } from './overlays/pitchOverlay.js';
@@ -37,45 +42,102 @@ const dom = {
   toast: document.getElementById('toast-layer'),
 };
 
-let metrics = createPitchMetrics(window.innerWidth, window.innerHeight);
+let metrics = createPitchMetrics(window.innerWidth, window.innerHeight, { explainMode: false });
 let dragToken = null;
-let dragVector = null; // { pointerId, vectorId, mode: 'node'|'body', nodeKey, lastPt, pushed }
-let drawPreview = null; // { pointerId, vector }
+let dragVector = null;
+let drawPreview = null;
 
-function toast(msg) {
+function toast(msg, { undoAction = null } = {}) {
   const el = document.createElement('div');
-  el.className = 'toast-item';
-  el.textContent = msg;
+  el.className = `toast-item ${undoAction ? 'has-undo' : ''}`;
+  const span = document.createElement('span');
+  span.textContent = msg;
+  el.appendChild(span);
+
+  if (undoAction) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'toast-undo-btn';
+    btn.textContent = 'Deshacer';
+    btn.addEventListener('click', () => {
+      undoAction();
+      el.remove();
+    });
+    el.appendChild(btn);
+  }
+
   dom.toast.appendChild(el);
   el.animate([{ opacity: 1, transform: 'translateY(0)' }, { opacity: 0, transform: 'translateY(-6px)' }], {
     duration: 280,
-    delay: 2100,
+    delay: undoAction ? 5200 : 2300,
     fill: 'forwards',
   }).onfinish = () => el.remove();
 }
 
+// ---- Offline Voice Coach & Push-to-Talk Commands ----
+let voiceCommands = null;
+const voiceCoach = new VoiceCoach({
+  getSettings: () => ({
+    mode: store.state.voice.mode,
+    muteInExplain: store.state.voice.muteInExplain,
+    explainMode: store.state.ui.explainMode,
+  }),
+  onSpeakStart: () => voiceCommands?.pauseForSpeech(),
+  onSpeakEnd: () => voiceCommands?.resumeAfterSpeech(),
+});
+
+voiceCommands = new VoiceCommands({
+  store,
+  coach: voiceCoach,
+  onToast: (msg) => toast(msg),
+  onCriticalAction: (payload) => {
+    toast(payload.label, {
+      undoAction: () => {
+        if (payload.kind === 'goal' && payload.partId && payload.goalId) {
+          store.removeGoal(payload.partId, payload.goalId);
+          toast('Gol deshecho');
+        } else if (payload.kind === 'status' && payload.playerId) {
+          store.setPlayerStatus(payload.playerId, payload.prevStatus || 'available');
+          store.dismissBlueCardPrompt();
+          toast('Estado revertido');
+        }
+      },
+    });
+  },
+});
+
+// Hook de prueba / diagnóstico desde consola sin requerir micrófono físico
+window.__terrassaVoice = (text) => voiceCommands.executeTranscript(text);
+
 function render(reason = 'update') {
   const w = dom.app.clientWidth || window.innerWidth;
   const h = dom.app.clientHeight || window.innerHeight;
-  metrics = createPitchMetrics(w, h);
-  store.state.orientation = metrics.orientation;
+  const explainMode = Boolean(store.state.ui.explainMode);
+  const explainLocked = Boolean(store.state.ui.explainLocked);
+
+  metrics = createPitchMetrics(w, h, { explainMode });
+  store.state.orientation = 'portrait';
 
   dom.app.dataset.mode = store.state.mode;
-  dom.app.dataset.orientation = metrics.orientation;
+  dom.app.dataset.orientation = 'portrait';
+  dom.app.dataset.explain = String(explainMode);
 
   const board = store.getActiveBoard();
 
   if (reason === 'timerTick') {
-    updateClockOnly(store.state.timer.seconds);
+    updateClockOnly(store.getLiveElapsedSec());
     return;
   }
 
-  if (['init', 'hydrate', 'resize', 'orientation', 'reset', 'import'].includes(reason)) {
+  if (['init', 'hydrate', 'resize', 'explain', 'reset', 'import'].includes(reason)) {
     renderPitchSVG(dom.pitch, metrics);
   }
 
   renderPitchOverlays(dom.overlay, store.state, board, metrics);
-  renderVectorLayer(dom.vector, board, metrics, store.state.ui.selectedVectorId, drawPreview?.vector || null, store.state.tool.active);
+  renderVectorLayer(dom.vector, board, metrics, store.state.ui.selectedVectorId, drawPreview?.vector || null, store.state.tool.active, {
+    explainMode,
+    explainLocked,
+  });
   renderTokensLayer(dom.tokens, store.state, board, metrics, {
     animate: reason === 'formation' || reason === 'playbookApply',
   });
@@ -89,6 +151,8 @@ function render(reason = 'update') {
     renderDrawer(dom.drawer, store);
     renderConfigView(dom.config, store);
   }
+
+  evaluateVoiceAlerts(store, voiceCoach, reason);
 }
 
 store.subscribe((_, reason) => render(reason));
@@ -107,6 +171,55 @@ document.addEventListener('click', async (e) => {
   if (act === 'config:close') { store.closeConfig(); return; }
   if (act.startsWith('config:tab:')) { store.setConfigTab(act.slice(11)); return; }
   if (act.startsWith('mode:')) { store.state.ui.activeDrawer = null; store.setMode(act.slice(5)); return; }
+
+  // Modo Explicación
+  if (act === 'explain:toggle') { store.toggleExplainMode(); return; }
+  if (act === 'explain:exit') { store.setExplainMode(false); return; }
+  if (act === 'explain:toggleLock') {
+    store.toggleExplainLocked();
+    toast(store.state.ui.explainLocked ? 'Candado táctil activado' : 'Arrastre desbloqueado');
+    return;
+  }
+  if (act === 'explain:toggleNotes') { store.toggleExplainNotes(); return; }
+
+  // Playbook steps (Anterior / Siguiente)
+  if (act === 'step:prev') { store.prevPlayStep(); return; }
+  if (act === 'step:next') { store.nextPlayStep(); return; }
+
+  // Voice controls
+  if (act === 'voice:cycle') {
+    const order = ['off', 'alerts', 'all'];
+    const cur = store.state.voice.mode || 'alerts';
+    const next = order[(order.indexOf(cur) + 1) % order.length];
+    store.setVoiceMode(next);
+    toast(`Voz: ${next === 'off' ? 'Off' : next === 'alerts' ? 'Alertas' : 'Todo'}`);
+    return;
+  }
+  if (act.startsWith('voice:mode:')) {
+    const next = act.slice(11);
+    store.setVoiceMode(next);
+    toast(`Voz: ${next === 'off' ? 'Off' : next === 'alerts' ? 'Alertas' : 'Todo'}`);
+    return;
+  }
+  if (act === 'voice:toggleMuteExplain') {
+    store.toggleVoiceMuteInExplain();
+    return;
+  }
+  if (act === 'voice:mic') {
+    voiceCommands.startPushToTalk();
+    return;
+  }
+  if (act.startsWith('voice:try:')) {
+    const phrase = act.slice(10);
+    store.setDrawer(null);
+    voiceCommands.executeTranscript(phrase);
+    return;
+  }
+  if (act === 'drawer:voiceHelp' && store.state.mode === 'config') {
+    store.closeConfig();
+    store.setDrawer('voiceHelp');
+    return;
+  }
 
   // Timer & History
   if (act === 'timer:toggle') { store.toggleTimer(); return; }
@@ -131,6 +244,11 @@ document.addEventListener('click', async (e) => {
   if (act.startsWith('formation:')) { store.applyFormation(act.slice(10)); toast(`Sistema ${act.slice(10)}`); return; }
   if (act.startsWith('rival:formation:')) { store.setRivalFormation(act.slice(16)); return; }
   if (act === 'rival:flip') { store.flipRivalOrientation(); toast('Orientación rival volteada'); return; }
+  if (act === 'rival:toggleHide') {
+    store.toggleRivalHidden();
+    toast(store.state.ui.rivalHidden ? 'Rival oculto' : 'Rival visible');
+    return;
+  }
   if (act.startsWith('rival:style:')) {
     const [, , group, val] = act.split(':');
     store.updateRivalStyle({ [group]: val });
@@ -192,7 +310,7 @@ document.addEventListener('click', async (e) => {
   if (act.startsWith('player:status:')) {
     const [, , pid, st, tokenId] = act.split(':');
     store.setPlayerStatus(pid, st, tokenId);
-    if (st !== 'blue_card') toast(`Estado actualizado`);
+    if (st !== 'blue_card') toast('Estado actualizado');
     return;
   }
   if (act === 'bluecard:dismiss') { store.dismissBlueCardPrompt(); return; }
@@ -252,7 +370,7 @@ document.addEventListener('click', async (e) => {
     const url = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
     const a = document.createElement('a');
     a.href = url;
-    a.download = `terrassa-f7-v2-backup.json`;
+    a.download = 'terrassa-f7-v2-backup.json';
     a.click();
     URL.revokeObjectURL(url);
     toast('Respaldo JSON descargado');
@@ -305,6 +423,11 @@ document.addEventListener('input', (e) => {
 document.addEventListener('change', async (e) => {
   if (e.target.matches('[data-rival-formation]')) {
     store.setRivalFormation(e.target.value);
+    return;
+  }
+  if (e.target.matches('[data-voice-mute-explain]')) {
+    store.state.voice.muteInExplain = e.target.checked;
+    store.notify('voice', false);
     return;
   }
   if (e.target.dataset.ruleSubwindow !== undefined) {
@@ -375,8 +498,9 @@ document.addEventListener('submit', (e) => {
   }
 });
 
-// ---- Pointer Events: Tokens Drag & Select ----
+// ---- Pointer Events: Tokens Drag & Select (respetando candado táctil) ----
 dom.tokens.addEventListener('pointerdown', (e) => {
+  if (store.state.ui.explainMode && store.state.ui.explainLocked) return;
   const el = e.target.closest('.pitch-token');
   if (!el || store.state.tool.active !== 'move') return;
   e.preventDefault();
@@ -384,14 +508,13 @@ dom.tokens.addEventListener('pointerdown', (e) => {
 
   const tokenId = el.dataset.tokenId;
 
-  // Pending / Live substitution when a bench chip is armed
-  if (PART_IDS.includes(store.state.mode) && store.state.ui.benchSwapPlayerId && el.dataset.team === 'home') {
+  if (!store.state.ui.explainMode && PART_IDS.includes(store.state.mode) && store.state.ui.benchSwapPlayerId && el.dataset.team === 'home') {
     const res = store.handleHomeTokenSwap(tokenId, store.state.ui.benchSwapPlayerId);
     if (res) toast(res.mode === 'live' ? `Entra ${res.playerName}` : `Programado descanso: ${res.playerName}`);
     return;
   }
 
-  store.selectToken(tokenId);
+  if (!store.state.ui.explainMode) store.selectToken(tokenId);
   el.classList.add('is-dragging');
   el.setPointerCapture(e.pointerId);
   const rect = dom.app.getBoundingClientRect();
@@ -418,6 +541,7 @@ dom.tokens.addEventListener('pointercancel', stopTokenDrag);
 
 // ---- Pointer Events: Editable Vector Nodes, Body Drag & New Vector Creation ----
 dom.vector.addEventListener('pointerdown', (e) => {
+  if (store.state.ui.explainMode) return;
   const nodeEl = e.target.closest('.vec-node');
   if (nodeEl) {
     e.preventDefault();
@@ -533,7 +657,7 @@ const stopVectorPointer = (e) => {
         : Math.hypot(v.end.x - v.start.x, v.end.y - v.start.y) > 0.03;
     if (valid) {
       store.addVector(v);
-      store.setTool('move'); // Ready for immediate node editing
+      store.setTool('move');
     } else {
       renderVectorLayer(dom.vector, store.getActiveBoard(), metrics, store.state.ui.selectedVectorId, null, store.state.tool.active);
     }
@@ -556,20 +680,28 @@ document.addEventListener('keydown', (e) => {
     e.preventDefault();
     if (e.shiftKey) store.redo(); else store.undo();
   } else if (e.key === 'Escape') {
-    if (store.state.mode === 'config') store.closeConfig();
+    if (store.state.ui.explainMode) store.setExplainMode(false);
+    else if (store.state.mode === 'config') store.closeConfig();
     else if (store.state.ui.activeDrawer) store.setDrawer(null);
     else store.clearSelection();
-  } else if ((e.key === 'Delete' || e.key === 'Backspace')) {
+  } else if ((e.key === 'Delete' || e.key === 'Backspace') && !store.state.ui.explainMode) {
     if (store.state.ui.selectedVectorId) store.deleteVector(store.state.ui.selectedVectorId);
     else if (store.state.ui.selectedTokenId) store.deleteToken(store.state.ui.selectedTokenId);
   }
 });
 
-// Adaptive resize/orientation observer
+// Resize observer (always vertical orientation)
 new ResizeObserver(() => render('resize')).observe(dom.app);
 
-// Clock tick
-window.setInterval(() => store.tickTimer(), 500);
+// Refresh live wall-clock immediately after unlocking screen / returning to tab
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) updateClockOnly(store.getLiveElapsedSec());
+});
+
+// Smooth clock readout refresh (wall-clock derived, zero drift)
+window.setInterval(() => {
+  if (store.state.match.clock?.running) updateClockOnly(store.getLiveElapsedSec());
+}, 250);
 
 // Register PWA Service Worker
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {

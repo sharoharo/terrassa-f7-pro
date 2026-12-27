@@ -7,6 +7,8 @@
 
 import { DEFAULT_TEAM_ID, stampEntity } from '../utils/ids.js';
 
+export const APP_VERSION = 'v2.1';
+
 export const TACTICAL_MOMENTS = [
   { id: 'ABP',  label: 'ABP',  name: 'Balón Parado',         color: '#22c55e', zone: { x0: 0.68, x1: 1, y0: 0, y1: 1 } },
   { id: 'SAL',  label: 'SAL',  name: 'Salida de Balón',      color: '#eab308', zone: { x0: 0, x1: 0.42, y0: 0, y1: 1 } },
@@ -119,9 +121,24 @@ export const FORMATIONS = {
       { slot: 'DC', x: 0.46, y: 0.65 },
     ],
   },
+  '1-2-3': {
+    id: '1-2-3',
+    name: '1-2-3',
+    color: '#a855f7',
+    desc: 'Cierre fijo, doble apoyo y tridente ofensivo.',
+    positions: [
+      { slot: 'P',  x: 0.07, y: 0.50 },
+      { slot: 'C',  x: 0.20, y: 0.50 },
+      { slot: 'DI', x: 0.32, y: 0.30 },
+      { slot: 'DD', x: 0.32, y: 0.70 },
+      { slot: 'EI', x: 0.45, y: 0.18 },
+      { slot: 'DC', x: 0.47, y: 0.50 },
+      { slot: 'ED', x: 0.45, y: 0.82 },
+    ],
+  },
 };
 
-export const RIVAL_FORMATION_IDS = ['3-3', '2-3-1', '3-2-1', '2-2-2', 'free'];
+export const RIVAL_FORMATION_IDS = ['3-3', '2-3-1', '3-2-1', '2-2-2', '1-2-3', 'free'];
 
 export function buildRivalPositions(formationId = '2-3-1', flipped = false) {
   const base = FORMATIONS[formationId] || FORMATIONS['2-3-1'];

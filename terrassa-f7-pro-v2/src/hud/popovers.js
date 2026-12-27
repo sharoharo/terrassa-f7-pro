@@ -23,6 +23,10 @@ function clampPos(x, y, popW, popH, metrics) {
 
 export function renderPopovers(container, store, metrics) {
   const { state } = store;
+  if (state.ui.explainMode) {
+    container.innerHTML = '';
+    return;
+  }
   const board = store.getActiveBoard();
 
   // Blue Card 1-tap replacement prompt has highest contextual priority

@@ -41,12 +41,14 @@ export function getVectorAnchorScreen(vector, metrics) {
   return { x: (s.x + e.x) / 2, y: (s.y + e.y) / 2 };
 }
 
-export function renderVectorLayer(svg, board, metrics, selectedVectorId = null, preview = null, activeTool = 'move') {
+export function renderVectorLayer(svg, board, metrics, selectedVectorId = null, preview = null, activeTool = 'move', options = {}) {
   const { width, height } = metrics;
+  const explainMode = Boolean(options.explainMode);
+  const explainLocked = Boolean(options.explainLocked);
   svg.setAttribute('width', width);
   svg.setAttribute('height', height);
   svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
-  svg.classList.toggle('is-drawing', isDrawTool(activeTool) || ['ball', 'rival', 'cone'].includes(activeTool));
+  svg.classList.toggle('is-drawing', !explainMode && (isDrawTool(activeTool) || ['ball', 'rival', 'cone'].includes(activeTool)));
 
   const vectors = [...(board.vectors || [])];
   if (preview) vectors.push(preview);
@@ -56,7 +58,7 @@ export function renderVectorLayer(svg, board, metrics, selectedVectorId = null, 
     .map((hex) => {
       const id = markerId(hex);
       return `
-        <marker id="${id}" markerWidth="10" markerHeight="10" refX="7.6" refY="3.5" orient="auto" markerUnits="strokeWidth">
+        <marker id="${id}" markerWidth="${explainMode ? 11.5 : 10}" markerHeight="${explainMode ? 11.5 : 10}" refX="7.6" refY="3.5" orient="auto" markerUnits="strokeWidth">
           <path d="M 0 0.6 L 8.2 3.5 L 0 6.4 Z" fill="${hex}" />
         </marker>
       `;
@@ -67,10 +69,11 @@ export function renderVectorLayer(svg, board, metrics, selectedVectorId = null, 
   let handles = '';
 
   vectors.forEach((v) => {
-    const isSel = v.id === selectedVectorId;
+    const isSel = !explainMode && v.id === selectedVectorId;
     const color = v.color || '#facc15';
-    const w = Number(v.width) || 3.2;
-    const dashAttr = v.dash || v.type === 'dashed' ? 'stroke-dasharray="9 7"' : '';
+    const baseW = Number(v.width) || 3.2;
+    const w = explainMode ? baseW * 1.55 : baseW;
+    const dashAttr = v.dash || v.type === 'dashed' ? (explainMode ? 'stroke-dasharray="12 8"' : 'stroke-dasharray="9 7"') : '';
     const markerAttr = v.arrowHead !== false && v.type !== 'freehand' ? `marker-end="url(#${markerId(color)})"` : '';
     const pathD = buildPathD(v, metrics);
     if (!pathD) return;
@@ -80,18 +83,18 @@ export function renderVectorLayer(svg, board, metrics, selectedVectorId = null, 
       shapes += `<path d="${pathD}" fill="none" stroke="rgba(250, 204, 21, 0.38)" stroke-width="${w + 10}" stroke-linecap="round" stroke-linejoin="round" />`;
     }
 
-    // Drop shadow stroke
-    shapes += `<path d="${pathD}" fill="none" stroke="rgba(0,0,0,0.36)" stroke-width="${w + 2.2}" stroke-linecap="round" stroke-linejoin="round" ${dashAttr} />`;
+    // High-contrast dark outline (extra strong in Explanation Mode for 2-3m legibility)
+    shapes += `<path d="${pathD}" fill="none" stroke="${explainMode ? 'rgba(0,0,0,0.68)' : 'rgba(0,0,0,0.36)'}" stroke-width="${w + (explainMode ? 4 : 2.2)}" stroke-linecap="round" stroke-linejoin="round" ${dashAttr} />`;
 
     // Main vector stroke
     shapes += `<path d="${pathD}" fill="none" stroke="${color}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" ${dashAttr} ${markerAttr} />`;
 
-    // Wide invisible hit target for easy touch selection & body drag (only when in move mode & not preview)
-    if (v.id && v.id !== '__preview__') {
+    // Wide invisible hit target for easy touch selection & body drag (disabled in Explanation Mode)
+    if (!explainMode && !explainLocked && v.id && v.id !== '__preview__') {
       shapes += `<path class="vec-hit" data-vector-id="${v.id}" data-vector-body="${v.id}" d="${pathD}" fill="none" stroke="transparent" stroke-width="22" stroke-linecap="round" stroke-linejoin="round" style="pointer-events: ${activeTool === 'move' ? 'stroke' : 'none'}; cursor: grab;" />`;
     }
 
-    // Editable node handles when selected
+    // Editable node handles when selected (never shown in Explanation Mode)
     if (isSel && v.type !== 'freehand' && v.start && v.end) {
       const sPt = metrics.pitchToScreen(v.start.x, v.start.y);
       const ePt = metrics.pitchToScreen(v.end.x, v.end.y);

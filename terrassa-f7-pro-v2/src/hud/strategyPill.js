@@ -10,7 +10,7 @@ import { icon } from './icons.js';
 
 export function renderStrategyPill(container, store) {
   const { state } = store;
-  if (state.mode === 'config') {
+  if (state.mode === 'config' || state.ui.explainMode) {
     container.innerHTML = '';
     return;
   }
@@ -19,7 +19,7 @@ export function renderStrategyPill(container, store) {
   const rec = computeStrategyRecommendation({
     scores,
     mode: state.mode,
-    timerSeconds: state.timer.seconds,
+    timerSeconds: store.getLiveElapsedSec(),
     rival: state.match.rival,
     objective: state.match.objective,
     activeFormation: store.getActiveBoard().formationId,
@@ -62,7 +62,7 @@ export function getLatestStrategyPayload(store) {
   const rec = computeStrategyRecommendation({
     scores: store.getTotalScores(),
     mode: state.mode,
-    timerSeconds: state.timer.seconds,
+    timerSeconds: store.getLiveElapsedSec(),
     rival: state.match.rival,
     objective: state.match.objective,
     activeFormation: store.getActiveBoard().formationId,

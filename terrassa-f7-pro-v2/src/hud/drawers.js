@@ -26,6 +26,7 @@ export function renderDrawer(container, store) {
   else if (drawer === 'rivalStyle') body = buildRivalStyleDrawer(store);
   else if (drawer === 'goal') body = buildGoalDrawer(store);
   else if (drawer === 'moreTools') body = buildMoreToolsDrawer(store);
+  else if (drawer === 'voiceHelp') body = buildVoiceHelpDrawer();
 
   container.innerHTML = `
     <div class="drawer-backdrop" data-action="drawer:close"></div>
@@ -191,7 +192,7 @@ function buildRivalStyleDrawer(store) {
 
 function buildGoalDrawer(store) {
   const part = store.getCurrentPart() || store.state.match.parts.part1;
-  const min = Math.max(1, Math.ceil((store.state.timer.seconds || 60) / 60));
+  const min = Math.max(1, Math.ceil((store.getLiveElapsedSec() || 60) / 60));
   const opts = store.state.match.players
     .map((p) => `<option value="${p.id}">#${p.number} ${escapeHtml(p.name)}</option>`)
     .join('');
@@ -224,9 +225,19 @@ function buildMoreToolsDrawer(store) {
 
   return `
     <header class="drawer-head">
-      <h3>Herramientas y Capas</h3>
+      <h3>Herramientas, Capas y Voz</h3>
       <button type="button" class="icon-btn-sm" data-action="drawer:close">${icon('close', 'hud-ico-sm')}</button>
     </header>
+    <div class="style-group">
+      <span class="pill-tag">ASISTENTE DE VOZ</span>
+      <div class="chip-row">
+        <button type="button" class="chip-btn ${state.voice.mode === 'off' ? 'is-active' : ''}" data-action="voice:mode:off">Voz: Off</button>
+        <button type="button" class="chip-btn ${state.voice.mode === 'alerts' ? 'is-active' : ''}" data-action="voice:mode:alerts">Alertas</button>
+        <button type="button" class="chip-btn ${state.voice.mode === 'all' ? 'is-active' : ''}" data-action="voice:mode:all">Todo</button>
+        <button type="button" class="chip-btn ${state.voice.muteInExplain ? 'is-active' : ''}" data-action="voice:toggleMuteExplain">Silenciar en Expl.</button>
+        <button type="button" class="chip-btn" data-action="drawer:voiceHelp">${icon('help', 'hud-ico-xs')} Guía voz</button>
+      </div>
+    </div>
     <div class="style-group">
       <span class="pill-tag">TRAZO / AÑADIR</span>
       <div class="chip-row">
@@ -245,6 +256,7 @@ function buildMoreToolsDrawer(store) {
         <button type="button" class="chip-btn ${ov.press ? 'is-active' : ''}" data-action="overlay:press">Presión</button>
         <button type="button" class="chip-btn ${ov.block ? 'is-active' : ''}" data-action="overlay:block">Red</button>
         <button type="button" class="chip-btn ${ov.names ? 'is-active' : ''}" data-action="overlay:names">Nombres</button>
+        <button type="button" class="chip-btn ${state.ui.rivalHidden ? 'is-active' : ''}" data-action="rival:toggleHide">${state.ui.rivalHidden ? 'Mostrar rival' : 'Ocultar rival'}</button>
         <button type="button" class="chip-btn" data-action="overlay:clearFocus">Limpiar</button>
       </div>
     </div>
@@ -257,6 +269,72 @@ function buildMoreToolsDrawer(store) {
     <footer class="drawer-foot">
       <button type="button" class="btn-secondary full-w" data-action="action:exportPng">
         ${icon('download', 'hud-ico-sm')}<span>Exportar PNG</span>
+      </button>
+    </footer>
+  `;
+}
+
+function buildVoiceHelpDrawer() {
+  const groups = [
+    {
+      title: 'Esquemas',
+      cmds: ['esquema rival 3-3', 'nuestro esquema 1-2-3', 'esquema 2-3-1', 'esquema 3-2-1'],
+    },
+    {
+      title: 'Cronómetro y partes',
+      cmds: ['inicio primera parte', 'inicio segunda parte', 'pausa', 'reanuda', 'minuto', 'fin parte'],
+    },
+    {
+      title: 'Consultas (prioridad alta)',
+      cmds: ['resultado', 'léeme notas', 'quién falta', 'repite', 'calla'],
+    },
+    {
+      title: 'Pizarra y vistas',
+      cmds: [
+        'modo explicación',
+        'salir explicación',
+        'paso siguiente',
+        'paso anterior',
+        'oculta rival',
+        'muestra rival',
+        'peligro dorsal 7',
+        'quita peligro dorsal 7',
+        'fase balón parado',
+        'fase salida',
+        'limpiar flechas',
+        'deshacer',
+        'nota: vigilar segundo palo',
+      ],
+    },
+    {
+      title: 'Acciones críticas (con Deshacer)',
+      cmds: ['gol nuestro', 'gol rival', 'anula gol', 'tarjeta azul dorsal 3', 'lesión dorsal 4'],
+    },
+  ];
+
+  const sections = groups
+    .map(
+      (g) => `
+      <div class="voice-help-group">
+        <span class="pill-tag">${escapeHtml(g.title)}</span>
+        <div class="chip-row">
+          ${g.cmds.map((c) => `<button type="button" class="voice-try-chip" data-action="voice:try:${escapeHtml(c)}" title="Toca para probar este comando">«${escapeHtml(c)}»</button>`).join('')}
+        </div>
+      </div>
+    `
+    )
+    .join('');
+
+  return `
+    <header class="drawer-head">
+      <h3>Guía rápida de voz (es-ES)</h3>
+      <button type="button" class="icon-btn-sm" data-action="drawer:close">${icon('close', 'hud-ico-sm')}</button>
+    </header>
+    <p class="muted-xs">Pulsa <strong>Mic</strong> para hablar (push-to-talk, sin escucha en segundo plano). <strong>Toca cualquier frase</strong> para probarla al instante.</p>
+    <div class="voice-help-list">${sections}</div>
+    <footer class="drawer-foot">
+      <button type="button" class="btn-primary full-w" data-action="voice:mic">
+        ${icon('mic', 'hud-ico-sm')}<span>Probar con Mic ahora</span>
       </button>
     </footer>
   `;

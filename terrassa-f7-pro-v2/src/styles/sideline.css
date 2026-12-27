@@ -511,3 +511,289 @@ select option { background: #0f172a; color: #f8fafc; }
 @media (max-width: 560px) {
   .cfg-grid-2 { grid-template-columns: 1fr; }
 }
+
+/* ---- Top Sub-Strip & Voice Controls ---- */
+.hud-sub-strip {
+  display: flex;
+  justify-content: center;
+  margin-top: 6px;
+}
+.mini-strip {
+  min-height: 30px;
+  padding: 2px 8px;
+  gap: 5px;
+}
+.voice-pill {
+  padding: 2px 6px;
+  gap: 3px;
+}
+.voice-cycle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 0 7px;
+}
+.explain-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 11px;
+  font-size: 11.5px;
+  font-weight: 800;
+  color: var(--amber);
+  border-color: rgba(250, 204, 21, 0.45);
+}
+.explain-btn:hover {
+  background: rgba(250, 204, 21, 0.16);
+}
+.mic-btn.is-listening {
+  background: #ef4444 !important;
+  color: #ffffff !important;
+  animation: micPulse 1s infinite ease-in-out;
+}
+@keyframes micPulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.72); }
+  50% { box-shadow: 0 0 0 9px rgba(239, 68, 68, 0); }
+}
+
+.hud-bottom-row.is-tablet {
+  justify-content: center;
+  gap: 8px;
+}
+.layer-btn.sm {
+  height: 24px;
+  padding: 0 7px;
+  font-size: 10px;
+  border-radius: 7px;
+}
+
+/* ---- Dorsal tags & Explanation Mode high contrast ---- */
+.token-dorsal-tag {
+  position: absolute;
+  top: calc(var(--token-size, 38px) * -0.60);
+  right: calc(var(--token-size, 38px) * 0.18);
+  min-width: 17px;
+  height: 17px;
+  padding: 0 3px;
+  border-radius: 999px;
+  background: #0f172a;
+  border: 1.5px solid #ffffff;
+  color: #facc15;
+  font-family: var(--font-display);
+  font-size: 10px;
+  font-weight: 900;
+  line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+.token-dorsal-tag.is-away {
+  background: rgba(15, 23, 42, 0.92);
+  color: #7dd3fc;
+}
+
+.layer-tokens.is-explain .token-disc {
+  border-width: 3px;
+  box-shadow: 0 0 0 3px rgba(0, 0, 0, 0.55), 0 8px 20px rgba(0, 0, 0, 0.52);
+}
+.token-name.is-explain-pill {
+  background: rgba(6, 10, 16, 0.95);
+  border: 1.5px solid rgba(255, 255, 255, 0.85);
+  font-size: 12px;
+  font-weight: 800;
+  padding: 3px 7px;
+  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.55);
+}
+
+/* ---- Modo Explicación: única barra inferior al alcance del pulgar ---- */
+.explain-dock-wrap {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  pointer-events: none;
+}
+.explain-notes-pop {
+  pointer-events: auto;
+  width: min(520px, calc(100vw - 20px));
+  max-height: 36dvh;
+  overflow-y: auto;
+  background: rgba(255, 253, 244, 0.97);
+  color: #0f172a;
+  border: 2px solid #facc15;
+  border-radius: 16px;
+  padding: 10px 14px;
+  box-shadow: 0 18px 46px rgba(0, 0, 0, 0.56);
+}
+.explain-notes-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-family: var(--font-display);
+  font-size: 15px;
+  font-weight: 800;
+  margin-bottom: 6px;
+}
+.explain-notes-head .icon-btn-xs {
+  color: #334155;
+  background: rgba(15, 23, 42, 0.08);
+}
+.explain-notes-head .icon-btn-xs:hover {
+  background: rgba(15, 23, 42, 0.16);
+  color: #0f172a;
+}
+.explain-notes-text {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.48;
+  white-space: pre-wrap;
+  user-select: text;
+}
+.explain-bar {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: min(610px, calc(100vw - 14px));
+  background: rgba(8, 13, 22, 0.92);
+  backdrop-filter: blur(18px);
+  border: 1.5px solid rgba(255, 255, 255, 0.24);
+  border-radius: 20px;
+  padding: 7px 8px;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55);
+}
+.explain-btn-lg {
+  min-width: 46px;
+  min-height: 46px;
+  padding: 0 10px;
+  border-radius: 13px;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: #f8fafc;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-display);
+  font-size: 14px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  flex-shrink: 0;
+}
+.explain-btn-lg:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.2);
+}
+.explain-btn-lg.is-active {
+  background: var(--amber);
+  color: var(--dark);
+}
+.explain-btn-lg.is-active svg {
+  stroke: #0f172a;
+}
+.explain-btn-lg.is-locked-on {
+  background: rgba(250, 204, 21, 0.24);
+  border-color: var(--amber);
+  color: var(--amber);
+}
+.explain-btn-lg.is-unlocked {
+  background: rgba(16, 185, 129, 0.24);
+  border-color: #34d399;
+  color: #6ee7b7;
+}
+.explain-btn-lg.is-exit {
+  background: rgba(239, 68, 68, 0.26);
+  border-color: rgba(239, 68, 68, 0.55);
+  color: #fee2e2;
+  padding: 0 13px;
+}
+.explain-step-indicator {
+  flex: 1;
+  min-width: 72px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  line-height: 1.1;
+  text-align: center;
+}
+.explain-step-indicator strong {
+  font-family: var(--font-display);
+  font-size: 16px;
+  font-weight: 800;
+  color: #ffffff;
+  white-space: nowrap;
+}
+.explain-step-indicator span {
+  font-size: 10px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 175px;
+}
+
+/* ---- Critical Action Undo Toast ---- */
+.toast-item.has-undo {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+.toast-undo-btn {
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--amber);
+  color: var(--dark);
+  font-size: 11px;
+  font-weight: 800;
+}
+
+@media (max-width: 440px) {
+  .explain-btn-lg {
+    min-width: 42px;
+    min-height: 46px;
+    padding: 0 7px;
+  }
+  .explain-btn-lg.is-exit {
+    padding: 0 9px;
+    font-size: 13px;
+  }
+  .explain-bar {
+    gap: 4px;
+    padding: 6px;
+  }
+}
+
+/* ---- Guía interactiva de comandos de voz ---- */
+.voice-help-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 10px;
+}
+.voice-help-group {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.voice-try-chip {
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #f8fafc;
+  white-space: nowrap;
+  transition: background 0.14s, border-color 0.14s;
+}
+.voice-try-chip:hover {
+  background: rgba(250, 204, 21, 0.22);
+  border-color: var(--amber);
+  color: #fef08a;
+}
+

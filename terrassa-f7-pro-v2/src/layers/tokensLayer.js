@@ -1,26 +1,34 @@
 /**
  * z-12: Capa de fichas interactivas (equipo, rivales con halo Peligro/tags, balón, conos).
- * Mantiene nodos DOM por id para arrastre fluido a 60fps y transiciones CSS suaves.
+ * En Modo Explicación: mayor contraste de dorsales/nombres (sin mutar coordenadas)
+ * y respeto del candado táctil anti-arrastre + toggle ocultar rival.
  */
 
 import { escapeHtml } from '../utils/ids.js';
 
 export function renderTokensLayer(container, state, board, metrics, options = {}) {
   const { animate = false } = options;
-  container.classList.toggle('is-animating', animate);
-  container.classList.toggle('is-pass-through', state.tool.active !== 'move');
+  const explainMode = Boolean(state.ui.explainMode);
+  const explainLocked = Boolean(state.ui.explainLocked);
+  const rivalHidden = Boolean(state.ui.rivalHidden);
 
-  const showNames = state.overlays.names;
-  const selectedId = state.ui.selectedTokenId;
-  const swapActive = Boolean(state.ui.benchSwapPlayerId);
+  container.classList.toggle('is-animating', animate);
+  container.classList.toggle('is-explain', explainMode);
+  container.classList.toggle('is-locked', explainMode && explainLocked);
+  container.classList.toggle('is-pass-through', state.tool.active !== 'move' || (explainMode && explainLocked));
+
+  const showNames = explainMode ? true : state.overlays.names;
+  const selectedId = explainMode ? null : state.ui.selectedTokenId;
+  const swapActive = !explainMode && Boolean(state.ui.benchSwapPlayerId);
   const homeColor = state.match.homeColor || '#d91b24';
   const awayColor = state.match.rival.color || '#0ea5e9';
   const threats = state.match.rival.threats || [];
   const pendingSubs = board.pendingSubs || [];
 
   const unit = Math.min(metrics.drawW, metrics.drawH);
-  const tokenSize = Math.round(Math.max(30, Math.min(44, unit * 0.095)));
-  const ballSize = Math.round(Math.max(20, Math.min(28, tokenSize * 0.64)));
+  const scaleBoost = explainMode ? 1.12 : 1;
+  const tokenSize = Math.round(Math.max(30, Math.min(50, unit * 0.10 * scaleBoost)));
+  const ballSize = Math.round(Math.max(20, Math.min(30, tokenSize * 0.64)));
 
   const activeIds = new Set();
 
@@ -64,54 +72,62 @@ export function renderTokensLayer(container, state, board, metrics, options = {}
             ? '<span class="token-status-badge is-red">R</span>'
             : status === 'injured'
               ? '<span class="token-status-badge is-inj">+</span>'
-              : pendingInPlayer
+              : pendingInPlayer && !explainMode
                 ? `<span class="token-sub-badge" title="Cambio al descanso">⇄ ${escapeHtml(pendingInPlayer.name)}</span>`
                 : '';
-      const key = `${t.slot}|${player?.name || ''}|${showNames}|${status}|${pendingInPlayer?.name || ''}|${homeColor}`;
+      const dorsalBadge = explainMode && player?.number
+        ? `<span class="token-dorsal-tag">${player.number}</span>`
+        : '';
+      const key = `${t.slot}|${player?.name || ''}|${player?.number || ''}|${showNames}|${status}|${pendingInPlayer?.name || ''}|${homeColor}|${explainMode}`;
       if (el.dataset.renderKey !== key) {
         el.dataset.renderKey = key;
         el.innerHTML = `
           <div class="token-disc">
             <span class="token-role">${escapeHtml(t.slot || 'J')}</span>
           </div>
+          ${dorsalBadge}
           ${statusBadge}
-          ${showNames && player?.name ? `<span class="token-name">${escapeHtml(player.name)}</span>` : ''}
+          ${showNames && player?.name ? `<span class="token-name ${explainMode ? 'is-explain-pill' : ''}">${escapeHtml(player.name)}</span>` : ''}
         `;
       }
     });
   });
 
-  // Away / Rival tokens with Danger ring & threat tags
-  (board.awayTokens || []).forEach((t) => {
-    const threat = threats.find((th) => th.pieceId === t.id);
-    const isThreat = Boolean(threat);
-    const isSel = selectedId === t.id;
-    const cls = [
-      'pitch-token',
-      'token-away',
-      isSel ? 'is-selected' : '',
-      isThreat ? 'is-threat' : '',
-    ].filter(Boolean).join(' ');
+  // Away / Rival tokens (hidden cleanly when ui.rivalHidden is true)
+  if (!rivalHidden) {
+    (board.awayTokens || []).forEach((t, idx) => {
+      const threat = threats.find((th) => th.pieceId === t.id);
+      const isThreat = Boolean(threat);
+      const isSel = selectedId === t.id;
+      const cls = [
+        'pitch-token',
+        'token-away',
+        isSel ? 'is-selected' : '',
+        isThreat ? 'is-threat' : '',
+      ].filter(Boolean).join(' ');
 
-    upsert(t.id, cls, t.x, t.y, (el) => {
-      el.style.setProperty('--token-size', `${tokenSize}px`);
-      el.style.setProperty('--token-bg', awayColor);
-      el.dataset.team = 'away';
-      const tagText = threat?.tags?.slice(0, 2).join(' · ') || '';
-      const key = `${t.slot}|${isThreat}|${tagText}|${awayColor}`;
-      if (el.dataset.renderKey !== key) {
-        el.dataset.renderKey = key;
-        el.innerHTML = `
-          ${isThreat ? '<span class="threat-halo" aria-hidden="true"></span>' : ''}
-          <div class="token-disc">
-            <span class="token-role">${escapeHtml(t.slot || 'R')}</span>
-          </div>
-          ${isThreat ? '<span class="threat-badge" title="Peligro rival">!</span>' : ''}
-          ${isThreat && tagText ? `<span class="token-name is-threat-label">${escapeHtml(tagText)}</span>` : ''}
-        `;
-      }
+      upsert(t.id, cls, t.x, t.y, (el) => {
+        el.style.setProperty('--token-size', `${tokenSize}px`);
+        el.style.setProperty('--token-bg', awayColor);
+        el.dataset.team = 'away';
+        const tagText = threat?.tags?.slice(0, 2).join(' · ') || '';
+        const dorsalNum = t.number || idx + 1;
+        const key = `${t.slot}|${dorsalNum}|${isThreat}|${tagText}|${awayColor}|${explainMode}`;
+        if (el.dataset.renderKey !== key) {
+          el.dataset.renderKey = key;
+          el.innerHTML = `
+            ${isThreat ? '<span class="threat-halo" aria-hidden="true"></span>' : ''}
+            <div class="token-disc">
+              <span class="token-role">${escapeHtml(t.slot || 'R')}</span>
+            </div>
+            <span class="token-dorsal-tag is-away">${dorsalNum}</span>
+            ${isThreat ? '<span class="threat-badge" title="Peligro rival">!</span>' : ''}
+            ${isThreat && tagText ? `<span class="token-name is-threat-label ${explainMode ? 'is-explain-pill' : ''}">${escapeHtml(tagText)}</span>` : ''}
+          `;
+        }
+      });
     });
-  });
+  }
 
   // Extra cones
   (board.extraItems || []).forEach((item) => {

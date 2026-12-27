@@ -1,11 +1,11 @@
 {
-  "name": "Terrassa F7 Pro — Sideline Tablet v2",
+  "name": "Terrassa F7 Pro — Sideline Tablet v2.1",
   "short_name": "Terrassa F7",
   "description": "Pizarra táctica y estrategia a pie de campo para Fútbol 7 (F7).",
   "start_url": "../index.html",
   "scope": "../",
   "display": "standalone",
-  "orientation": "any",
+  "orientation": "portrait",
   "background_color": "#133f1d",
   "theme_color": "#154720",
   "lang": "es",
