@@ -7,6 +7,8 @@
  * - Notifica onSpeakStart / onSpeakEnd para pausar SpeechRecognition sin eco.
  */
 
+import { SPEECH_PRIORITY, SPEECH_TEMPLATES } from './speechTemplates.js';
+
 const SOFT_COOLDOWN_MS = 25000;
 
 const PRIORITY_RANK = {
@@ -16,10 +18,11 @@ const PRIORITY_RANK = {
 };
 
 export class VoiceCoach {
-  constructor({ getSettings, onSpeakStart, onSpeakEnd } = {}) {
+  constructor({ getSettings, onSpeakStart, onSpeakEnd, onSpoken } = {}) {
     this.getSettings = getSettings || (() => ({ mode: 'alerts', muteInExplain: true, explainMode: false }));
     this.onSpeakStart = onSpeakStart || (() => {});
     this.onSpeakEnd = onSpeakEnd || (() => {});
+    this.onSpoken = onSpoken || (() => {});
     this.queue = [];
     this.speaking = false;
     this.lastSpokenText = '';
@@ -53,6 +56,7 @@ export class VoiceCoach {
     }
 
     this.lastSpokenText = clean;
+    this.onSpoken({ text: clean, priority, key });
 
     if (!this.supported) {
       return true;
@@ -132,6 +136,30 @@ export class VoiceCoach {
 }
 
 /**
+ * Maneja los eventos emitidos por `matchAutomations.js` (PERIOD_ENDED, PERIOD_WARNING).
+ * Respeta Off / Alertas / Todo: en Alertas y Todo suena (CRITICAL); en Off no suena
+ * (quedando visible únicamente el aviso en ASSISTANT y barra superior).
+ */
+export function handleMatchAutomationEvent(event, coach) {
+  if (!event || !coach) return false;
+  if (event.type === 'PERIOD_ENDED') {
+    const text = event.message || SPEECH_TEMPLATES.CRITICAL.periodEnd(event.period);
+    return coach.say(text, {
+      priority: SPEECH_PRIORITY.CRITICAL,
+      key: `period_end_${event.period}`,
+    });
+  }
+  if (event.type === 'PERIOD_WARNING') {
+    const text = event.message || SPEECH_TEMPLATES.CRITICAL.periodWarning(event.remainingSec);
+    return coach.say(text, {
+      priority: SPEECH_PRIORITY.CRITICAL,
+      key: `period_warn_${event.period}`,
+    });
+  }
+  return false;
+}
+
+/**
  * Evaluador de alertas automáticas de alta señal para el banquillo.
  */
 export function evaluateVoiceAlerts(store, coach, reason = '') {
@@ -143,11 +171,8 @@ export function evaluateVoiceAlerts(store, coach, reason = '') {
   if (reason === 'blueCard' && state.ui.blueCardPrompt) {
     const bp = state.ui.blueCardPrompt;
     const locked = store.getPlayerById(bp.playerId);
-    const sug = bp.suggestedName
-      ? `Sugiero meter a ${bp.suggestedName} en ${bp.slot}.`
-      : 'Sin suplentes disponibles.';
-    coach.say(`Tarjeta azul para ${locked?.name || 'jugador'}. ${sug}`, {
-      priority: 'critical',
+    coach.say(SPEECH_TEMPLATES.CRITICAL.blueCard(locked?.name, bp.suggestedName, bp.slot), {
+      priority: SPEECH_PRIORITY.CRITICAL,
       key: `blue_${bp.playerId}`,
     });
     return;
@@ -158,7 +183,7 @@ export function evaluateVoiceAlerts(store, coach, reason = '') {
     const pending = part.pendingSubs?.length || 0;
     if (pending > 0) {
       coach.say(`Parte ${part.number}. Hay ${pending} cambio${pending > 1 ? 's' : ''} pendiente${pending > 1 ? 's' : ''} de descanso.`, {
-        priority: 'soft',
+        priority: SPEECH_PRIORITY.SOFT,
         key: `pending_${part.id}`,
       });
     }
@@ -171,12 +196,12 @@ export function evaluateVoiceAlerts(store, coach, reason = '') {
     const empties = tokens.filter((t) => !t.playerId).length;
     if (!hasGK) {
       coach.say(`Atención: falta portero asignado en parte ${part.number}.`, {
-        priority: 'soft',
+        priority: SPEECH_PRIORITY.SOFT,
         key: `nogk_${part.id}`,
       });
     } else if (empties > 0) {
       coach.say(`Atención: ${empties} puesto${empties > 1 ? 's' : ''} sin cubrir.`, {
-        priority: 'soft',
+        priority: SPEECH_PRIORITY.SOFT,
         key: `empty_${part.id}_${empties}`,
       });
     }
@@ -189,7 +214,7 @@ export function evaluateVoiceAlerts(store, coach, reason = '') {
       const warns = store.getWarnings().filter((w) => w.includes('bajo mínimo'));
       if (warns.length > 0) {
         coach.say(`Aviso de normativa: ${warns.length} jugador${warns.length > 1 ? 'es' : ''} bajo mínimo de ${minReq} partes.`, {
-          priority: 'soft',
+          priority: SPEECH_PRIORITY.SOFT,
           key: `minwarn_${warns.length}`,
         });
       }

@@ -8,6 +8,7 @@ import { DEFAULT_TEAM_ID, deepClone, nowIso, stampEntity, uuidv4, clamp01 } from
 import {
   COMPETITION_PROFILES,
   DEFAULT_LINEUP_WEIGHTS,
+  DEFAULT_PERIOD_DURATION_SEC,
   FORMATIONS,
   buildRivalPositions,
   createSeedPlayers,
@@ -22,6 +23,41 @@ import { createSeedPlaybook, resolvePlayToLineup } from '../engines/playbookEngi
 
 export const MODES = ['tactic', 'part1', 'part2', 'part3', 'part4', 'config'];
 export const PART_IDS = ['part1', 'part2', 'part3', 'part4'];
+
+export function formatDurationShort(totalSec) {
+  const s = Math.max(0, Math.round(Number(totalSec) || 0));
+  const mins = Math.floor(s / 60);
+  const rem = s % 60;
+  return `${mins}:${String(rem).padStart(2, '0')}`;
+}
+
+export function normalizeClock(rawClock = {}, fallbackPartDurationMin = 15) {
+  const fallbackSec = Math.max(
+    10,
+    Math.round((Number(fallbackPartDurationMin) || DEFAULT_PERIOD_DURATION_SEC / 60) * 60)
+  );
+  const periodDurationSec = Math.max(
+    10,
+    Math.min(3600, Math.round(Number(rawClock.periodDurationSec) || fallbackSec))
+  );
+  const preEndWarningSec =
+    rawClock.preEndWarningSec === undefined
+      ? 15
+      : Math.max(0, Math.min(60, Math.round(Number(rawClock.preEndWarningSec) || 0)));
+  const running = Boolean(rawClock.running);
+  return {
+    period: Math.max(1, Math.min(4, Number(rawClock.period) || 1)),
+    elapsedSec: Math.max(0, Number(rawClock.elapsedSec) || 0),
+    running,
+    lastTickAt: running ? (Number(rawClock.lastTickAt) || Date.now()) : null,
+    periodDurationSec,
+    testMode: Boolean(rawClock.testMode),
+    periodEndAnnounced: Boolean(rawClock.periodEndAnnounced),
+    periodWarningAnnounced: Boolean(rawClock.periodWarningAnnounced),
+    autoPauseOnPeriodEnd: Boolean(rawClock.autoPauseOnPeriodEnd),
+    preEndWarningSec,
+  };
+}
 
 function buildHomeTokens(startersMap, formationId = '3-3') {
   const form = FORMATIONS[formationId] || FORMATIONS['3-3'];
@@ -83,7 +119,18 @@ export function createInitialMatchDoc(teamId = DEFAULT_TEAM_ID) {
 
       // Estructuras robustas requeridas para marcador y cronómetro real
       score: { team: 2, rival: 0, events: [] },
-      clock: { period: 1, elapsedSec: 0, running: false, lastTickAt: null },
+      clock: normalizeClock({
+        period: 1,
+        elapsedSec: 0,
+        running: false,
+        lastTickAt: null,
+        periodDurationSec: DEFAULT_PERIOD_DURATION_SEC,
+        testMode: false,
+        periodEndAnnounced: false,
+        periodWarningAnnounced: false,
+        autoPauseOnPeriodEnd: false,
+        preEndWarningSec: 15,
+      }),
 
       competitionRules: rules,
       lineupWeights: deepClone(DEFAULT_LINEUP_WEIGHTS),
@@ -213,6 +260,7 @@ export class SidelineStore {
         activePlaybookId: null,
         activeStepIndex: 0,
         criticalUndo: null, // { label, kind }
+        periodAlert: null, // null | { type, period, elapsedSec, remainingSec, periodDurationSec, testMode, autoPaused, message, at }
       },
     };
   }
@@ -225,13 +273,7 @@ export class SidelineStore {
     if (savedMatch && savedMatch.tacticBoard && savedMatch.parts) {
       // Ensure score and clock exist even on records saved before this upgrade
       savedMatch.score = { team: 0, rival: 0, events: [], ...(savedMatch.score || {}) };
-      savedMatch.clock = {
-        period: 1,
-        elapsedSec: 0,
-        running: false,
-        lastTickAt: null,
-        ...(savedMatch.clock || {}),
-      };
+      savedMatch.clock = normalizeClock(savedMatch.clock, savedMatch.partDurationMin);
       this.state.match = savedMatch;
       this.syncScoreFromParts();
     } else {
@@ -263,7 +305,8 @@ export class SidelineStore {
 
   schedulePersist() {
     if (this.persistTimer) clearTimeout(this.persistTimer);
-    this.persistTimer = window.setTimeout(() => {
+    if (!this.storage?.saveMatch) return;
+    this.persistTimer = setTimeout(() => {
       this.storage.saveMatch(this.state.match).catch(() => {});
       this.persistTimer = null;
     }, 180);
@@ -339,9 +382,9 @@ export class SidelineStore {
     return { home: s.team, away: s.rival };
   }
 
-  getLiveElapsedSec() {
+  getLiveElapsedSec(now = Date.now()) {
     const c = this.state.match.clock || { elapsedSec: 0, running: false, lastTickAt: null };
-    return (Number(c.elapsedSec) || 0) + (c.running && c.lastTickAt ? Math.max(0, (Date.now() - c.lastTickAt) / 1000) : 0);
+    return (Number(c.elapsedSec) || 0) + (c.running && c.lastTickAt ? Math.max(0, (now - c.lastTickAt) / 1000) : 0);
   }
 
   findHomePlayerByDorsal(num) {
@@ -676,7 +719,8 @@ export class SidelineStore {
 
   getPlayerMatchStats(playerId) {
     const parts = [];
-    const partDur = Number(this.state.match.partDurationMin) || 15;
+    const clock = this.state.match.clock || {};
+    const partDur = (Number(clock.periodDurationSec) || (Number(this.state.match.partDurationMin) || 15) * 60) / 60;
     let goals = 0;
     PART_IDS.forEach((pid, idx) => {
       const part = this.state.match.parts[pid];
@@ -689,12 +733,14 @@ export class SidelineStore {
     });
     const minReq = Number(this.state.match.competitionRules?.minPeriodsPerPlayer || 2);
     const liveMin = Math.floor(this.getLiveElapsedSec() / 60);
-    const currentPeriod = this.state.match.clock?.period || 1;
-    const estMinutes = parts.reduce((acc, pNum) => {
-      if (pNum < currentPeriod) return acc + partDur;
-      if (pNum === currentPeriod) return acc + Math.min(partDur, liveMin);
-      return acc;
-    }, 0);
+    const currentPeriod = clock.period || 1;
+    const estMinutes = Math.round(
+      parts.reduce((acc, pNum) => {
+        if (pNum < currentPeriod) return acc + partDur;
+        if (pNum === currentPeriod) return acc + Math.min(partDur, liveMin);
+        return acc;
+      }, 0)
+    );
     return {
       partsPlayed: parts,
       partsCount: parts.length,
@@ -702,6 +748,7 @@ export class SidelineStore {
       estMinutes,
       meetsMin: parts.length >= minReq,
       minReq,
+      isTestMode: Boolean(clock.testMode),
     };
   }
 
@@ -1452,20 +1499,127 @@ export class SidelineStore {
     this.notify('matchStatus');
   }
 
-  pauseClock() {
+  getPeriodDurationSec() {
+    return Math.max(10, Number(this.state.match.clock?.periodDurationSec) || DEFAULT_PERIOD_DURATION_SEC);
+  }
+
+  getRemainingPeriodSec(now = Date.now()) {
+    return Math.max(0, this.getPeriodDurationSec() - this.getLiveElapsedSec(now));
+  }
+
+  getTestModeBadge() {
+    const c = this.state.match.clock;
+    if (!c?.testMode) return null;
+    return `TEST ${formatDurationShort(this.getPeriodDurationSec())}`;
+  }
+
+  setPeriodDuration(seconds, { testMode = undefined } = {}) {
+    const c = normalizeClock(this.state.match.clock, this.state.match.partDurationMin);
+    const nextSec = Math.max(10, Math.min(3600, Math.round(Number(seconds) || DEFAULT_PERIOD_DURATION_SEC)));
+    c.periodDurationSec = nextSec;
+    if (typeof testMode === 'boolean') {
+      c.testMode = testMode;
+    }
+    this.state.match.partDurationMin = Number((nextSec / 60).toFixed(2));
+    this.state.match.clock = c;
+
+    const live = this.getLiveElapsedSec();
+    if (live < nextSec) {
+      c.periodEndAnnounced = false;
+      if (this.state.ui.periodAlert?.type === 'PERIOD_ENDED') {
+        this.state.ui.periodAlert = null;
+      }
+      if (nextSec - live > (Number(c.preEndWarningSec) || 0)) {
+        c.periodWarningAnnounced = false;
+        if (this.state.ui.periodAlert?.type === 'PERIOD_WARNING') {
+          this.state.ui.periodAlert = null;
+        }
+      }
+    }
+
+    this.notify('clockConfig');
+    return { periodDurationSec: c.periodDurationSec, testMode: c.testMode };
+  }
+
+  setTestMode(active) {
+    const c = normalizeClock(this.state.match.clock, this.state.match.partDurationMin);
+    c.testMode = Boolean(active);
+    this.state.match.clock = c;
+    this.notify('clockConfig');
+    return c.testMode;
+  }
+
+  setAutoPauseOnPeriodEnd(active) {
+    const c = normalizeClock(this.state.match.clock, this.state.match.partDurationMin);
+    c.autoPauseOnPeriodEnd = Boolean(active);
+    this.state.match.clock = c;
+    this.notify('clockConfig');
+    return c.autoPauseOnPeriodEnd;
+  }
+
+  setPreEndWarningSec(seconds) {
+    const c = normalizeClock(this.state.match.clock, this.state.match.partDurationMin);
+    c.preEndWarningSec = Math.max(0, Math.min(60, Math.round(Number(seconds) || 0)));
+    this.state.match.clock = c;
+    const rem = this.getRemainingPeriodSec();
+    if (c.preEndWarningSec === 0 || rem > c.preEndWarningSec) {
+      c.periodWarningAnnounced = false;
+    }
+    this.notify('clockConfig');
+    return c.preEndWarningSec;
+  }
+
+  markPeriodEnded({ elapsedSec = null, now = Date.now(), alert = null } = {}) {
+    const c = normalizeClock(this.state.match.clock, this.state.match.partDurationMin);
+    const finalSec = elapsedSec !== null ? Math.max(0, Number(elapsedSec)) : this.getLiveElapsedSec(now);
+    c.elapsedSec = finalSec;
+    c.periodEndAnnounced = true;
+    c.periodWarningAnnounced = true;
+    if (c.autoPauseOnPeriodEnd) {
+      c.running = false;
+      c.lastTickAt = null;
+    } else {
+      c.lastTickAt = c.running ? now : null;
+    }
+    this.state.match.clock = c;
+    if (alert) {
+      this.state.ui.periodAlert = alert;
+    }
+    this.notify('periodEnded');
+    return c;
+  }
+
+  markPeriodWarning({ alert = null } = {}) {
+    const c = normalizeClock(this.state.match.clock, this.state.match.partDurationMin);
+    c.periodWarningAnnounced = true;
+    this.state.match.clock = c;
+    if (alert) {
+      this.state.ui.periodAlert = alert;
+    }
+    this.notify('periodWarning');
+    return c;
+  }
+
+  dismissPeriodAlert() {
+    if (!this.state.ui.periodAlert) return;
+    this.state.ui.periodAlert = null;
+    this.notify('periodAlert', false);
+  }
+
+  pauseClock(now = Date.now()) {
     const c = this.state.match.clock;
     if (!c.running) return;
-    c.elapsedSec = this.getLiveElapsedSec();
+    c.elapsedSec = this.getLiveElapsedSec(now);
     c.running = false;
     c.lastTickAt = null;
     this.notify('timer');
   }
 
-  resumeClock() {
+  resumeClock(now = Date.now()) {
     const c = this.state.match.clock;
     if (c.running) return;
     c.running = true;
-    c.lastTickAt = Date.now();
+    c.lastTickAt = now;
     this.notify('timer');
   }
 
@@ -1474,17 +1628,22 @@ export class SidelineStore {
     else this.resumeClock();
   }
 
-  startPeriod(periodNum) {
+  startPeriod(periodNum, now = Date.now()) {
     const p = Math.max(1, Math.min(4, Number(periodNum) || 1));
+    const prev = normalizeClock(this.state.match.clock, this.state.match.partDurationMin);
     this.state.match.clock = {
+      ...prev,
       period: p,
       elapsedSec: 0,
       running: true,
-      lastTickAt: Date.now(),
+      lastTickAt: now,
+      periodEndAnnounced: false,
+      periodWarningAnnounced: false,
     };
     this.state.match.status = String(p);
     this.state.mode = `part${p}`;
     this.state.ui.activeDrawer = null;
+    this.state.ui.periodAlert = null;
 
     // Evaluate quick readiness warnings (missing GK or empty slots)
     const part = this.state.match.parts[`part${p}`];
@@ -1499,12 +1658,13 @@ export class SidelineStore {
     return { period: p, warnings };
   }
 
-  endPeriod() {
-    const c = this.state.match.clock;
-    const finalSec = this.getLiveElapsedSec();
+  endPeriod(now = Date.now()) {
+    const c = normalizeClock(this.state.match.clock, this.state.match.partDurationMin);
+    const finalSec = this.getLiveElapsedSec(now);
     c.elapsedSec = finalSec;
     c.running = false;
     c.lastTickAt = null;
+    this.state.ui.periodAlert = null;
 
     const currentP = c.period || 1;
     const curPart = this.state.match.parts[`part${currentP}`];
@@ -1512,12 +1672,24 @@ export class SidelineStore {
     const score = this.syncScoreFromParts();
 
     if (currentP >= 4) {
+      c.periodEndAnnounced = true;
+      c.periodWarningAnnounced = true;
+      this.state.match.clock = c;
       this.state.match.status = 'FIN';
       this.notify('periodEnd');
       return { period: 4, isFinal: true, nextPeriod: null, score, pendingSubsCount };
     }
 
     const nextP = currentP + 1;
+    this.state.match.clock = {
+      ...c,
+      period: nextP,
+      elapsedSec: 0,
+      running: false,
+      lastTickAt: null,
+      periodEndAnnounced: false,
+      periodWarningAnnounced: false,
+    };
     this.state.match.status = String(nextP);
     this.state.mode = `part${nextP}`;
     this.notify('periodEnd');
@@ -1530,31 +1702,48 @@ export class SidelineStore {
   }
 
   resetTimer() {
-    const p = this.state.match.clock?.period || 1;
+    const prev = normalizeClock(this.state.match.clock, this.state.match.partDurationMin);
     this.state.match.clock = {
-      period: p,
+      ...prev,
       elapsedSec: 0,
       running: false,
       lastTickAt: null,
+      periodEndAnnounced: false,
+      periodWarningAnnounced: false,
     };
+    this.state.ui.periodAlert = null;
     this.notify('timer');
   }
 
-  adjustClockMinutes(deltaMin) {
-    const c = this.state.match.clock || { period: 1, elapsedSec: 0, running: false, lastTickAt: null };
-    const nextSec = Math.max(0, this.getLiveElapsedSec() + Number(deltaMin || 0) * 60);
+  adjustClockMinutes(deltaMin, now = Date.now()) {
+    const c = normalizeClock(this.state.match.clock, this.state.match.partDurationMin);
+    const nextSec = Math.max(0, this.getLiveElapsedSec(now) + Number(deltaMin || 0) * 60);
     c.elapsedSec = nextSec;
-    c.lastTickAt = c.running ? Date.now() : null;
+    c.lastTickAt = c.running ? now : null;
+    if (nextSec < c.periodDurationSec) {
+      c.periodEndAnnounced = false;
+      if (this.state.ui.periodAlert?.type === 'PERIOD_ENDED') this.state.ui.periodAlert = null;
+      if (c.periodDurationSec - nextSec > (Number(c.preEndWarningSec) || 0)) {
+        c.periodWarningAnnounced = false;
+      }
+    }
     this.state.match.clock = c;
     this.notify('timer');
     return nextSec;
   }
 
-  setClockMinute(targetMin) {
-    const c = this.state.match.clock || { period: 1, elapsedSec: 0, running: false, lastTickAt: null };
+  setClockMinute(targetMin, now = Date.now()) {
+    const c = normalizeClock(this.state.match.clock, this.state.match.partDurationMin);
     const nextSec = Math.max(0, Number(targetMin || 0) * 60);
     c.elapsedSec = nextSec;
-    c.lastTickAt = c.running ? Date.now() : null;
+    c.lastTickAt = c.running ? now : null;
+    if (nextSec < c.periodDurationSec) {
+      c.periodEndAnnounced = false;
+      if (this.state.ui.periodAlert?.type === 'PERIOD_ENDED') this.state.ui.periodAlert = null;
+      if (c.periodDurationSec - nextSec > (Number(c.preEndWarningSec) || 0)) {
+        c.periodWarningAnnounced = false;
+      }
+    }
     this.state.match.clock = c;
     this.notify('timer');
     return nextSec;
@@ -1640,7 +1829,10 @@ export class SidelineStore {
 
   async importBundleJSON(rawString) {
     const { match, playbook } = this.storage.parseImportBundle(rawString);
+    match.score = { team: 0, rival: 0, events: [], ...(match.score || {}) };
+    match.clock = normalizeClock(match.clock, match.partDurationMin);
     this.state.match = match;
+    this.state.ui.periodAlert = null;
     if (playbook) this.state.playbook = playbook;
     await this.persistNow();
     this.notify('import', false);
@@ -1652,6 +1844,7 @@ export class SidelineStore {
     this.redoStacks = {};
     this.state.match = createInitialMatchDoc();
     this.state.playbook = createSeedPlaybook();
+    this.state.ui.periodAlert = null;
     await this.persistNow();
     this.notify('reset', false);
   }

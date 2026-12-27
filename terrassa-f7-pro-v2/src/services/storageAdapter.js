@@ -82,7 +82,11 @@ export class StorageAdapter {
 
   async saveMatch(matchDoc) {
     if (!matchDoc || !matchDoc.id) return null;
-    const stamped = { ...matchDoc, updated_at: new Date().toISOString() };
+    const stamped = {
+      ...matchDoc,
+      isTestMatch: Boolean(matchDoc.clock?.testMode),
+      updated_at: new Date().toISOString(),
+    };
     if (this.db) {
       await txPromise(this.db, STORE_MATCHES, 'readwrite', (s) => s.put(stamped));
     } else {
@@ -111,14 +115,17 @@ export class StorageAdapter {
     return readFallback().matches[id] || null;
   }
 
-  async listMatches() {
+  async listMatches({ includeTests = true } = {}) {
+    let items;
     if (this.db) {
-      const items = await txPromise(this.db, STORE_MATCHES, 'readonly', (s) => s.getAll());
-      return (items || []).sort((a, b) => String(b.updated_at).localeCompare(String(a.updated_at)));
+      items = (await txPromise(this.db, STORE_MATCHES, 'readonly', (s) => s.getAll())) || [];
+    } else {
+      items = Object.values(readFallback().matches);
     }
-    return Object.values(readFallback().matches).sort((a, b) =>
-      String(b.updated_at).localeCompare(String(a.updated_at))
-    );
+    if (!includeTests) {
+      items = items.filter((m) => !(m.clock?.testMode || m.isTestMatch));
+    }
+    return items.sort((a, b) => String(b.updated_at).localeCompare(String(a.updated_at)));
   }
 
   async deleteMatch(id) {
@@ -201,6 +208,7 @@ export class StorageAdapter {
         schema: 'terrassa-f7-pro/v2',
         exported_at: new Date().toISOString(),
         team_id: matchDoc.team_id,
+        test_mode: Boolean(matchDoc.clock?.testMode),
         match: matchDoc,
         playbook,
       },

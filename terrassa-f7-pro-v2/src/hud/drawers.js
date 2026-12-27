@@ -13,7 +13,7 @@
 
 import { APP_VERSION, DRAW_COLORS, PLAYER_STATUS_META, RIVAL_FORMATION_IDS, TACTICAL_MOMENTS } from '../data/defaults.js';
 import { computeStrategyRecommendation } from '../engines/strategyEngine.js';
-import { PART_IDS } from '../state/store.js';
+import { PART_IDS, formatDurationShort } from '../state/store.js';
 import { escapeHtml } from '../utils/ids.js';
 import { icon } from './icons.js';
 
@@ -142,6 +142,10 @@ function buildAssistantDrawer(store) {
   const warnings = store.getWarnings();
   const activePart = store.getCurrentPart();
   const pendingSubs = activePart?.pendingSubs || [];
+  const clock = state.match.clock || {};
+  const durSec = store.getPeriodDurationSec();
+  const periodAlert = state.ui.periodAlert;
+  const testBadge = store.getTestModeBadge();
 
   const rec = computeStrategyRecommendation({
     scores: store.getTotalScores(),
@@ -152,6 +156,31 @@ function buildAssistantDrawer(store) {
     activeFormation: store.getActiveBoard().formationId,
     warningsCount: warnings.length,
   });
+
+  const periodAlertHtml = periodAlert
+    ? `
+      <div class="period-alert-card ${periodAlert.type === 'PERIOD_ENDED' ? 'is-ended' : 'is-warning'}" role="status">
+        <div class="period-alert-card-head">
+          <span>${periodAlert.type === 'PERIOD_ENDED' ? 'FIN DE PARTE DETECTADO' : 'PRE-AVISO DE PARTE'} · Parte ${periodAlert.period}</span>
+          ${periodAlert.testMode ? '<span class="period-alert-tag">TEST</span>' : ''}
+        </div>
+        <p class="period-alert-card-msg">${escapeHtml(periodAlert.message)}</p>
+        <div class="period-alert-card-foot">
+          ${periodAlert.type === 'PERIOD_ENDED'
+            ? `<button type="button" class="ctx-btn-primary" data-action="period:end">${periodAlert.period >= 4 ? 'Cerrar partido' : 'Fin parte'}</button>`
+            : ''}
+          <button type="button" class="chip-btn" data-action="period:dismissAlert">Ocultar aviso</button>
+        </div>
+      </div>
+    `
+    : '';
+
+  const clockMetaHtml = `
+    <div class="assistant-clock-meta">
+      <span>Duración parte: <strong>${formatDurationShort(durSec)}</strong>${testBadge ? ` · <span class="period-alert-tag">${escapeHtml(testBadge)}</span>` : ''}${clock.autoPauseOnPeriodEnd ? ' · Auto-pausa' : ''}</span>
+      <button type="button" class="chip-btn" data-action="config:openClock">Ajustar</button>
+    </div>
+  `;
 
   const warnsHtml = warnings.length
     ? `
@@ -184,6 +213,9 @@ function buildAssistantDrawer(store) {
       <button type="button" class="icon-btn-sm" data-action="drawer:close">${icon('close', 'hud-ico-sm')}</button>
     </header>
 
+    ${periodAlertHtml}
+    ${clockMetaHtml}
+
     <div class="assistant-rec-card">
       <div class="strategy-head">
         <div>
@@ -215,6 +247,7 @@ function buildAssistantDrawer(store) {
 function buildPlayersDrawer(store) {
   const { state } = store;
   const board = store.getActiveBoard();
+  const testBadge = store.getTestModeBadge();
   const onPitchMap = new Map();
   (board.homeTokens || []).forEach((t) => {
     if (t.playerId) onPitchMap.set(t.playerId, t.slot);
@@ -264,6 +297,7 @@ function buildPlayersDrawer(store) {
       <h3>Jugadores (${state.match.players.length}) · Normativa F7</h3>
       <button type="button" class="icon-btn-sm" data-action="drawer:close">${icon('close', 'hud-ico-sm')}</button>
     </header>
+    ${testBadge ? `<div class="test-mode-notice">Modo prueba activo (<strong>${escapeHtml(testBadge)}</strong>): este partido queda marcado como no oficial para no contaminar historiales.</div>` : ''}
     <p class="muted-xs">Resumen en vivo: partes asignadas (1–4), minutos estimados, posición, goles y estado disciplinario o lesión.</p>
     <div class="players-info-list">${rows}</div>
     <footer class="drawer-foot">
@@ -503,8 +537,12 @@ function buildVoiceHelpDrawer() {
         'pausa',
         'reanuda',
         'minuto',
+        'cuánto queda',
         'añade 2 minutos',
         'corrige minuto 10',
+        'duración parte 1 minuto y medio',
+        'modo prueba 90 segundos',
+        'duración normal',
         'fin parte',
         'modo pizarra',
       ],

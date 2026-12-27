@@ -176,7 +176,10 @@ export function renderRightRail(container, store) {
   const warningsCount = store.getWarnings().length;
   const activePart = store.getCurrentPart();
   const pendingCount = activePart?.pendingSubs?.length || 0;
-  const alertCount = warningsCount + pendingCount;
+  const periodAlert = state.ui.periodAlert;
+  const periodAlertCount = periodAlert ? 1 : 0;
+  const alertCount = warningsCount + pendingCount + periodAlertCount;
+  const isCriticalPeriod = periodAlert?.type === 'PERIOD_ENDED';
 
   const overlayTabs = RIGHT_OVERLAYS.map(
     (o) => `
@@ -196,7 +199,7 @@ export function renderRightRail(container, store) {
       <!-- 1. Bloque ASSISTANT -->
       <button
         type="button"
-        class="rail-assistant-btn ${state.ui.activeDrawer === 'assistant' ? 'is-active' : ''} ${alertCount > 0 ? 'has-alerts' : ''}"
+        class="rail-assistant-btn ${state.ui.activeDrawer === 'assistant' ? 'is-active' : ''} ${alertCount > 0 ? 'has-alerts' : ''} ${isCriticalPeriod ? 'is-critical-alert' : ''}"
         data-action="drawer:assistant"
         title="Asistente táctico y normativa F7"
         aria-label="Assistant"

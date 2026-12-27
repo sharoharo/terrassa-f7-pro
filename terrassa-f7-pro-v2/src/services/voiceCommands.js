@@ -6,7 +6,8 @@
  *   cronómetro/partes, consultas, pizarra/vistas y acciones críticas con undo.
  */
 
-import { FORMATIONS } from '../data/defaults.js';
+import { DEFAULT_PERIOD_DURATION_SEC, FORMATIONS } from '../data/defaults.js';
+import { formatDurationSpeech } from './speechTemplates.js';
 
 const PERIOD_WORDS = [
   { num: 1, rx: /\b(primera|uno|1\.?ª?|1)\b/ },
@@ -25,6 +26,71 @@ const PHASE_MAP = [
 ];
 
 const FORMATION_RX = /\b([0-9]-[0-9](?:-[0-9])?)\b/;
+
+const WORD_NUMBERS = [
+  [/\bcuarenta\s+y\s+cinco\b/g, '45'],
+  [/\bnoventa\b/g, '90'],
+  [/\bsesenta\b/g, '60'],
+  [/\btreinta\b/g, '30'],
+  [/\bveinte\b/g, '20'],
+  [/\bquince\b/g, '15'],
+  [/\bdoce\b/g, '12'],
+  [/\bdiez\b/g, '10'],
+  [/\bnueve\b/g, '9'],
+  [/\bocho\b/g, '8'],
+  [/\bsiete\b/g, '7'],
+  [/\bseis\b/g, '6'],
+  [/\bcinco\b/g, '5'],
+  [/\bcuatro\b/g, '4'],
+  [/\btres\b/g, '3'],
+  [/\bdos\b/g, '2'],
+  [/\b(un|uno|una)\b/g, '1'],
+];
+
+/**
+ * Parsea duraciones habladas en español a segundos:
+ *   "1 minuto y medio" -> 90, "1,5 minutos" -> 90, "90 segundos" -> 90,
+ *   "2 minutos y 30 segundos" -> 150, "1:30" -> 90, "15 minutos" -> 900.
+ */
+export function parseDurationSeconds(rawText) {
+  let s = String(rawText || '').toLowerCase().normalize('NFC');
+  WORD_NUMBERS.forEach(([rx, val]) => {
+    s = s.replace(rx, val);
+  });
+
+  // Formato explícito MM:SS (ej. "1:30")
+  const colonMatch = s.match(/\b(\d{1,2})\s*:\s*(\d{2})\b/);
+  if (colonMatch) {
+    return Number(colonMatch[1]) * 60 + Number(colonMatch[2]);
+  }
+
+  // "medio minuto"
+  if (/\bmedio\s+minuto\b/.test(s)) {
+    return 30;
+  }
+
+  // Minutos + opcional "y medio" o segundos ("1 minuto y medio", "1,5 minutos", "2 minutos y 30 segundos")
+  const minMatch = s.match(
+    /(\d+(?:[.,]\d+)?)\s*min(?:uto)?s?(?:\s*(?:y|con)\s*(?:(medio|media)|(\d+)\s*(?:seg(?:undo)?s?)?))?/
+  );
+  if (minMatch) {
+    const mins = Number.parseFloat(minMatch[1].replace(',', '.'));
+    if (Number.isFinite(mins)) {
+      let extraSec = 0;
+      if (minMatch[2]) extraSec = 30;
+      else if (minMatch[3]) extraSec = Number(minMatch[3]);
+      return Math.round(mins * 60 + extraSec);
+    }
+  }
+
+  // Solo segundos ("90 segundos", "45 seg")
+  const secMatch = s.match(/(\d+)\s*seg(?:undo)?s?/);
+  if (secMatch) {
+    return Number(secMatch[1]);
+  }
+
+  return null;
+}
 
 export class VoiceCommands {
   constructor({ store, coach, onToast, onCriticalAction }) {
@@ -141,6 +207,34 @@ export class VoiceCommands {
       return { ok: true, intent: 'note', text: noteText };
     }
 
+    // --- Duración configurable de parte y modo prueba ---
+    if (/\b(duraci[oó]n\s+(?:de\s+)?(?:parte\s+)?(normal|est[aá]ndar|oficial)|quitar\s+modo\s+prueba|desactivar\s+modo\s+prueba)\b/.test(text)) {
+      const res = this.store.setPeriodDuration(DEFAULT_PERIOD_DURATION_SEC, { testMode: false });
+      speakQuery(`Duración normal de ${formatDurationSpeech(res.periodDurationSec)}. Modo prueba desactivado.`);
+      return { ok: true, intent: 'clock_duration_normal', ...res };
+    }
+
+    if (/\bmodo\s+prueba\b/.test(text)) {
+      const parsed = parseDurationSeconds(text);
+      const sec = parsed && parsed >= 10 ? parsed : 90;
+      const res = this.store.setPeriodDuration(sec, { testMode: true });
+      speakQuery(`Modo prueba activo: partes de ${formatDurationSpeech(res.periodDurationSec)}.`);
+      return { ok: true, intent: 'clock_test_mode', ...res };
+    }
+
+    if (/\b(duraci[oó]n(?:\s+de)?(?:\s+la)?\s+parte|duraci[oó]n\s+a|parte\s+de)\b/.test(text)) {
+      const parsed = parseDurationSeconds(text);
+      if (parsed && parsed >= 10) {
+        const isShortTest = parsed < 300;
+        const res = this.store.setPeriodDuration(parsed, { testMode: isShortTest });
+        const modeHint = res.testMode ? ' Modo prueba activo.' : '';
+        speakQuery(`Duración de parte fijada en ${formatDurationSpeech(res.periodDurationSec)}.${modeHint}`);
+        return { ok: true, intent: 'clock_set_duration', ...res };
+      }
+      speakQuery('No entendí la duración. Prueba: duración parte 1 minuto y medio.');
+      return { ok: false, intent: 'clock_set_duration_invalid' };
+    }
+
     // --- Cronómetro y partido ---
     if (/\b(pitido inicial|inicio|empieza|arranca)\b/.test(text) && /(parte|pitido inicial)/.test(text)) {
       const foundPeriod = PERIOD_WORDS.find((pw) => pw.rx.test(text));
@@ -175,6 +269,16 @@ export class VoiceCommands {
     if (/\b(tiempo|minuto|cuánto queda|cuanto queda)\b/.test(text) && !/\b(añade|suma|corrige|pon)\b/.test(text)) {
       const c = this.store.state.match.clock;
       const secs = Math.floor(this.store.getLiveElapsedSec());
+      const durationSec = this.store.getPeriodDurationSec();
+      if (/cu[aá]nto queda/.test(text)) {
+        const remaining = Math.max(0, Math.ceil(durationSec - secs));
+        speakQuery(
+          remaining <= 0
+            ? `Tiempo de la parte ${c.period} cumplido.`
+            : `Quedan ${formatDurationSpeech(remaining)} de la parte ${c.period}.`
+        );
+        return { ok: true, intent: 'clock_remaining', remaining };
+      }
       const min = Math.floor(secs / 60);
       const rem = secs % 60;
       speakQuery(

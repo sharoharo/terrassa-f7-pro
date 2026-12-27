@@ -6,7 +6,8 @@
  *   - data:     IndexedDB status, Exportar/Importar JSON, preparado Supabase y reset
  */
 
-import { APP_VERSION, COMPETITION_PROFILES, PLAYER_STATUS_META } from '../data/defaults.js';
+import { APP_VERSION, COMPETITION_PROFILES, PERIOD_DURATION_PRESETS, PLAYER_STATUS_META } from '../data/defaults.js';
+import { formatDurationShort } from '../state/store.js';
 import { escapeHtml } from '../utils/ids.js';
 import { icon } from '../hud/icons.js';
 
@@ -34,7 +35,7 @@ export function renderConfigView(container, store) {
       <header class="cfg-head">
         <div>
           <h1>Configuración · ${escapeHtml(match.homeName)} vs ${escapeHtml(match.rival.name)}</h1>
-          <p class="muted-xs">Terrassa F7 Pro <strong>${APP_VERSION}</strong> · Normativa F7, matriz de plantilla, pesos del motor y scouting rival</p>
+          <p class="muted-xs">Terrassa F7 Pro <strong>${APP_VERSION}</strong> · Normativa F7, duración por parte, matriz de plantilla y scouting rival</p>
         </div>
         <button type="button" class="btn-secondary" data-action="config:close">${icon('close', 'hud-ico-sm')}<span>Volver</span></button>
       </header>
@@ -52,9 +53,27 @@ export function renderConfigView(container, store) {
 function buildRulesTab(store) {
   const rules = store.state.match.competitionRules;
   const w = store.state.match.lineupWeights;
+  const clock = store.state.match.clock || {};
+  const durSec = store.getPeriodDurationSec();
+  const durMin = Math.floor(durSec / 60);
+  const durRemSec = durSec % 60;
+  const preWarnEnabled = (Number(clock.preEndWarningSec) || 0) > 0;
 
   const profileBtns = COMPETITION_PROFILES.map(
     (p) => `<button type="button" class="chip-btn ${rules.id === p.id ? 'is-active' : ''}" data-action="rules:profile:${p.id}">${p.name}</button>`
+  ).join('');
+
+  const durationPresetBtns = PERIOD_DURATION_PRESETS.map(
+    (p) => `
+      <button
+        type="button"
+        class="chip-btn ${durSec === p.sec && Boolean(clock.testMode) === p.testMode ? 'is-active' : ''} ${p.testMode ? 'is-test-preset' : ''}"
+        data-action="clock:preset:${p.sec}:${p.testMode ? 1 : 0}"
+        title="${escapeHtml(p.desc)}"
+      >
+        ${escapeHtml(p.label)}${p.testMode ? ' · Prueba' : ''}
+      </button>
+    `
   ).join('');
 
   const subWinRows = [0, 1, 2, 3].map((idx) => {
@@ -73,6 +92,42 @@ function buildRulesTab(store) {
 
   return `
     <div class="cfg-grid-2">
+      <div class="cfg-card cfg-span-2">
+        <div class="cfg-card-head-row">
+          <h2>Duración por parte y avisos automáticos</h2>
+          <span class="cfg-dur-badge ${clock.testMode ? 'is-test' : ''}">
+            ${clock.testMode ? `TEST ${formatDurationShort(durSec)}` : `F7 ${formatDurationShort(durSec)}`} (${durSec} s)
+          </span>
+        </div>
+        <div class="chip-row">${durationPresetBtns}</div>
+        <div class="form-row-3">
+          <label class="cfg-field">
+            <span>Minutos</span>
+            <input type="number" min="0" max="60" data-clock-min value="${durMin}" />
+          </label>
+          <label class="cfg-field">
+            <span>Segundos</span>
+            <input type="number" min="0" max="59" data-clock-sec value="${durRemSec}" />
+          </label>
+          <label class="cfg-field">
+            <span>Total segundos (10–3600)</span>
+            <input type="number" min="10" max="3600" data-clock-total-sec value="${durSec}" />
+          </label>
+        </div>
+        <label class="cfg-switch">
+          <input type="checkbox" data-clock-flag="testMode" ${clock.testMode ? 'checked' : ''} />
+          <span>Modo prueba (etiqueta <strong>TEST</strong> en HUD y marcado como no oficial en historiales/exportación)</span>
+        </label>
+        <label class="cfg-switch">
+          <input type="checkbox" data-clock-flag="autoPauseOnPeriodEnd" ${clock.autoPauseOnPeriodEnd ? 'checked' : ''} />
+          <span>Pausar reloj automáticamente al terminar la parte (si está desactivado, deja el aviso visible con botón «Fin parte»)</span>
+        </label>
+        <label class="cfg-switch">
+          <input type="checkbox" data-clock-prewarn ${preWarnEnabled ? 'checked' : ''} />
+          <span>Pre-aviso único cuando falten ≤ 15 s (solo si la parte dura ≥ 45 s)</span>
+        </label>
+      </div>
+
       <div class="cfg-card">
         <h2>Perfil de competición</h2>
         <div class="chip-row">${profileBtns}</div>
@@ -267,6 +322,7 @@ function buildDataTab(store) {
           <div>match.id: <code>${escapeHtml(match.id)}</code></div>
           <div>team_id: <code>${escapeHtml(match.team_id)}</code></div>
           <div>updated_at: <code>${escapeHtml(match.updated_at)}</code></div>
+          <div>modo_partido: <code>${match.clock?.testMode ? `TEST (${formatDurationShort(store.getPeriodDurationSec())} · excluido de oficial)` : `OFICIAL (${formatDurationShort(store.getPeriodDurationSec())})`}</code></div>
         </div>
       </div>
 
