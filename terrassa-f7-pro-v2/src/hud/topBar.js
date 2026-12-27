@@ -25,6 +25,11 @@ export function renderTopBar(container, store) {
   const score = store.getScore();
   const elapsed = store.getLiveElapsedSec();
   const clock = state.match.clock;
+  const durationSec = store.getPeriodDurationSec();
+  const testBadge = store.getTestModeBadge();
+  const periodAlert = state.ui.periodAlert;
+  const isEnded = Boolean(clock.periodEndAnnounced || periodAlert?.type === 'PERIOD_ENDED' || elapsed >= durationSec);
+  const isWarn = !isEnded && periodAlert?.type === 'PERIOD_WARNING';
   const board = store.getActiveBoard();
   const activeFormation = board.formationId || '3-3';
   const { rival } = state.match;
@@ -39,6 +44,28 @@ export function renderTopBar(container, store) {
   const rivalFormOpts = RIVAL_FORMATION_IDS.map(
     (fid) => `<option value="${fid}" ${rival.formation === fid ? 'selected' : ''}>${fid === 'free' ? 'Libre' : fid}</option>`
   ).join('');
+
+  const testBadgeHtml = testBadge
+    ? `<button type="button" class="test-mode-badge" data-action="config:openClock" title="Modo prueba activo — tocar para ajustar duración">${escapeHtml(testBadge)}</button>`
+    : '';
+
+  const alertBarHtml = periodAlert
+    ? `
+      <div class="period-alert-bar ${periodAlert.type === 'PERIOD_ENDED' ? 'is-ended' : 'is-warning'}" role="status" aria-live="assertive">
+        <span class="period-alert-msg">
+          ${icon('alert', 'hud-ico-xs')}
+          <span>${escapeHtml(periodAlert.message)}</span>
+          ${periodAlert.testMode ? '<span class="period-alert-tag">TEST</span>' : ''}
+        </span>
+        <div class="period-alert-actions">
+          ${periodAlert.type === 'PERIOD_ENDED'
+            ? `<button type="button" class="period-alert-action" data-action="period:end">${periodAlert.period >= 4 ? 'Cerrar partido' : 'Fin parte'}</button>`
+            : ''}
+          <button type="button" class="period-alert-close" data-action="period:dismissAlert" title="Ocultar aviso" aria-label="Ocultar aviso">×</button>
+        </div>
+      </div>
+    `
+    : '';
 
   container.innerHTML = `
     <div class="topbar-shell">
@@ -70,7 +97,7 @@ export function renderTopBar(container, store) {
 
       <!-- Centro: Tiempo y marcador -->
       <div class="topbar-center">
-        <div class="topbar-score-bar">
+        <div class="topbar-score-bar ${isEnded ? 'is-period-ended' : ''}">
           <button
             type="button"
             class="score-tap-btn"
@@ -96,7 +123,7 @@ export function renderTopBar(container, store) {
           >
             ${icon(clock.running ? 'pause' : 'play', 'hud-ico-xs')}
           </button>
-          <span class="clock-sm" id="hud-clock">${formatClock(elapsed)}</span>
+          <span class="clock-sm ${isEnded ? 'is-period-ended' : isWarn ? 'is-period-warning' : ''}" id="hud-clock">${formatClock(elapsed)}</span>
           <button
             type="button"
             class="clock-reset-btn"
@@ -106,6 +133,7 @@ export function renderTopBar(container, store) {
           >
             ${icon('reset', 'hud-ico-xs')}
           </button>
+          ${testBadgeHtml}
         </div>
       </div>
 
@@ -126,10 +154,17 @@ export function renderTopBar(container, store) {
         </div>
       </div>
     </div>
+    ${alertBarHtml}
   `;
 }
 
-export function updateClockOnly(seconds) {
+export function updateClockOnly(seconds, clock = null) {
   const el = document.getElementById('hud-clock');
-  if (el) el.textContent = formatClock(seconds);
+  if (!el) return;
+  el.textContent = formatClock(seconds);
+  if (clock) {
+    const dur = Math.max(10, Number(clock.periodDurationSec) || 900);
+    const ended = Boolean(clock.periodEndAnnounced || seconds >= dur);
+    el.classList.toggle('is-period-ended', ended);
+  }
 }

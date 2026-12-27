@@ -9,6 +9,18 @@ import { DEFAULT_TEAM_ID, stampEntity } from '../utils/ids.js';
 
 export const APP_VERSION = 'v2.2';
 
+export const DEFAULT_PERIOD_DURATION_SEC = 900; // 15 min estándar F7
+
+export const PERIOD_DURATION_PRESETS = [
+  { sec: 60,   label: '1:00',   desc: 'Prueba 1 min',          testMode: true },
+  { sec: 90,   label: '1:30',   desc: 'Prueba 90 s (1,5 min)', testMode: true },
+  { sec: 180,  label: '3:00',   desc: 'Prueba 3 min',          testMode: true },
+  { sec: 600,  label: '10 min', desc: '10 min',                testMode: false },
+  { sec: 720,  label: '12 min', desc: '12 min',                testMode: false },
+  { sec: 900,  label: '15 min', desc: 'Estándar F7',           testMode: false },
+  { sec: 1200, label: '20 min', desc: '20 min',                testMode: false },
+];
+
 export const TACTICAL_MOMENTS = [
   { id: 'ABP',  label: 'ABP',  name: 'Balón Parado',         color: '#22c55e', zone: { x0: 0.68, x1: 1, y0: 0, y1: 1 } },
   { id: 'SAL',  label: 'SAL',  name: 'Salida de Balón',      color: '#eab308', zone: { x0: 0, x1: 0.42, y0: 0, y1: 1 } },

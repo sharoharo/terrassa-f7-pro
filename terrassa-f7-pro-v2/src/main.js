@@ -9,9 +9,10 @@
  */
 
 import { StorageAdapter } from './services/storageAdapter.js';
-import { VoiceCoach, evaluateVoiceAlerts } from './services/voiceCoach.js';
+import { VoiceCoach, evaluateVoiceAlerts, handleMatchAutomationEvent } from './services/voiceCoach.js';
+import { MatchAutomations } from './services/matchAutomations.js';
 import { VoiceCommands } from './services/voiceCommands.js';
-import { SidelineStore, PART_IDS } from './state/store.js';
+import { SidelineStore, PART_IDS, formatDurationShort } from './state/store.js';
 import { createPitchMetrics, renderPitchSVG } from './pitch/renderer.js';
 import { renderPitchOverlays } from './overlays/pitchOverlay.js';
 import { renderVectorLayer, isDrawTool, getDefaultControl } from './drawings/vectorLayer.js';
@@ -113,8 +114,17 @@ voiceCommands = new VoiceCommands({
   },
 });
 
-// Hook de prueba / diagnóstico desde consola sin requerir micrófono físico
+const matchAutomations = new MatchAutomations({ store });
+matchAutomations.on('*', (event) => {
+  handleMatchAutomationEvent(event, voiceCoach);
+  if (event.type === 'PERIOD_ENDED' && store.state.ui.explainMode) {
+    toast(event.message);
+  }
+});
+
+// Hooks de prueba / diagnóstico desde consola sin requerir micrófono físico
 window.__terrassaVoice = (text) => voiceCommands.executeTranscript(text);
+window.__terrassaAutomations = matchAutomations;
 
 function isTouchLocked() {
   return Boolean(store.state.ui.screenLocked || (store.state.ui.explainMode && store.state.ui.explainLocked));
@@ -139,7 +149,7 @@ function render(reason = 'update') {
   const board = store.getActiveBoard();
 
   if (reason === 'timerTick') {
-    updateClockOnly(store.getLiveElapsedSec());
+    updateClockOnly(store.getLiveElapsedSec(), store.state.match.clock);
     return;
   }
 
@@ -286,7 +296,28 @@ document.addEventListener('click', async (e) => {
     return;
   }
 
-  // Timer & History
+  // Timer, Period Automations & History
+  if (act === 'config:openClock') {
+    store.state.ui.activeDrawer = null;
+    store.state.ui.configTab = 'rules';
+    store.setMode('config');
+    return;
+  }
+  if (act === 'period:end') {
+    const res = store.endPeriod();
+    toast(res.isFinal ? 'Partido finalizado' : `Descanso · Preparada Parte ${res.nextPeriod}`);
+    return;
+  }
+  if (act === 'period:dismissAlert') {
+    store.dismissPeriodAlert();
+    return;
+  }
+  if (act.startsWith('clock:preset:')) {
+    const [, , secStr, testStr] = act.split(':');
+    const res = store.setPeriodDuration(Number(secStr), { testMode: testStr === '1' });
+    toast(`Duración parte: ${formatDurationShort(res.periodDurationSec)}${res.testMode ? ' (TEST)' : ''}`);
+    return;
+  }
   if (act === 'timer:toggle') { store.toggleTimer(); return; }
   if (act === 'timer:reset') { store.resetTimer(); toast('Reloj reiniciado'); return; }
   if (act === 'history:undo') { if (!store.undo()) toast('Nada que deshacer'); return; }
@@ -504,6 +535,31 @@ document.addEventListener('change', async (e) => {
   if (e.target.matches('[data-voice-mute-explain]')) {
     store.state.voice.muteInExplain = e.target.checked;
     store.notify('voice', false);
+    return;
+  }
+  if (e.target.matches('[data-clock-min], [data-clock-sec]')) {
+    const minEl = document.querySelector('[data-clock-min]');
+    const secEl = document.querySelector('[data-clock-sec]');
+    const mins = Math.max(0, Number(minEl?.value) || 0);
+    const secs = Math.max(0, Number(secEl?.value) || 0);
+    const total = Math.max(10, Math.min(3600, Math.round(mins * 60 + secs)));
+    store.setPeriodDuration(total);
+    return;
+  }
+  if (e.target.matches('[data-clock-total-sec]')) {
+    store.setPeriodDuration(Number(e.target.value));
+    return;
+  }
+  if (e.target.dataset.clockFlag) {
+    if (e.target.dataset.clockFlag === 'testMode') {
+      store.setTestMode(e.target.checked);
+    } else if (e.target.dataset.clockFlag === 'autoPauseOnPeriodEnd') {
+      store.setAutoPauseOnPeriodEnd(e.target.checked);
+    }
+    return;
+  }
+  if (e.target.matches('[data-clock-prewarn]')) {
+    store.setPreEndWarningSec(e.target.checked ? 15 : 0);
     return;
   }
   if (e.target.dataset.ruleSubwindow !== undefined) {
@@ -786,14 +842,27 @@ document.addEventListener('keydown', (e) => {
 // Observe central pitch stage so rails resizing or device viewport changes always fit perfectly
 new ResizeObserver(() => render('resize')).observe(dom.stage);
 
-// Refresh live wall-clock immediately after unlocking screen / returning to tab
+// Refresh live wall-clock & evaluate period-end automations after unlocking screen / returning to tab
+const syncLiveClock = () => {
+  const clock = store.state.match.clock;
+  if (clock?.running) {
+    matchAutomations.evaluate(Date.now());
+  }
+  updateClockOnly(store.getLiveElapsedSec(), store.state.match.clock);
+};
+
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden) updateClockOnly(store.getLiveElapsedSec());
+  if (!document.hidden) syncLiveClock();
 });
+window.addEventListener('focus', syncLiveClock);
+window.addEventListener('pageshow', syncLiveClock);
 
 // Smooth clock readout refresh (wall-clock derived, zero drift)
 window.setInterval(() => {
-  if (store.state.match.clock?.running) updateClockOnly(store.getLiveElapsedSec());
+  if (store.state.match.clock?.running) {
+    matchAutomations.evaluate(Date.now());
+    updateClockOnly(store.getLiveElapsedSec(), store.state.match.clock);
+  }
 }, 250);
 
 // Register PWA Service Worker
@@ -803,4 +872,6 @@ if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
 
 // Launch Canvas-First immediately, then hydrate from IndexedDB
 render('init');
-store.hydrate();
+store.hydrate().then(() => {
+  syncLiveClock();
+});
