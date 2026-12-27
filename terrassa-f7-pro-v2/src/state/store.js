@@ -47,7 +47,7 @@ function createInitialPart(partId, number, formationId, starterMap, rivalFormati
     ball: { x: 0.30, y: 0.24 },
     vectors: [],
     notes,
-    notesOpen: number === 1,
+    notesOpen: false,
     briefingPlayId: null,
     briefingSummary: '',
     pendingSubs: [], // [{ id, outTokenId, outPlayerId, inPlayerId, slot }]
@@ -82,7 +82,7 @@ export function createInitialMatchDoc(teamId = DEFAULT_TEAM_ID) {
       premises: 'Salida limpia por banda derecha si el rival presiona alto. Presión 5s tras pérdida.',
 
       // Estructuras robustas requeridas para marcador y cronómetro real
-      score: { team: 2, rival: 0 },
+      score: { team: 2, rival: 0, events: [] },
       clock: { period: 1, elapsedSec: 0, running: false, lastTickAt: null },
 
       competitionRules: rules,
@@ -198,14 +198,18 @@ export class SidelineStore {
         selectedVectorId: null,
         selectedTokenId: null,
         benchSwapPlayerId: null,
-        activeDrawer: null, // null | 'lineup' | 'playbook' | 'rivalStyle' | 'goal' | 'moreTools'
+        activeDrawer: null, // null | 'lineup' | 'playbook' | 'players' | 'assistant' | 'rivalStyle' | 'score' | 'goal' | 'modePicker' | 'voiceHelp'
         strategyExpanded: false,
         configTab: 'rules', // 'rules' | 'squad' | 'scouting' | 'data'
         blueCardPrompt: null, // { playerId, slot, tokenId, partId }
         explainMode: false,
         explainLocked: true, // candado táctil activo por defecto en Modo Explicación
         explainNotesOpen: false,
-        rivalHidden: false,
+        teamVisible: true,
+        rivalVisible: true,
+        rivalHidden: false, // alias legacy sincronizado con !rivalVisible
+        screenLocked: false,
+        notesOpen: false,
         activePlaybookId: null,
         activeStepIndex: 0,
         criticalUndo: null, // { label, kind }
@@ -220,7 +224,7 @@ export class SidelineStore {
     const savedMatch = await this.storage.loadActiveMatch();
     if (savedMatch && savedMatch.tacticBoard && savedMatch.parts) {
       // Ensure score and clock exist even on records saved before this upgrade
-      savedMatch.score = savedMatch.score || { team: 0, rival: 0 };
+      savedMatch.score = { team: 0, rival: 0, events: [], ...(savedMatch.score || {}) };
       savedMatch.clock = {
         period: 1,
         elapsedSec: 0,
@@ -305,15 +309,24 @@ export class SidelineStore {
   syncScoreFromParts() {
     let team = 0;
     let rival = 0;
+    const events = [];
     PART_IDS.forEach((pid) => {
       const part = this.state.match.parts[pid];
       if (!part) return;
       (part.goals || []).forEach((g) => {
         if (g.team === 'home') team += 1;
         else rival += 1;
+        events.push({
+          id: g.id,
+          team: g.team,
+          playerId: g.playerId || null,
+          playerName: g.playerName || (g.team === 'home' ? 'Gol' : this.state.match.rival.name),
+          minute: g.minute,
+          partId: pid,
+        });
       });
     });
-    this.state.match.score = { team, rival };
+    this.state.match.score = { team, rival, events };
     return this.state.match.score;
   }
 
@@ -497,16 +510,199 @@ export class SidelineStore {
     this.notify('explain', false);
   }
 
-  setRivalHidden(hidden) {
-    this.state.ui.rivalHidden = Boolean(hidden);
-    if (this.state.ui.rivalHidden && this.state.ui.selectedTokenId?.startsWith('riv_')) {
+  setTeamVisible(visible) {
+    this.state.ui.teamVisible = Boolean(visible);
+    if (!this.state.ui.teamVisible && this.state.ui.selectedTokenId?.startsWith('home_')) {
       this.state.ui.selectedTokenId = null;
     }
     this.notify('overlay', false);
   }
 
+  toggleTeamVisible() {
+    this.setTeamVisible(!this.state.ui.teamVisible);
+  }
+
+  setRivalVisible(visible) {
+    const next = Boolean(visible);
+    this.state.ui.rivalVisible = next;
+    this.state.ui.rivalHidden = !next;
+    if (!next && this.state.ui.selectedTokenId?.startsWith('riv_')) {
+      this.state.ui.selectedTokenId = null;
+    }
+    this.notify('overlay', false);
+  }
+
+  toggleRivalVisible() {
+    this.setRivalVisible(!this.state.ui.rivalVisible);
+  }
+
+  setRivalHidden(hidden) {
+    this.setRivalVisible(!hidden);
+  }
+
   toggleRivalHidden() {
-    this.setRivalHidden(!this.state.ui.rivalHidden);
+    this.toggleRivalVisible();
+  }
+
+  setScreenLocked(locked) {
+    const next = Boolean(locked);
+    this.state.ui.screenLocked = next;
+    if (next) {
+      this.state.ui.selectedVectorId = null;
+      this.state.ui.selectedTokenId = null;
+      this.state.tool.active = 'move';
+    }
+    this.notify('lock', false);
+  }
+
+  toggleScreenLocked() {
+    this.setScreenLocked(!this.state.ui.screenLocked);
+  }
+
+  setNotesOpen(open) {
+    this.state.ui.notesOpen = Boolean(open);
+    const part = this.getCurrentPart();
+    if (part) part.notesOpen = this.state.ui.notesOpen;
+    this.notify('notes', false);
+  }
+
+  toggleNotesOpen() {
+    this.setNotesOpen(!this.state.ui.notesOpen);
+  }
+
+  getBoardModeBadge() {
+    if (this.state.mode === 'part1') return '1';
+    if (this.state.mode === 'part2') return '2';
+    if (this.state.mode === 'part3') return '3';
+    if (this.state.mode === 'part4') return '4';
+    return 'P';
+  }
+
+  setModeByBadge(badge) {
+    const b = String(badge || 'P').toUpperCase();
+    if (['1', '2', '3', '4'].includes(b)) {
+      this.state.ui.activeDrawer = null;
+      this.setMode(`part${b}`);
+      return;
+    }
+    this.state.ui.activeDrawer = null;
+    this.setMode('tactic');
+  }
+
+  getActiveNoteText() {
+    return this.getCurrentExplainNote();
+  }
+
+  adjustScore(team, delta) {
+    if (delta > 0) {
+      this.addGoal({ team: team === 'away' ? 'away' : 'home' });
+      return;
+    }
+    const targetTeam = team === 'away' ? 'away' : 'home';
+    const active = this.getCurrentPart();
+    const order = active
+      ? [active.id, ...PART_IDS.slice().reverse().filter((id) => id !== active.id)]
+      : PART_IDS.slice().reverse();
+    for (const pid of order) {
+      const part = this.state.match.parts[pid];
+      if (!part?.goals?.length) continue;
+      for (let i = part.goals.length - 1; i >= 0; i--) {
+        if (part.goals[i].team === targetTeam) {
+          part.goals.splice(i, 1);
+          this.syncScoreFromParts();
+          this.notify('goal');
+          return;
+        }
+      }
+    }
+  }
+
+  findPlayerByNameOrDorsal(query) {
+    const q = String(query || '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    if (!q) return null;
+    if (/^\d+$/.test(q)) return this.findHomePlayerByDorsal(Number(q));
+    return (
+      this.state.match.players.find((p) => {
+        const n = p.name.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+        return n === q || n.startsWith(q) || n.includes(q);
+      }) || null
+    );
+  }
+
+  swapPlayersByName(inQuery, outQuery) {
+    const pIn = this.findPlayerByNameOrDorsal(inQuery);
+    const pOut = this.findPlayerByNameOrDorsal(outQuery);
+    if (!pIn) return { ok: false, reason: `No encuentro a ${inQuery}.` };
+    if (!pOut) return { ok: false, reason: `No encuentro a ${outQuery}.` };
+    const rules = this.state.match.competitionRules;
+    if (pIn.status === 'injured' || pIn.status === 'red_card') {
+      return { ok: false, reason: `${pIn.name} no está disponible.` };
+    }
+    if (pIn.status === 'blue_card' && rules?.blueCard?.locksRestOfMatch !== false) {
+      return { ok: false, reason: `${pIn.name} tiene tarjeta azul y está bloqueado.` };
+    }
+    const board = this.getActiveBoard();
+    const outToken = (board.homeTokens || []).find((t) => t.playerId === pOut.id);
+    if (!outToken) return { ok: false, reason: `${pOut.name} no está en el campo.` };
+
+    if (PART_IDS.includes(this.state.mode)) {
+      const res = this.handleHomeTokenSwap(outToken.id, pIn.id);
+      return { ok: true, mode: res?.mode || 'live', inName: pIn.name, outName: pOut.name };
+    }
+    this.pushHistory();
+    outToken.playerId = pIn.id;
+    this.notify('swap');
+    return { ok: true, mode: 'live', inName: pIn.name, outName: pOut.name };
+  }
+
+  setGoalkeeperByName(query) {
+    const player = this.findPlayerByNameOrDorsal(query);
+    if (!player) return { ok: false, reason: `No encuentro a ${query}.` };
+    const rules = this.state.match.competitionRules;
+    if (player.status === 'injured' || player.status === 'red_card' || (player.status === 'blue_card' && rules?.blueCard?.locksRestOfMatch !== false)) {
+      return { ok: false, reason: `${player.name} no puede entrar.` };
+    }
+    const board = this.getActiveBoard();
+    const gkToken = (board.homeTokens || []).find((t) => t.slot === 'P');
+    if (!gkToken) return { ok: false, reason: 'No hay puesto de portero en este dibujo.' };
+    this.pushHistory();
+    const prevGkId = gkToken.playerId;
+    const otherToken = (board.homeTokens || []).find((t) => t.playerId === player.id && t.id !== gkToken.id);
+    if (otherToken) otherToken.playerId = prevGkId;
+    gkToken.playerId = player.id;
+    this.notify('swap');
+    return { ok: true, name: player.name };
+  }
+
+  getPlayerMatchStats(playerId) {
+    const parts = [];
+    const partDur = Number(this.state.match.partDurationMin) || 15;
+    let goals = 0;
+    PART_IDS.forEach((pid, idx) => {
+      const part = this.state.match.parts[pid];
+      if (!part) return;
+      const played = (part.homeTokens || []).some((t) => t.playerId === playerId);
+      if (played) parts.push(idx + 1);
+      (part.goals || []).forEach((g) => {
+        if (g.playerId === playerId) goals += 1;
+      });
+    });
+    const minReq = Number(this.state.match.competitionRules?.minPeriodsPerPlayer || 2);
+    const liveMin = Math.floor(this.getLiveElapsedSec() / 60);
+    const currentPeriod = this.state.match.clock?.period || 1;
+    const estMinutes = parts.reduce((acc, pNum) => {
+      if (pNum < currentPeriod) return acc + partDur;
+      if (pNum === currentPeriod) return acc + Math.min(partDur, liveMin);
+      return acc;
+    }, 0);
+    return {
+      partsPlayed: parts,
+      partsCount: parts.length,
+      goals,
+      estMinutes,
+      meetsMin: parts.length >= minReq,
+      minReq,
+    };
   }
 
   // ---- Voz ----
@@ -1342,6 +1538,26 @@ export class SidelineStore {
       lastTickAt: null,
     };
     this.notify('timer');
+  }
+
+  adjustClockMinutes(deltaMin) {
+    const c = this.state.match.clock || { period: 1, elapsedSec: 0, running: false, lastTickAt: null };
+    const nextSec = Math.max(0, this.getLiveElapsedSec() + Number(deltaMin || 0) * 60);
+    c.elapsedSec = nextSec;
+    c.lastTickAt = c.running ? Date.now() : null;
+    this.state.match.clock = c;
+    this.notify('timer');
+    return nextSec;
+  }
+
+  setClockMinute(targetMin) {
+    const c = this.state.match.clock || { period: 1, elapsedSec: 0, running: false, lastTickAt: null };
+    const nextSec = Math.max(0, Number(targetMin || 0) * 60);
+    c.elapsedSec = nextSec;
+    c.lastTickAt = c.running ? Date.now() : null;
+    this.state.match.clock = c;
+    this.notify('timer');
+    return nextSec;
   }
 
   // ---- Config / Rules / Roster / Matrix ----

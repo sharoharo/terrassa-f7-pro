@@ -172,7 +172,7 @@ export class VoiceCommands {
       speakQuery('Cronómetro en marcha.');
       return { ok: true, intent: 'clock_resume' };
     }
-    if (/\b(tiempo|minuto|cuánto queda|cuanto queda)\b/.test(text)) {
+    if (/\b(tiempo|minuto|cuánto queda|cuanto queda)\b/.test(text) && !/\b(añade|suma|corrige|pon)\b/.test(text)) {
       const c = this.store.state.match.clock;
       const secs = Math.floor(this.store.getLiveElapsedSec());
       const min = Math.floor(secs / 60);
@@ -183,6 +183,23 @@ export class VoiceCommands {
           : `Parte ${c.period}, cronómetro pausado en ${min}:${String(rem).padStart(2, '0')}.`
       );
       return { ok: true, intent: 'clock_query' };
+    }
+
+    // --- Ajustes rápidos de cronómetro ("añade X minutos", "corrige minuto X") ---
+    const addMinMatch = text.match(/(?:a[ñn]ade|suma)\s+(\d+)\s*min(?:uto)?s?/);
+    if (addMinMatch) {
+      const delta = Number(addMinMatch[1]);
+      const nextMin = Math.floor(this.store.adjustClockMinutes(delta) / 60);
+      speakQuery(`Añadidos ${delta} minutos. Minuto ${nextMin}.`);
+      return { ok: true, intent: 'clock_add_min', delta, minute: nextMin };
+    }
+
+    const setMinMatch = text.match(/(?:corrige|pon(?:er)?|fija)\s+(?:el\s+)?minuto\s+(\d+)/);
+    if (setMinMatch) {
+      const target = Number(setMinMatch[1]);
+      this.store.setClockMinute(target);
+      speakQuery(`Cronómetro fijado en el minuto ${target}.`);
+      return { ok: true, intent: 'clock_set_min', minute: target };
     }
 
     // --- Consultas prioritarias (sin confirmación) ---
@@ -269,6 +286,39 @@ export class VoiceCommands {
       return { ok: false, intent: 'injury_missing' };
     }
 
+    // --- Cambios por voz ("entra X por Y") ---
+    const subMatch = text.match(/\bentra\s+([a-záéíóúñ0-9]+)\s+por\s+([a-záéíóúñ0-9]+)\b/);
+    if (subMatch) {
+      const res = this.store.swapPlayersByName(subMatch[1], subMatch[2]);
+      if (res?.ok) {
+        this.onCriticalAction({
+          label: `${res.mode === 'live' ? 'Cambio' : 'Programado'}: ${res.inName} por ${res.outName}`,
+          kind: 'undoBoard',
+        });
+        speakQuery(
+          res.mode === 'live'
+            ? `Cambio realizado: entra ${res.inName} por ${res.outName}.`
+            : `Programado para el descanso: entra ${res.inName} por ${res.outName}.`
+        );
+        return { ok: true, intent: 'sub_voice', ...res };
+      }
+      speakQuery(res?.reason || 'No pude realizar ese cambio.');
+      return { ok: false, intent: 'sub_voice_failed', reason: res?.reason };
+    }
+
+    // --- Cambio de portero ("portero [X]") ---
+    const gkMatch = text.match(/^\s*portero\s+([a-záéíóúñ0-9]+)\s*$/);
+    if (gkMatch) {
+      const res = this.store.setGoalkeeperByName(gkMatch[1]);
+      if (res?.ok) {
+        this.onCriticalAction({ label: `Portero: ${res.name}`, kind: 'undoBoard' });
+        speakQuery(`${res.name} asignado a portería.`);
+        return { ok: true, intent: 'set_gk', name: res.name };
+      }
+      speakQuery(res?.reason || 'No encuentro ese jugador.');
+      return { ok: false, intent: 'set_gk_failed' };
+    }
+
     // --- Peligro dorsal rival ---
     const rmThreat = text.match(/quita(?:r)?\s+peligro.*?dorsal\s*(\d+)/);
     if (rmThreat) {
@@ -298,6 +348,15 @@ export class VoiceCommands {
       return { ok: false, intent: 'threat_missing' };
     }
 
+    // --- Bloque rival ("bloque alto | medio | bajo") ---
+    const blockMatch = text.match(/\bbloque\s+(alto|medio|bajo)\b/);
+    if (blockMatch) {
+      const map = { alto: 'high', medio: 'mid', bajo: 'low' };
+      this.store.updateRivalStyle({ block: map[blockMatch[1]] });
+      speakQuery(`Bloque rival ${blockMatch[1]}.`);
+      return { ok: true, intent: 'rival_block', block: map[blockMatch[1]] };
+    }
+
     // --- Esquemas (regex [0-9]-[0-9](-[0-9])?) ---
     const formMatch = text.match(FORMATION_RX);
     if (formMatch && (/\besquema\b|\bsistema\b|\bdibujo\b/.test(text) || FORMATIONS[formMatch[1]])) {
@@ -319,6 +378,11 @@ export class VoiceCommands {
     }
 
     // --- Pizarra y vistas ---
+    if (/\b(modo pizarra|pizarra libre|ir a pizarra)\b/.test(text)) {
+      this.store.setModeByBadge('P');
+      speakQuery('Modo pizarra.');
+      return { ok: true, intent: 'mode_tactic' };
+    }
     if (/\b(salir explicaci[oó]n|modo normal|cierra explicaci[oó]n)\b/.test(text)) {
       this.store.setExplainMode(false);
       speakQuery('Modo normal.');
@@ -346,12 +410,20 @@ export class VoiceCommands {
       return { ok: false, intent: 'no_sequence' };
     }
     if (/\b(oculta rival|esconde rival|sin rival)\b/.test(text)) {
-      this.store.setRivalHidden(true);
+      this.store.setRivalVisible(false);
       return { ok: true, intent: 'rival_hide' };
     }
     if (/\b(muestra rival|enseña rival|con rival)\b/.test(text)) {
-      this.store.setRivalHidden(false);
+      this.store.setRivalVisible(true);
       return { ok: true, intent: 'rival_show' };
+    }
+    if (/\b(oculta equipo|esconde equipo|sin equipo|oculta fichas)\b/.test(text)) {
+      this.store.setTeamVisible(false);
+      return { ok: true, intent: 'team_hide' };
+    }
+    if (/\b(muestra equipo|enseña equipo|con equipo|muestra fichas)\b/.test(text)) {
+      this.store.setTeamVisible(true);
+      return { ok: true, intent: 'team_show' };
     }
     if (/\b(limpiar flechas|borra flechas|limpia flechas|borrar trazos)\b/.test(text)) {
       this.store.clearVectors();

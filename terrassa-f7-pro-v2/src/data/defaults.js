@@ -7,7 +7,7 @@
 
 import { DEFAULT_TEAM_ID, stampEntity } from '../utils/ids.js';
 
-export const APP_VERSION = 'v2.1';
+export const APP_VERSION = 'v2.2';
 
 export const TACTICAL_MOMENTS = [
   { id: 'ABP',  label: 'ABP',  name: 'Balón Parado',         color: '#22c55e', zone: { x0: 0.68, x1: 1, y0: 0, y1: 1 } },

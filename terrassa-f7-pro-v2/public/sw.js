@@ -1,9 +1,9 @@
 /**
- * Service Worker de Terrassa F7 Pro (Sideline Tablet v2.1).
+ * Service Worker de Terrassa F7 Pro (Sideline Tablet v2.2).
  * Estrategia cache-first del app shell para funcionamiento 100% offline a pie de campo.
  */
 
-const CACHE_NAME = 'terrassa-f7-pro-v2.1-shell-v3';
+const CACHE_NAME = 'terrassa-f7-pro-v2.2-shell-v1';
 
 const APP_SHELL = [
   '../',
@@ -28,6 +28,7 @@ const APP_SHELL = [
   '../src/layers/tokensLayer.js',
   '../src/hud/icons.js',
   '../src/hud/topBar.js',
+  '../src/hud/sideRails.js',
   '../src/hud/bottomDocks.js',
   '../src/hud/strategyPill.js',
   '../src/hud/popovers.js',

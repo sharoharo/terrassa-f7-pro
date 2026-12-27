@@ -1,7 +1,9 @@
 /**
- * Terrassa F7 Pro (Sideline Tablet v2) — Bootstrap principal PWA.
- * - Orientación vertical permanente (a sangre en 100dvh útil)
- * - Modo Explicación con candado táctil y única barra inferior del entrenador
+ * Terrassa F7 Pro (Sideline Tablet v2.2) — Bootstrap principal PWA.
+ * - Layout CSS Grid con rails externos (los botones nunca pisan líneas ni fichas)
+ * - Orientación vertical permanente (100dvh sin scroll)
+ * - Notas de parte giradas 180° para lectura frontal del entrenador desde arriba
+ * - Bloqueo de pantalla anti-arrastre + toggle de visibilidad equipo/rival
  * - Cronómetro robusto basado en marcas reales (elapsedSec + Date.now() - lastTickAt)
  * - Asistente y comandos de voz offline es-ES (voiceCoach + voiceCommands)
  */
@@ -16,8 +18,8 @@ import { renderVectorLayer, isDrawTool, getDefaultControl } from './drawings/vec
 import { renderTokensLayer } from './layers/tokensLayer.js';
 import { renderPopovers } from './hud/popovers.js';
 import { renderTopBar, updateClockOnly } from './hud/topBar.js';
+import { renderLeftRail, renderRightRail } from './hud/sideRails.js';
 import { renderBottomDocks } from './hud/bottomDocks.js';
-import { renderStrategyPill, getLatestStrategyPayload } from './hud/strategyPill.js';
 import { renderDrawer } from './hud/drawers.js';
 import { renderPartNotes } from './modes/partNotes.js';
 import { renderConfigView } from './modes/configView.js';
@@ -28,13 +30,15 @@ const store = new SidelineStore(storage);
 
 const dom = {
   app: document.getElementById('app'),
+  stage: document.getElementById('pitch-stage'),
   pitch: document.getElementById('pitch-layer'),
   overlay: document.getElementById('overlay-layer'),
   vector: document.getElementById('vector-layer'),
   tokens: document.getElementById('tokens-layer'),
   popover: document.getElementById('popover-layer'),
   hudTop: document.getElementById('hud-top'),
-  strategy: document.getElementById('strategy-pill-layer'),
+  railLeft: document.getElementById('rail-left'),
+  railRight: document.getElementById('rail-right'),
   hudBottom: document.getElementById('hud-bottom'),
   notes: document.getElementById('part-notes-layer'),
   drawer: document.getElementById('drawer-layer'),
@@ -42,7 +46,7 @@ const dom = {
   toast: document.getElementById('toast-layer'),
 };
 
-let metrics = createPitchMetrics(window.innerWidth, window.innerHeight, { explainMode: false });
+let metrics = createPitchMetrics(dom.stage.clientWidth || window.innerWidth, dom.stage.clientHeight || window.innerHeight, { explainMode: false });
 let dragToken = null;
 let dragVector = null;
 let drawPreview = null;
@@ -100,6 +104,9 @@ voiceCommands = new VoiceCommands({
           store.setPlayerStatus(payload.playerId, payload.prevStatus || 'available');
           store.dismissBlueCardPrompt();
           toast('Estado revertido');
+        } else if (payload.kind === 'undoBoard') {
+          store.undo();
+          toast('Cambio revertido');
         }
       },
     });
@@ -109,18 +116,25 @@ voiceCommands = new VoiceCommands({
 // Hook de prueba / diagnóstico desde consola sin requerir micrófono físico
 window.__terrassaVoice = (text) => voiceCommands.executeTranscript(text);
 
+function isTouchLocked() {
+  return Boolean(store.state.ui.screenLocked || (store.state.ui.explainMode && store.state.ui.explainLocked));
+}
+
 function render(reason = 'update') {
-  const w = dom.app.clientWidth || window.innerWidth;
-  const h = dom.app.clientHeight || window.innerHeight;
   const explainMode = Boolean(store.state.ui.explainMode);
   const explainLocked = Boolean(store.state.ui.explainLocked);
-
-  metrics = createPitchMetrics(w, h, { explainMode });
-  store.state.orientation = 'portrait';
+  const screenLocked = Boolean(store.state.ui.screenLocked);
 
   dom.app.dataset.mode = store.state.mode;
   dom.app.dataset.orientation = 'portrait';
   dom.app.dataset.explain = String(explainMode);
+  dom.app.dataset.locked = String(screenLocked);
+
+  const stageW = Math.max(180, dom.stage.clientWidth || window.innerWidth - 96);
+  const stageH = Math.max(240, dom.stage.clientHeight || window.innerHeight - 104);
+
+  metrics = createPitchMetrics(stageW, stageH, { explainMode });
+  store.state.orientation = 'portrait';
 
   const board = store.getActiveBoard();
 
@@ -137,6 +151,7 @@ function render(reason = 'update') {
   renderVectorLayer(dom.vector, board, metrics, store.state.ui.selectedVectorId, drawPreview?.vector || null, store.state.tool.active, {
     explainMode,
     explainLocked,
+    screenLocked,
   });
   renderTokensLayer(dom.tokens, store.state, board, metrics, {
     animate: reason === 'formation' || reason === 'playbookApply',
@@ -145,7 +160,8 @@ function render(reason = 'update') {
 
   if (!['tokenMove', 'vectorDrag'].includes(reason)) {
     renderTopBar(dom.hudTop, store);
-    renderStrategyPill(dom.strategy, store);
+    renderLeftRail(dom.railLeft, store);
+    renderRightRail(dom.railRight, store);
     renderBottomDocks(dom.hudBottom, store);
     renderPartNotes(dom.notes, store);
     renderDrawer(dom.drawer, store);
@@ -163,8 +179,11 @@ document.addEventListener('click', async (e) => {
   if (!el) return;
   const act = el.dataset.action;
 
-  if (act === 'mode:central') {
-    if (store.state.mode === 'tactic') store.setDrawer('lineup');
+  // Navigation / Mode Badge
+  if (act.startsWith('mode:badge:')) {
+    const b = act.slice(11);
+    store.setModeByBadge(b);
+    toast(b === 'P' ? 'Modo Pizarra (P)' : `Parte ${b}`);
     return;
   }
   if (act === 'mode:config') { store.setMode('config'); return; }
@@ -172,8 +191,54 @@ document.addEventListener('click', async (e) => {
   if (act.startsWith('config:tab:')) { store.setConfigTab(act.slice(11)); return; }
   if (act.startsWith('mode:')) { store.state.ui.activeDrawer = null; store.setMode(act.slice(5)); return; }
 
+  // Visibility & Screen Lock
+  if (act === 'team:toggleVisible') {
+    store.toggleTeamVisible();
+    toast(store.state.ui.teamVisible ? 'Equipo visible' : 'Equipo oculto');
+    return;
+  }
+  if (act === 'rival:toggleVisible' || act === 'rival:toggleHide') {
+    store.toggleRivalVisible();
+    toast(store.state.ui.rivalVisible ? 'Rival visible' : 'Rival oculto');
+    return;
+  }
+  if (act === 'screen:toggleLock') {
+    store.toggleScreenLocked();
+    toast(store.state.ui.screenLocked ? 'Pantalla bloqueada (anti-arrastre)' : 'Pantalla desbloqueada');
+    return;
+  }
+
+  // Notes (180° rotated panel)
+  if (act === 'notes:toggle') {
+    store.toggleNotesOpen();
+    return;
+  }
+  if (act === 'notes:close') {
+    store.setNotesOpen(false);
+    return;
+  }
+  if (act.startsWith('notes:toggle:')) {
+    store.toggleNotesOpen();
+    return;
+  }
+
+  // Score quick actions
+  if (act === 'score:add:home') { store.adjustScore('home', 1); return; }
+  if (act === 'score:sub:home') { store.adjustScore('home', -1); return; }
+  if (act === 'score:add:away') { store.adjustScore('away', 1); return; }
+  if (act === 'score:sub:away') { store.adjustScore('away', -1); return; }
+  if (act === 'score:undoLast') {
+    const rem = store.undoLastGoal();
+    toast(rem ? 'Último gol anulado' : 'Sin goles para anular');
+    return;
+  }
+
   // Modo Explicación
-  if (act === 'explain:toggle') { store.toggleExplainMode(); return; }
+  if (act === 'explain:toggle') {
+    store.state.ui.activeDrawer = null;
+    store.toggleExplainMode();
+    return;
+  }
   if (act === 'explain:exit') { store.setExplainMode(false); return; }
   if (act === 'explain:toggleLock') {
     store.toggleExplainLocked();
@@ -192,13 +257,13 @@ document.addEventListener('click', async (e) => {
     const cur = store.state.voice.mode || 'alerts';
     const next = order[(order.indexOf(cur) + 1) % order.length];
     store.setVoiceMode(next);
-    toast(`Voz: ${next === 'off' ? 'Off' : next === 'alerts' ? 'Alertas' : 'Todo'}`);
+    toast(`Audio: ${next === 'off' ? 'Off' : next === 'alerts' ? 'Alertas' : 'Todo'}`);
     return;
   }
   if (act.startsWith('voice:mode:')) {
     const next = act.slice(11);
     store.setVoiceMode(next);
-    toast(`Voz: ${next === 'off' ? 'Off' : next === 'alerts' ? 'Alertas' : 'Todo'}`);
+    toast(`Audio: ${next === 'off' ? 'Off' : next === 'alerts' ? 'Alertas' : 'Todo'}`);
     return;
   }
   if (act === 'voice:toggleMuteExplain') {
@@ -223,32 +288,39 @@ document.addEventListener('click', async (e) => {
 
   // Timer & History
   if (act === 'timer:toggle') { store.toggleTimer(); return; }
-  if (act === 'timer:reset') { store.resetTimer(); return; }
+  if (act === 'timer:reset') { store.resetTimer(); toast('Reloj reiniciado'); return; }
   if (act === 'history:undo') { if (!store.undo()) toast('Nada que deshacer'); return; }
   if (act === 'history:redo') { if (!store.redo()) toast('Nada que rehacer'); return; }
 
   // Overlays & Moments
-  if (act === 'overlay:clearFocus') { store.clearFocus(); toast('Capas limpias'); return; }
+  if (act === 'overlay:clearFocus') { store.clearFocus(); toast('Fases y capas limpias'); return; }
   if (act.startsWith('overlay:')) { store.toggleOverlay(act.slice(8)); return; }
   if (act.startsWith('moment:')) { store.setMoment(act.slice(7)); return; }
 
-  // Strategy pill
-  if (act === 'strategy:toggle') { store.toggleStrategyExpanded(); return; }
+  // Strategy apply
   if (act === 'strategy:apply') {
-    store.applyStrategyPayload(getLatestStrategyPayload(store));
-    toast('Estrategia aplicada a la pizarra');
+    const { state } = store;
+    import('./engines/strategyEngine.js').then(({ computeStrategyRecommendation }) => {
+      const rec = computeStrategyRecommendation({
+        scores: store.getTotalScores(),
+        mode: state.mode,
+        timerSeconds: store.getLiveElapsedSec(),
+        rival: state.match.rival,
+        objective: state.match.objective,
+        activeFormation: store.getActiveBoard().formationId,
+        warningsCount: store.getWarnings().length,
+      });
+      store.applyStrategyPayload(rec.applyPayload);
+      store.setDrawer(null);
+      toast('Estrategia aplicada a la pizarra');
+    });
     return;
   }
 
   // Formations & Rival
   if (act.startsWith('formation:')) { store.applyFormation(act.slice(10)); toast(`Sistema ${act.slice(10)}`); return; }
   if (act.startsWith('rival:formation:')) { store.setRivalFormation(act.slice(16)); return; }
-  if (act === 'rival:flip') { store.flipRivalOrientation(); toast('Orientación rival volteada'); return; }
-  if (act === 'rival:toggleHide') {
-    store.toggleRivalHidden();
-    toast(store.state.ui.rivalHidden ? 'Rival oculto' : 'Rival visible');
-    return;
-  }
+  if (act === 'rival:flip') { store.flipRivalOrientation(); toast('Orientación rival invertida'); return; }
   if (act.startsWith('rival:style:')) {
     const [, , group, val] = act.split(':');
     store.updateRivalStyle({ [group]: val });
@@ -263,7 +335,14 @@ document.addEventListener('click', async (e) => {
 
   // Tools
   if (act.startsWith('tool:color:')) { store.setToolColor(act.slice(11)); return; }
-  if (act.startsWith('tool:')) { store.setTool(act.slice(5)); return; }
+  if (act.startsWith('tool:')) {
+    if (store.state.ui.screenLocked) {
+      toast('Desbloquea la pantalla para dibujar');
+      return;
+    }
+    store.setTool(act.slice(5));
+    return;
+  }
 
   // Vectors contextual actions
   if (act === 'vec:clear') { store.clearVectors(); toast('Trazos eliminados'); return; }
@@ -350,8 +429,7 @@ document.addEventListener('click', async (e) => {
   if (act.startsWith('play:fav:')) { store.togglePlayFavorite(act.slice(9)); return; }
   if (act.startsWith('play:delete:')) { store.deletePlay(act.slice(12)); toast('Jugada eliminada'); return; }
 
-  // Notes & Goals
-  if (act.startsWith('notes:toggle:')) { store.togglePartNotes(act.slice(13)); return; }
+  // Goals remove
   if (act.startsWith('goal:remove:')) {
     const [, , partId, gId] = act.split(':');
     store.removeGoal(partId, gId);
@@ -361,6 +439,7 @@ document.addEventListener('click', async (e) => {
 
   // Export / Import / Reset
   if (act === 'action:exportPng') {
+    store.setDrawer(null);
     await exportBoardToPNG(store, metrics);
     toast('PNG exportado');
     return;
@@ -381,15 +460,6 @@ document.addEventListener('click', async (e) => {
       await store.resetAll();
       toast('Datos restablecidos');
     }
-  }
-});
-
-// Double-click central pill returns to tactic ('P')
-document.addEventListener('dblclick', (e) => {
-  if (e.target.closest('[data-action="mode:central"]')) {
-    store.state.ui.activeDrawer = null;
-    store.setMode('tactic');
-    toast('Pizarra táctica (P)');
   }
 });
 
@@ -421,8 +491,14 @@ document.addEventListener('input', (e) => {
 });
 
 document.addEventListener('change', async (e) => {
+  if (e.target.matches('[data-team-formation]')) {
+    store.applyFormation(e.target.value);
+    toast(`Esquema ${e.target.value}`);
+    return;
+  }
   if (e.target.matches('[data-rival-formation]')) {
     store.setRivalFormation(e.target.value);
+    toast(`Rival ${e.target.value}`);
     return;
   }
   if (e.target.matches('[data-voice-mute-explain]')) {
@@ -498,9 +574,9 @@ document.addEventListener('submit', (e) => {
   }
 });
 
-// ---- Pointer Events: Tokens Drag & Select (respetando candado táctil) ----
+// ---- Pointer Events: Tokens Drag & Select (respetando candado de pantalla y de Explicación) ----
 dom.tokens.addEventListener('pointerdown', (e) => {
-  if (store.state.ui.explainMode && store.state.ui.explainLocked) return;
+  if (isTouchLocked()) return;
   const el = e.target.closest('.pitch-token');
   if (!el || store.state.tool.active !== 'move') return;
   e.preventDefault();
@@ -508,16 +584,28 @@ dom.tokens.addEventListener('pointerdown', (e) => {
 
   const tokenId = el.dataset.tokenId;
 
-  if (!store.state.ui.explainMode && PART_IDS.includes(store.state.mode) && store.state.ui.benchSwapPlayerId && el.dataset.team === 'home') {
-    const res = store.handleHomeTokenSwap(tokenId, store.state.ui.benchSwapPlayerId);
-    if (res) toast(res.mode === 'live' ? `Entra ${res.playerName}` : `Programado descanso: ${res.playerName}`);
+  if (!store.state.ui.explainMode && store.state.ui.benchSwapPlayerId && el.dataset.team === 'home') {
+    if (PART_IDS.includes(store.state.mode)) {
+      const res = store.handleHomeTokenSwap(tokenId, store.state.ui.benchSwapPlayerId);
+      if (res) toast(res.mode === 'live' ? `Entra ${res.playerName}` : `Programado descanso: ${res.playerName}`);
+    } else {
+      const board = store.getActiveBoard();
+      const tok = board.homeTokens.find((t) => t.id === tokenId);
+      if (tok) {
+        store.pushHistory();
+        tok.playerId = store.state.ui.benchSwapPlayerId;
+        store.state.ui.benchSwapPlayerId = null;
+        store.notify('swap');
+        toast(`Cambio en pizarra: ${store.getPlayerById(tok.playerId)?.name || ''}`);
+      }
+    }
     return;
   }
 
   if (!store.state.ui.explainMode) store.selectToken(tokenId);
   el.classList.add('is-dragging');
   el.setPointerCapture(e.pointerId);
-  const rect = dom.app.getBoundingClientRect();
+  const rect = dom.stage.getBoundingClientRect();
   dragToken = { pointerId: e.pointerId, tokenId, el, rect, pushed: false };
 });
 
@@ -541,13 +629,13 @@ dom.tokens.addEventListener('pointercancel', stopTokenDrag);
 
 // ---- Pointer Events: Editable Vector Nodes, Body Drag & New Vector Creation ----
 dom.vector.addEventListener('pointerdown', (e) => {
-  if (store.state.ui.explainMode) return;
+  if (store.state.ui.explainMode || store.state.ui.screenLocked) return;
   const nodeEl = e.target.closest('.vec-node');
   if (nodeEl) {
     e.preventDefault();
     e.stopPropagation();
     dom.vector.setPointerCapture(e.pointerId);
-    const rect = dom.app.getBoundingClientRect();
+    const rect = dom.stage.getBoundingClientRect();
     dragVector = {
       pointerId: e.pointerId,
       vectorId: nodeEl.dataset.vectorId,
@@ -566,7 +654,7 @@ dom.vector.addEventListener('pointerdown', (e) => {
     const vid = bodyEl.dataset.vectorBody;
     store.selectVector(vid);
     dom.vector.setPointerCapture(e.pointerId);
-    const rect = dom.app.getBoundingClientRect();
+    const rect = dom.stage.getBoundingClientRect();
     dragVector = {
       pointerId: e.pointerId,
       vectorId: vid,
@@ -582,7 +670,7 @@ dom.vector.addEventListener('pointerdown', (e) => {
   if (activeTool === 'move') return;
 
   e.preventDefault();
-  const rect = dom.app.getBoundingClientRect();
+  const rect = dom.stage.getBoundingClientRect();
   const pt = metrics.screenToPitch(e.clientX - rect.left, e.clientY - rect.top);
 
   if (['ball', 'rival', 'cone'].includes(activeTool)) {
@@ -608,7 +696,11 @@ dom.vector.addEventListener('pointerdown', (e) => {
         arrowHead: activeTool !== 'freehand',
       },
     };
-    renderVectorLayer(dom.vector, store.getActiveBoard(), metrics, null, drawPreview.vector, activeTool);
+    renderVectorLayer(dom.vector, store.getActiveBoard(), metrics, null, drawPreview.vector, activeTool, {
+      explainMode: false,
+      explainLocked: false,
+      screenLocked: false,
+    });
   }
 });
 
@@ -667,8 +759,8 @@ dom.vector.addEventListener('pointerup', stopVectorPointer);
 dom.vector.addEventListener('pointercancel', stopVectorPointer);
 
 // Tap empty pitch clears active selection
-dom.app.addEventListener('pointerdown', (e) => {
-  if (e.target === dom.app || e.target.closest('#pitch-layer')) {
+dom.stage.addEventListener('pointerdown', (e) => {
+  if (e.target === dom.stage || e.target.closest('#pitch-layer')) {
     store.clearSelection();
   }
 });
@@ -683,15 +775,16 @@ document.addEventListener('keydown', (e) => {
     if (store.state.ui.explainMode) store.setExplainMode(false);
     else if (store.state.mode === 'config') store.closeConfig();
     else if (store.state.ui.activeDrawer) store.setDrawer(null);
+    else if (store.state.ui.notesOpen) store.setNotesOpen(false);
     else store.clearSelection();
-  } else if ((e.key === 'Delete' || e.key === 'Backspace') && !store.state.ui.explainMode) {
+  } else if ((e.key === 'Delete' || e.key === 'Backspace') && !isTouchLocked()) {
     if (store.state.ui.selectedVectorId) store.deleteVector(store.state.ui.selectedVectorId);
     else if (store.state.ui.selectedTokenId) store.deleteToken(store.state.ui.selectedTokenId);
   }
 });
 
-// Resize observer (always vertical orientation)
-new ResizeObserver(() => render('resize')).observe(dom.app);
+// Observe central pitch stage so rails resizing or device viewport changes always fit perfectly
+new ResizeObserver(() => render('resize')).observe(dom.stage);
 
 // Refresh live wall-clock immediately after unlocking screen / returning to tab
 document.addEventListener('visibilitychange', () => {

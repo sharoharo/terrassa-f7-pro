@@ -3,12 +3,12 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-  <meta name="description" content="Terrassa F7 Pro (Sideline Tablet v2.1) — PWA de pizarra táctica y estrategia a pie de campo para Fútbol 7 con orientación vertical permanente, Modo Explicación, cronómetro robusto y voz offline es-ES.">
+  <meta name="description" content="Terrassa F7 Pro (Sideline Tablet v2.2) — PWA de pizarra táctica y estrategia a pie de campo para Fútbol 7 con rails externos, campo vertical permanente, notas giradas 180°, cronómetro robusto y voz offline es-ES.">
   <meta name="theme-color" content="#154720">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="Terrassa F7">
-  <title>Terrassa F7 Pro — Sideline Tablet v2.1</title>
+  <title>Terrassa F7 Pro — Sideline Tablet v2.2</title>
   <link rel="icon" type="image/svg+xml" href="./public/icon.svg">
   <link rel="manifest" href="./public/manifest.json">
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -17,29 +17,36 @@
   <link rel="stylesheet" href="./src/styles/sideline.css">
 </head>
 <body>
-  <div id="app" class="app-root" data-mode="tactic" data-orientation="portrait" data-explain="false">
-    <!-- z-1: SVG pitch (adaptive portrait vertical / landscape horizontal) -->
-    <div id="pitch-layer" class="layer layer-pitch" aria-label="Campo de Fútbol 7"></div>
+  <div id="app" class="app-root app-grid" data-mode="tactic" data-orientation="portrait" data-explain="false" data-locked="false">
+    <!-- Top bar: Formation + Eye + Mode Badge | Score + Clock | Rival Formation + Eye -->
+    <header id="hud-top" class="hud-top grid-top" role="banner"></header>
 
-    <!-- z-4: Decoupled tactical overlays canvas (Carriles, Presión, Red) -->
-    <canvas id="overlay-layer" class="layer layer-overlay" aria-hidden="true"></canvas>
+    <!-- External Left Rail: Notes (180°), Annotation Tools, Audio/Lock, Phases -->
+    <aside id="rail-left" class="side-rail rail-left grid-rail-left" aria-label="Herramientas y fases"></aside>
 
-    <!-- z-8: Editable vector drawings & arrows with control nodes -->
-    <svg id="vector-layer" class="layer layer-vector" xmlns="http://www.w3.org/2000/svg" aria-label="Trazos y flechas vectoriales"></svg>
+    <!-- Central Vertical F7 Pitch Cell (rails never overlap pitch lines) -->
+    <main id="pitch-stage" class="pitch-stage grid-pitch" aria-label="Campo vertical de Fútbol 7">
+      <!-- z-1: SVG pitch -->
+      <div id="pitch-layer" class="layer layer-pitch" aria-hidden="true"></div>
+      <!-- z-4: Decoupled tactical overlays canvas (Carriles, Presión, Red) -->
+      <canvas id="overlay-layer" class="layer layer-overlay" aria-hidden="true"></canvas>
+      <!-- z-8: Editable vector drawings & arrows with control nodes -->
+      <svg id="vector-layer" class="layer layer-vector" xmlns="http://www.w3.org/2000/svg" aria-label="Trazos y flechas vectoriales"></svg>
+      <!-- z-12: Interactive tokens (home, rival, ball, cones + danger badges) -->
+      <div id="tokens-layer" class="layer layer-tokens" aria-label="Fichas de jugadores y balón"></div>
+      <!-- z-24: Contextual popovers anchored to pitch stage -->
+      <div id="popover-layer" class="layer-popover" aria-live="polite"></div>
+      <!-- z-32: Floating 180° rotated coach notes panel -->
+      <div id="part-notes-layer" class="layer-notes" aria-live="polite"></div>
+    </main>
 
-    <!-- z-12: Interactive tokens (home, rival, ball, cones + danger badges) -->
-    <div id="tokens-layer" class="layer layer-tokens" aria-label="Fichas de jugadores y balón"></div>
+    <!-- External Right Rail: ASSISTANT, Jugadas, Jugadores, Edit/Config, Overlays -->
+    <aside id="rail-right" class="side-rail rail-right grid-rail-right" aria-label="Asistente, biblioteca y capas"></aside>
 
-    <!-- z-24: Contextual popovers (vector edit, rival danger/tags, home player card/blue card) -->
-    <div id="popover-layer" class="layer-popover" aria-live="polite"></div>
+    <!-- Bottom Strip: BANQUILLO (changes) + subtle v2.2 badge -->
+    <footer id="hud-bottom" class="hud-bottom grid-bottom" role="contentinfo"></footer>
 
-    <!-- z-30: Floating HUD (Top bar + Strategy pill + Bottom docks) -->
-    <header id="hud-top" class="hud-top" role="banner"></header>
-    <div id="strategy-pill-layer" class="layer-strategy" aria-live="polite"></div>
-    <footer id="hud-bottom" class="hud-bottom" role="contentinfo"></footer>
-
-    <!-- z-35: Part notes & briefing panel + contextual drawers -->
-    <div id="part-notes-layer" class="layer-notes" aria-live="polite"></div>
+    <!-- z-35: Contextual drawers (Jugadas, Jugadores, ASSISTANT, Score, Mode Picker, Voice Help) -->
     <div id="drawer-layer" class="layer-drawer" aria-live="polite"></div>
 
     <!-- z-40: Configuration screen (Screen 6) -->

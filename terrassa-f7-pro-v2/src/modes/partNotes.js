@@ -1,61 +1,46 @@
 /**
- * Panel flotante colapsable de Notas de parte + Briefing de descanso (PARTE 1–4).
- * Muestra:
- *   - Cambios programados para el descanso (con botón 1-toque Aplicar / Cancelar)
- *   - Resumen de la jugada resuelta al 7 activo (briefing)
- *   - Notas persistentes por parte en IndexedDB
+ * Panel flotante de Notas de la parte / paso actual — Terrassa F7 Pro v2.2.
+ * CRÍTICO: se renderiza **girado 180° (`transform: rotate(180deg)`)** en la parte
+ * superior del lienzo para que el entrenador pueda leerlo de frente desde arriba
+ * de la tablet mientras los jugadores miran el campo normal.
  */
 
-import { PART_IDS } from '../state/store.js';
 import { escapeHtml } from '../utils/ids.js';
 import { icon } from '../hud/icons.js';
 
 export function renderPartNotes(container, store) {
   const { state } = store;
-  if (!PART_IDS.includes(state.mode) || state.ui.explainMode) {
+  const open = Boolean(state.ui.notesOpen);
+  if (!open || state.ui.explainMode || state.mode === 'config') {
     container.innerHTML = '';
     return;
   }
 
   const part = store.getCurrentPart();
-  if (!part) {
-    container.innerHTML = '';
-    return;
-  }
-
-  const pendingCount = (part.pendingSubs || []).length;
-
-  if (!part.notesOpen) {
-    container.innerHTML = `
-      <button type="button" class="notes-fab" data-action="notes:toggle:${part.id}" aria-expanded="false">
-        ${icon('pin', 'hud-ico-sm')}
-        <span>Notas ${part.label}</span>
-        ${pendingCount ? `<span class="mini-tag is-break">⇄ ${pendingCount}</span>` : ''}
-      </button>
-    `;
-    return;
-  }
+  const stepInfo = store.getActivePlayStepInfo();
+  const targetPart = part || state.match.parts[`part${state.match.clock?.period || 1}`];
+  const pendingCount = targetPart?.pendingSubs?.length || 0;
 
   // Keep user cursor intact if already rendered for this exact part
   const existing = container.querySelector('textarea[data-notes-part]');
-  if (existing && existing.dataset.notesPart === part.id) {
+  if (existing && targetPart && existing.dataset.notesPart === targetPart.id && !stepInfo) {
     return;
   }
 
-  const pendingHtml = pendingCount
+  const pendingHtml = pendingCount && targetPart
     ? `
       <div class="notes-pending">
         <div class="notes-pending-head">
-          <span>Cambios para descanso (${pendingCount})</span>
-          <button type="button" class="apply-subs-btn sm" data-action="subs:apply:${part.id}">Aplicar</button>
+          <span>Cambios descanso (${pendingCount})</span>
+          <button type="button" class="apply-subs-btn sm" data-action="subs:apply:${targetPart.id}">Aplicar</button>
         </div>
-        ${part.pendingSubs.map((sub) => {
+        ${targetPart.pendingSubs.map((sub) => {
           const pOut = store.getPlayerById(sub.outPlayerId);
           const pIn = store.getPlayerById(sub.inPlayerId);
           return `
             <div class="notes-pending-row">
               <span>${escapeHtml(sub.slot)}: ${escapeHtml(pOut?.name || '?')} → <strong>${escapeHtml(pIn?.name || '?')}</strong></span>
-              <button type="button" class="notes-x" data-action="subs:cancel:${part.id}:${sub.id}">×</button>
+              <button type="button" class="notes-x" data-action="subs:cancel:${targetPart.id}:${sub.id}">×</button>
             </div>
           `;
         }).join('')}
@@ -63,22 +48,29 @@ export function renderPartNotes(container, store) {
     `
     : '';
 
-  const briefingHtml = part.briefingSummary
-    ? `<div class="notes-briefing"><strong>Briefing:</strong> ${escapeHtml(part.briefingSummary)}</div>`
-    : '';
+  const titleLabel = stepInfo
+    ? `${stepInfo.play.code} · Paso ${stepInfo.index + 1}/${stepInfo.total}`
+    : targetPart
+      ? `NOTAS ${targetPart.label}`
+      : 'NOTAS PIZARRA';
+
+  const noteContent = stepInfo?.step?.note || targetPart?.notes || state.match.premises || '';
 
   container.innerHTML = `
-    <section class="notes-card" aria-label="Notas y briefing ${part.label}">
+    <section class="notes-card is-rotated-180" aria-label="Notas del entrenador giradas 180 grados">
       <header class="notes-head">
-        <div class="notes-title">${icon('pin', 'hud-ico-sm')}<span>NOTAS ${part.label}</span></div>
-        <button type="button" class="notes-collapse" data-action="notes:toggle:${part.id}" title="Colapsar">${icon('close', 'hud-ico-sm')}</button>
+        <div class="notes-title">${icon('notebook', 'hud-ico-xs')}<span>${escapeHtml(titleLabel)}</span></div>
+        <button type="button" class="notes-collapse" data-action="notes:close" title="Cerrar notas" aria-label="Cerrar notas">${icon('close', 'hud-ico-sm')}</button>
       </header>
       ${pendingHtml}
-      ${briefingHtml}
-      <textarea class="notes-textarea" data-notes-part="${part.id}" rows="5" placeholder="- Ajustes de marca, consignas, briefing de descanso...">${escapeHtml(part.notes || '')}</textarea>
+      ${
+        stepInfo
+          ? `<div class="notes-step-body">${escapeHtml(noteContent)}</div>`
+          : `<textarea class="notes-textarea" data-notes-part="${targetPart.id}" rows="4" placeholder="ej: 1. Circular la pelota rápido a través del pivote para encontrar espacios libres.">${escapeHtml(targetPart.notes || '')}</textarea>`
+      }
       <footer class="notes-foot">
-        <span>Guardado automático (IndexedDB)</span>
-        <span id="notes-count">${(part.notes || '').length} car.</span>
+        <span>Lectura entrenador (180°) · Auto-guardado</span>
+        <span id="notes-count">${noteContent.length} car.</span>
       </footer>
     </section>
   `;

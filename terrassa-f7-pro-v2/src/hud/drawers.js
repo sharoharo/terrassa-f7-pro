@@ -1,13 +1,18 @@
 /**
- * Drawers flotantes contextuales:
- *   - lineup:     Partes 1–4 + avisos de normativa + autogenerar
- *   - playbook:   Biblioteca contextual que adapta cada jugada a los 7 titulares activos
- *   - rivalStyle: Lectura rápida del rival (bloque, salida, transiciones, formación, volteo)
- *   - goal:       Registrar gol en parte activa
- *   - moreTools:  Submenú táctil para móvil (Portrait) con herramientas secundarias + overlays + fases
+ * Drawers flotantes contextuales — Terrassa F7 Pro v2.2:
+ *   - modePicker: Selector rápido `1 | 2 | 3 | 4 | P`
+ *   - score:      Marcador rápido (`+1 / -1 / Anular gol`) + detalle de goles
+ *   - assistant:  Asistente táctico (`strategyEngine`), avisos normativa, cambios pendientes, utilidades
+ *   - players:    Menú completo de Jugadores (partes jugadas, minutos estimados, posiciones, goles, sanciones)
+ *   - playbook:   Biblioteca conceptual (`playbookEngine`) que resuelve cada jugada a los 7 titulares activos
+ *   - lineup:     Partes 1–4 + avisos + autogenerar
+ *   - rivalStyle: Lectura rápida del rival
+ *   - goal:       Registrar gol con jugador y minuto
+ *   - voiceHelp:  Guía interactiva de comandos de voz (tap-to-try)
  */
 
-import { DRAW_COLORS, RIVAL_FORMATION_IDS, TACTICAL_MOMENTS } from '../data/defaults.js';
+import { APP_VERSION, DRAW_COLORS, PLAYER_STATUS_META, RIVAL_FORMATION_IDS, TACTICAL_MOMENTS } from '../data/defaults.js';
+import { computeStrategyRecommendation } from '../engines/strategyEngine.js';
 import { PART_IDS } from '../state/store.js';
 import { escapeHtml } from '../utils/ids.js';
 import { icon } from './icons.js';
@@ -21,7 +26,11 @@ export function renderDrawer(container, store) {
   }
 
   let body = '';
-  if (drawer === 'lineup') body = buildLineupDrawer(store);
+  if (drawer === 'modePicker') body = buildModePickerDrawer(store);
+  else if (drawer === 'score') body = buildScoreDrawer(store);
+  else if (drawer === 'assistant') body = buildAssistantDrawer(store);
+  else if (drawer === 'players') body = buildPlayersDrawer(store);
+  else if (drawer === 'lineup') body = buildLineupDrawer(store);
   else if (drawer === 'playbook') body = buildPlaybookDrawer(store);
   else if (drawer === 'rivalStyle') body = buildRivalStyleDrawer(store);
   else if (drawer === 'goal') body = buildGoalDrawer(store);
@@ -33,6 +42,236 @@ export function renderDrawer(container, store) {
     <div class="drawer-sheet drawer-${drawer}" role="dialog" aria-label="${drawer}">
       ${body}
     </div>
+  `;
+}
+
+function buildModePickerDrawer(store) {
+  const badge = store.getBoardModeBadge();
+  const options = [
+    { id: '1', label: 'PARTE 1', sub: '1.ª parte' },
+    { id: '2', label: 'PARTE 2', sub: '2.ª parte' },
+    { id: '3', label: 'PARTE 3', sub: '3.ª parte' },
+    { id: '4', label: 'PARTE 4', sub: 'Cambios en vivo' },
+    { id: 'P', label: 'PIZARRA', sub: 'Modo libre (P)' },
+  ];
+
+  return `
+    <header class="drawer-head">
+      <h3>Seleccionar parte o pizarra</h3>
+      <button type="button" class="icon-btn-sm" data-action="drawer:close">${icon('close', 'hud-ico-sm')}</button>
+    </header>
+    <div class="mode-picker-grid">
+      ${options
+        .map(
+          (o) => `
+          <button type="button" class="mode-pick-btn ${badge === o.id ? 'is-active' : ''}" data-action="mode:badge:${o.id}">
+            <strong>${o.id}</strong>
+            <span>${o.label}</span>
+            <small>${o.sub}</small>
+          </button>
+        `
+        )
+        .join('')}
+    </div>
+    <footer class="drawer-foot">
+      <button type="button" class="btn-secondary full-w" data-action="drawer:lineup">
+        ${icon('grid', 'hud-ico-sm')}<span>Ver resumen Partes 1–4 y autogenerar</span>
+      </button>
+    </footer>
+  `;
+}
+
+function buildScoreDrawer(store) {
+  const { state } = store;
+  const s = store.getScore();
+  const events = [...(s.events || [])].reverse();
+
+  const eventsHtml = events.length
+    ? events
+        .map((ev) => {
+          const isHome = ev.team === 'home';
+          return `
+            <div class="score-event-row">
+              <span class="ev-dot" style="background:${isHome ? state.match.homeColor : state.match.rival.color}"></span>
+              <span class="ev-main">${ev.minute}' · <strong>${escapeHtml(ev.playerName)}</strong> <small>(${escapeHtml(ev.partId.replace('part', 'P'))})</small></span>
+              <button type="button" class="icon-btn-xs is-danger" data-action="goal:remove:${ev.partId}:${ev.id}" title="Eliminar gol">${icon('trash', 'hud-ico-xs')}</button>
+            </div>
+          `;
+        })
+        .join('')
+    : '<p class="muted-xs">Sin goles registrados todavía.</p>';
+
+  return `
+    <header class="drawer-head">
+      <h3>Marcador y goles</h3>
+      <button type="button" class="icon-btn-sm" data-action="drawer:close">${icon('close', 'hud-ico-sm')}</button>
+    </header>
+    <div class="score-stepper-grid">
+      <div class="score-stepper-card">
+        <span class="stepper-team" style="color:${state.match.homeColor}">${escapeHtml(state.match.homeName)}</span>
+        <div class="stepper-ctrl">
+          <button type="button" class="stepper-btn" data-action="score:sub:home">−1</button>
+          <strong>${s.team}</strong>
+          <button type="button" class="stepper-btn is-plus" data-action="score:add:home">+1</button>
+        </div>
+      </div>
+      <div class="score-stepper-card">
+        <span class="stepper-team" style="color:${state.match.rival.color}">${escapeHtml(state.match.rival.name)}</span>
+        <div class="stepper-ctrl">
+          <button type="button" class="stepper-btn" data-action="score:sub:away">−1</button>
+          <strong>${s.rival}</strong>
+          <button type="button" class="stepper-btn is-plus" data-action="score:add:away">+1</button>
+        </div>
+      </div>
+    </div>
+    <div class="style-group" style="margin-top:10px;">
+      <span class="pill-tag">HISTORIAL DE GOLES</span>
+      <div class="score-events-list">${eventsHtml}</div>
+    </div>
+    <footer class="drawer-foot">
+      <div class="form-row-2">
+        <button type="button" class="btn-secondary" data-action="score:undoLast">Anular último</button>
+        <button type="button" class="btn-primary" data-action="drawer:goal">+ Gol con autor</button>
+      </div>
+    </footer>
+  `;
+}
+
+function buildAssistantDrawer(store) {
+  const { state } = store;
+  const warnings = store.getWarnings();
+  const activePart = store.getCurrentPart();
+  const pendingSubs = activePart?.pendingSubs || [];
+
+  const rec = computeStrategyRecommendation({
+    scores: store.getTotalScores(),
+    mode: state.mode,
+    timerSeconds: store.getLiveElapsedSec(),
+    rival: state.match.rival,
+    objective: state.match.objective,
+    activeFormation: store.getActiveBoard().formationId,
+    warningsCount: warnings.length,
+  });
+
+  const warnsHtml = warnings.length
+    ? `
+      <div class="warn-box">
+        <div class="warn-title">${icon('alert', 'hud-ico-sm')}<span>Avisos de normativa (${warnings.length})</span></div>
+        <ul>${warnings.slice(0, 6).map((w) => `<li>${escapeHtml(w)}</li>`).join('')}</ul>
+      </div>
+    `
+    : `<div class="ok-box">Normativa F7 cumplida (${escapeHtml(state.match.competitionRules.name)} · mín. ${state.match.competitionRules.minPeriodsPerPlayer} partes).</div>`;
+
+  const pendingHtml = pendingSubs.length && activePart
+    ? `
+      <div class="pending-box">
+        <div class="pending-head">
+          <strong>Cambios pendientes descanso (${pendingSubs.length})</strong>
+          <button type="button" class="apply-subs-btn sm" data-action="subs:apply:${activePart.id}">Aplicar todos</button>
+        </div>
+        ${pendingSubs.map((sub) => {
+          const pOut = store.getPlayerById(sub.outPlayerId);
+          const pIn = store.getPlayerById(sub.inPlayerId);
+          return `<div class="pending-item"><span>${escapeHtml(sub.slot)}: ${escapeHtml(pOut?.name || '?')} → <strong>${escapeHtml(pIn?.name || '?')}</strong></span><button type="button" class="notes-x" data-action="subs:cancel:${activePart.id}:${sub.id}">×</button></div>`;
+        }).join('')}
+      </div>
+    `
+    : '';
+
+  return `
+    <header class="drawer-head">
+      <h3>ASSISTANT · Estrategia ${APP_VERSION}</h3>
+      <button type="button" class="icon-btn-sm" data-action="drawer:close">${icon('close', 'hud-ico-sm')}</button>
+    </header>
+
+    <div class="assistant-rec-card">
+      <div class="strategy-head">
+        <div>
+          <span class="strategy-tag">${escapeHtml(rec.priorityTag)} · ${Math.round(rec.confidence * 100)}%</span>
+          <h4>${escapeHtml(rec.headline)}</h4>
+        </div>
+      </div>
+      <ul class="strategy-list">${rec.adjustments.map((a) => `<li>${escapeHtml(a)}</li>`).join('')}</ul>
+      <div class="strategy-foot">
+        <span class="strategy-rec">Sugiere <strong>${rec.recommendedFormation}</strong> · fase <strong>${rec.recommendedPhase}</strong></span>
+        <button type="button" class="ctx-btn-primary" data-action="strategy:apply">Aplicar a pizarra</button>
+      </div>
+    </div>
+
+    ${warnsHtml}
+    ${pendingHtml}
+
+    <div class="assistant-actions-grid">
+      <button type="button" class="btn-secondary" data-action="explain:toggle">${icon('present', 'hud-ico-sm')}<span>Modo Explicación</span></button>
+      <button type="button" class="btn-secondary" data-action="drawer:lineup">${icon('grid', 'hud-ico-sm')}<span>Partes 1–4</span></button>
+      <button type="button" class="btn-secondary" data-action="drawer:rivalStyle">${icon('sliders', 'hud-ico-sm')}<span>Estilo rival</span></button>
+      <button type="button" class="btn-secondary" data-action="drawer:voiceHelp">${icon('help', 'hud-ico-sm')}<span>Comandos voz</span></button>
+      <button type="button" class="btn-secondary" data-action="action:exportPng">${icon('download', 'hud-ico-sm')}<span>Exportar PNG</span></button>
+      <button type="button" class="btn-danger" data-action="vec:clear">${icon('trash', 'hud-ico-sm')}<span>Limpiar flechas</span></button>
+    </div>
+  `;
+}
+
+function buildPlayersDrawer(store) {
+  const { state } = store;
+  const board = store.getActiveBoard();
+  const onPitchMap = new Map();
+  (board.homeTokens || []).forEach((t) => {
+    if (t.playerId) onPitchMap.set(t.playerId, t.slot);
+  });
+
+  const rows = state.match.players
+    .map((p) => {
+      const stats = store.getPlayerMatchStats(p.id);
+      const slotNow = onPitchMap.get(p.id) || null;
+      const stMeta = PLAYER_STATUS_META[p.status] || PLAYER_STATUS_META.available;
+      const partsBadges = [1, 2, 3, 4]
+        .map((n) => `<span class="p-dot ${stats.partsPlayed.includes(n) ? 'is-on' : ''}">${n}</span>`)
+        .join('');
+
+      return `
+        <article class="player-info-card ${!stats.meetsMin && p.status === 'available' ? 'is-under-min' : ''}">
+          <div class="pi-left">
+            <span class="pi-dorsal" style="background:${state.match.homeColor}">${p.number}</span>
+            <div class="pi-meta">
+              <div class="pi-name">
+                <strong>${escapeHtml(p.name)}</strong>
+                <span class="pi-slot">${escapeHtml(p.primarySlot)}${slotNow ? ` · En campo (${escapeHtml(slotNow)})` : ' · Banquillo'}</span>
+              </div>
+              <div class="pi-sub">
+                <span class="pi-parts">${partsBadges}</span>
+                <span>~${stats.estMinutes} min</span>
+                ${stats.goals > 0 ? `<span class="pi-goals">⚽ ${stats.goals}</span>` : ''}
+                ${!stats.meetsMin && p.status === 'available' ? `<span class="pi-warn">Bajo mín. (${stats.partsCount}/${stats.minReq})</span>` : ''}
+              </div>
+            </div>
+          </div>
+          <div class="pi-right">
+            <select class="status-sel" data-player-status-cfg="${p.id}" aria-label="Estado de ${escapeHtml(p.name)}" style="border-color:${stMeta.color}">
+              ${Object.entries(PLAYER_STATUS_META)
+                .filter(([k]) => k !== 'benched')
+                .map(([k, m]) => `<option value="${k}" ${p.status === k ? 'selected' : ''}>${m.short}</option>`)
+                .join('')}
+            </select>
+          </div>
+        </article>
+      `;
+    })
+    .join('');
+
+  return `
+    <header class="drawer-head">
+      <h3>Jugadores (${state.match.players.length}) · Normativa F7</h3>
+      <button type="button" class="icon-btn-sm" data-action="drawer:close">${icon('close', 'hud-ico-sm')}</button>
+    </header>
+    <p class="muted-xs">Resumen en vivo: partes asignadas (1–4), minutos estimados, posición, goles y estado disciplinario o lesión.</p>
+    <div class="players-info-list">${rows}</div>
+    <footer class="drawer-foot">
+      <div class="form-row-2">
+        <button type="button" class="btn-secondary" data-action="lineup:autoAll">${icon('sparkles', 'hud-ico-sm')}<span>Equilibrar 1–4</span></button>
+        <button type="button" class="btn-primary" data-action="mode:config">${icon('gear', 'hud-ico-sm')}<span>Matriz y plantilla</span></button>
+      </div>
+    </footer>
   `;
 }
 
@@ -118,10 +357,10 @@ function buildPlaybookDrawer(store) {
 
   return `
     <header class="drawer-head">
-      <h3>Biblioteca Contextual (${state.playbook.length})</h3>
+      <h3>Biblioteca Conceptual (${state.playbook.length})</h3>
       <button type="button" class="icon-btn-sm" data-action="drawer:close">${icon('close', 'hud-ico-sm')}</button>
     </header>
-    <p class="muted-xs">Las jugadas usan posiciones normalizadas y roles de rasgo: al cargarlas se asignan automáticamente a los 7 titulares en el campo.</p>
+    <p class="muted-xs">Las jugadas usan posiciones normalizadas y roles de rasgo: al cargarlas se adaptan al instante a los 7 titulares en el campo.</p>
     <div class="play-list">${cards}</div>
     <details class="save-play-details">
       <summary>+ Guardar pizarra actual en biblioteca</summary>
@@ -218,85 +457,65 @@ function buildGoalDrawer(store) {
 
 function buildMoreToolsDrawer(store) {
   const { state } = store;
-  const ov = state.overlays;
   const colors = DRAW_COLORS.map(
     (c) => `<button type="button" class="ctx-color ${state.tool.color === c.hex ? 'is-active' : ''}" style="--c:${c.hex}" data-action="tool:color:${c.hex}"></button>`
   ).join('');
 
   return `
     <header class="drawer-head">
-      <h3>Herramientas, Capas y Voz</h3>
+      <h3>Color y elementos extra</h3>
       <button type="button" class="icon-btn-sm" data-action="drawer:close">${icon('close', 'hud-ico-sm')}</button>
     </header>
     <div class="style-group">
-      <span class="pill-tag">ASISTENTE DE VOZ</span>
-      <div class="chip-row">
-        <button type="button" class="chip-btn ${state.voice.mode === 'off' ? 'is-active' : ''}" data-action="voice:mode:off">Voz: Off</button>
-        <button type="button" class="chip-btn ${state.voice.mode === 'alerts' ? 'is-active' : ''}" data-action="voice:mode:alerts">Alertas</button>
-        <button type="button" class="chip-btn ${state.voice.mode === 'all' ? 'is-active' : ''}" data-action="voice:mode:all">Todo</button>
-        <button type="button" class="chip-btn ${state.voice.muteInExplain ? 'is-active' : ''}" data-action="voice:toggleMuteExplain">Silenciar en Expl.</button>
-        <button type="button" class="chip-btn" data-action="drawer:voiceHelp">${icon('help', 'hud-ico-xs')} Guía voz</button>
-      </div>
+      <span class="pill-tag">COLOR DE TRAZO</span>
+      <div class="ctx-colors">${colors}</div>
     </div>
     <div class="style-group">
-      <span class="pill-tag">TRAZO / AÑADIR</span>
+      <span class="pill-tag">AÑADIR AL CAMPO</span>
       <div class="chip-row">
-        <button type="button" class="chip-btn ${state.tool.active === 'freehand' ? 'is-active' : ''}" data-action="tool:freehand">Libre</button>
         <button type="button" class="chip-btn ${state.tool.active === 'ball' ? 'is-active' : ''}" data-action="tool:ball">Balón</button>
         <button type="button" class="chip-btn ${state.tool.active === 'rival' ? 'is-active' : ''}" data-action="tool:rival">+Rival</button>
         <button type="button" class="chip-btn ${state.tool.active === 'cone' ? 'is-active' : ''}" data-action="tool:cone">+Cono</button>
         <button type="button" class="chip-btn is-danger" data-action="vec:clear">Borrar trazos</button>
       </div>
-      <div class="ctx-colors">${colors}</div>
     </div>
-    <div class="style-group">
-      <span class="pill-tag">OVERLAYS</span>
-      <div class="chip-row">
-        <button type="button" class="chip-btn ${ov.lanes ? 'is-active' : ''}" data-action="overlay:lanes">Carriles</button>
-        <button type="button" class="chip-btn ${ov.press ? 'is-active' : ''}" data-action="overlay:press">Presión</button>
-        <button type="button" class="chip-btn ${ov.block ? 'is-active' : ''}" data-action="overlay:block">Red</button>
-        <button type="button" class="chip-btn ${ov.names ? 'is-active' : ''}" data-action="overlay:names">Nombres</button>
-        <button type="button" class="chip-btn ${state.ui.rivalHidden ? 'is-active' : ''}" data-action="rival:toggleHide">${state.ui.rivalHidden ? 'Mostrar rival' : 'Ocultar rival'}</button>
-        <button type="button" class="chip-btn" data-action="overlay:clearFocus">Limpiar</button>
-      </div>
-    </div>
-    <div class="style-group">
-      <span class="pill-tag">MOMENTO</span>
-      <div class="chip-row">
-        ${TACTICAL_MOMENTS.map((m) => `<button type="button" class="chip-btn ${ov.activeMoment === m.id ? 'is-active' : ''}" data-action="moment:${m.id}">${m.label}</button>`).join('')}
-      </div>
-    </div>
-    <footer class="drawer-foot">
-      <button type="button" class="btn-secondary full-w" data-action="action:exportPng">
-        ${icon('download', 'hud-ico-sm')}<span>Exportar PNG</span>
-      </button>
-    </footer>
   `;
 }
 
 function buildVoiceHelpDrawer() {
   const groups = [
     {
-      title: 'Esquemas',
-      cmds: ['esquema rival 3-3', 'nuestro esquema 1-2-3', 'esquema 2-3-1', 'esquema 3-2-1'],
+      title: 'Esquemas y visibilidad',
+      cmds: [
+        'nuestro esquema 1-2-3',
+        'esquema rival 3-3',
+        'oculta rival',
+        'muestra rival',
+        'oculta equipo',
+        'muestra equipo',
+        'bloque alto',
+      ],
     },
     {
       title: 'Cronómetro y partes',
-      cmds: ['inicio primera parte', 'inicio segunda parte', 'pausa', 'reanuda', 'minuto', 'fin parte'],
+      cmds: [
+        'inicio primera parte',
+        'pausa',
+        'reanuda',
+        'minuto',
+        'añade 2 minutos',
+        'corrige minuto 10',
+        'fin parte',
+        'modo pizarra',
+      ],
     },
     {
       title: 'Consultas (prioridad alta)',
-      cmds: ['resultado', 'léeme notas', 'quién falta', 'repite', 'calla'],
+      cmds: ['resultado', 'cómo vamos', 'léeme notas', 'quién falta', 'cambios listos', 'repite', 'calla'],
     },
     {
-      title: 'Pizarra y vistas',
+      title: 'Pizarra y notas',
       cmds: [
-        'modo explicación',
-        'salir explicación',
-        'paso siguiente',
-        'paso anterior',
-        'oculta rival',
-        'muestra rival',
         'peligro dorsal 7',
         'quita peligro dorsal 7',
         'fase balón parado',
@@ -308,7 +527,15 @@ function buildVoiceHelpDrawer() {
     },
     {
       title: 'Acciones críticas (con Deshacer)',
-      cmds: ['gol nuestro', 'gol rival', 'anula gol', 'tarjeta azul dorsal 3', 'lesión dorsal 4'],
+      cmds: [
+        'gol nuestro',
+        'gol rival',
+        'anula gol',
+        'tarjeta azul dorsal 3',
+        'lesión dorsal 4',
+        'entra Nelson por Pepe',
+        'portero Dani',
+      ],
     },
   ];
 
@@ -330,7 +557,7 @@ function buildVoiceHelpDrawer() {
       <h3>Guía rápida de voz (es-ES)</h3>
       <button type="button" class="icon-btn-sm" data-action="drawer:close">${icon('close', 'hud-ico-sm')}</button>
     </header>
-    <p class="muted-xs">Pulsa <strong>Mic</strong> para hablar (push-to-talk, sin escucha en segundo plano). <strong>Toca cualquier frase</strong> para probarla al instante.</p>
+    <p class="muted-xs">Pulsa <strong>Mic</strong> en el rail izquierdo para hablar (push-to-talk). <strong>Toca cualquier frase</strong> para probarla al instante.</p>
     <div class="voice-help-list">${sections}</div>
     <footer class="drawer-foot">
       <button type="button" class="btn-primary full-w" data-action="voice:mic">

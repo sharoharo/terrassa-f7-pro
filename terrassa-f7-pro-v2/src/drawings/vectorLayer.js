@@ -45,10 +45,12 @@ export function renderVectorLayer(svg, board, metrics, selectedVectorId = null, 
   const { width, height } = metrics;
   const explainMode = Boolean(options.explainMode);
   const explainLocked = Boolean(options.explainLocked);
+  const screenLocked = Boolean(options.screenLocked);
+  const locked = screenLocked || (explainMode && explainLocked);
   svg.setAttribute('width', width);
   svg.setAttribute('height', height);
   svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
-  svg.classList.toggle('is-drawing', !explainMode && (isDrawTool(activeTool) || ['ball', 'rival', 'cone'].includes(activeTool)));
+  svg.classList.toggle('is-drawing', !locked && (isDrawTool(activeTool) || ['ball', 'rival', 'cone'].includes(activeTool)));
 
   const vectors = [...(board.vectors || [])];
   if (preview) vectors.push(preview);
@@ -89,8 +91,8 @@ export function renderVectorLayer(svg, board, metrics, selectedVectorId = null, 
     // Main vector stroke
     shapes += `<path d="${pathD}" fill="none" stroke="${color}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" ${dashAttr} ${markerAttr} />`;
 
-    // Wide invisible hit target for easy touch selection & body drag (disabled in Explanation Mode)
-    if (!explainMode && !explainLocked && v.id && v.id !== '__preview__') {
+    // Wide invisible hit target for easy touch selection & body drag (disabled when locked or in Explanation Mode)
+    if (!explainMode && !locked && v.id && v.id !== '__preview__') {
       shapes += `<path class="vec-hit" data-vector-id="${v.id}" data-vector-body="${v.id}" d="${pathD}" fill="none" stroke="transparent" stroke-width="22" stroke-linecap="round" stroke-linejoin="round" style="pointer-events: ${activeTool === 'move' ? 'stroke' : 'none'}; cursor: grab;" />`;
     }
 

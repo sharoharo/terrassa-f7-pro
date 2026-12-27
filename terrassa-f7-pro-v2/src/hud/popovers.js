@@ -12,18 +12,19 @@ import { escapeHtml } from '../utils/ids.js';
 import { icon } from './icons.js';
 
 function clampPos(x, y, popW, popH, metrics) {
-  const pad = 12;
-  const topSafe = 68;
-  const botSafe = metrics.height - 96;
+  const pad = 8;
+  const topSafe = 10;
+  const botSafe = metrics.height - 10;
   const cx = Math.max(pad + popW / 2, Math.min(metrics.width - pad - popW / 2, x));
   let cy = y - 34 - popH;
-  if (cy < topSafe) cy = Math.min(botSafe - popH, y + 40);
+  if (cy < topSafe) cy = Math.min(botSafe - popH, y + 36);
+  cy = Math.max(topSafe, Math.min(botSafe - popH, cy));
   return { left: Math.round(cx - popW / 2), top: Math.round(cy) };
 }
 
 export function renderPopovers(container, store, metrics) {
   const { state } = store;
-  if (state.ui.explainMode) {
+  if (state.ui.explainMode || state.ui.screenLocked) {
     container.innerHTML = '';
     return;
   }

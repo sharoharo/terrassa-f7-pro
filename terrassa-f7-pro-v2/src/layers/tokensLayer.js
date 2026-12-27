@@ -10,16 +10,19 @@ export function renderTokensLayer(container, state, board, metrics, options = {}
   const { animate = false } = options;
   const explainMode = Boolean(state.ui.explainMode);
   const explainLocked = Boolean(state.ui.explainLocked);
-  const rivalHidden = Boolean(state.ui.rivalHidden);
+  const screenLocked = Boolean(state.ui.screenLocked);
+  const isLocked = screenLocked || (explainMode && explainLocked);
+  const teamVisible = state.ui.teamVisible !== false;
+  const rivalVisible = state.ui.rivalVisible !== false && !state.ui.rivalHidden;
 
   container.classList.toggle('is-animating', animate);
   container.classList.toggle('is-explain', explainMode);
-  container.classList.toggle('is-locked', explainMode && explainLocked);
-  container.classList.toggle('is-pass-through', state.tool.active !== 'move' || (explainMode && explainLocked));
+  container.classList.toggle('is-locked', isLocked);
+  container.classList.toggle('is-pass-through', state.tool.active !== 'move' || isLocked);
 
   const showNames = explainMode ? true : state.overlays.names;
-  const selectedId = explainMode ? null : state.ui.selectedTokenId;
-  const swapActive = !explainMode && Boolean(state.ui.benchSwapPlayerId);
+  const selectedId = explainMode || screenLocked ? null : state.ui.selectedTokenId;
+  const swapActive = !explainMode && !screenLocked && Boolean(state.ui.benchSwapPlayerId);
   const homeColor = state.match.homeColor || '#d91b24';
   const awayColor = state.match.rival.color || '#0ea5e9';
   const threats = state.match.rival.threats || [];
@@ -27,8 +30,8 @@ export function renderTokensLayer(container, state, board, metrics, options = {}
 
   const unit = Math.min(metrics.drawW, metrics.drawH);
   const scaleBoost = explainMode ? 1.12 : 1;
-  const tokenSize = Math.round(Math.max(30, Math.min(50, unit * 0.10 * scaleBoost)));
-  const ballSize = Math.round(Math.max(20, Math.min(30, tokenSize * 0.64)));
+  const tokenSize = Math.round(Math.max(28, Math.min(48, unit * 0.105 * scaleBoost)));
+  const ballSize = Math.round(Math.max(19, Math.min(28, tokenSize * 0.62)));
 
   const activeIds = new Set();
 
@@ -46,55 +49,57 @@ export function renderTokensLayer(container, state, board, metrics, options = {}
     buildInner(el);
   };
 
-  // Home team tokens
-  (board.homeTokens || []).forEach((t) => {
-    const player = t.playerId ? state.match.players.find((p) => p.id === t.playerId) : null;
-    const status = player?.status || 'available';
-    const pending = pendingSubs.find((s) => s.outTokenId === t.id);
-    const pendingInPlayer = pending ? state.match.players.find((p) => p.id === pending.inPlayerId) : null;
-    const isSel = selectedId === t.id;
-    const cls = [
-      'pitch-token',
-      'token-home',
-      isSel ? 'is-selected' : '',
-      swapActive ? 'is-swap-target' : '',
-      status !== 'available' ? `status-${status}` : '',
-    ].filter(Boolean).join(' ');
+  // Home team tokens (hidden cleanly when ui.teamVisible is false)
+  if (teamVisible) {
+    (board.homeTokens || []).forEach((t) => {
+      const player = t.playerId ? state.match.players.find((p) => p.id === t.playerId) : null;
+      const status = player?.status || 'available';
+      const pending = pendingSubs.find((s) => s.outTokenId === t.id);
+      const pendingInPlayer = pending ? state.match.players.find((p) => p.id === pending.inPlayerId) : null;
+      const isSel = selectedId === t.id;
+      const cls = [
+        'pitch-token',
+        'token-home',
+        isSel ? 'is-selected' : '',
+        swapActive ? 'is-swap-target' : '',
+        status !== 'available' ? `status-${status}` : '',
+      ].filter(Boolean).join(' ');
 
-    upsert(t.id, cls, t.x, t.y, (el) => {
-      el.style.setProperty('--token-size', `${tokenSize}px`);
-      el.style.setProperty('--token-bg', homeColor);
-      el.dataset.team = 'home';
-      const statusBadge =
-        status === 'blue_card'
-          ? '<span class="token-status-badge is-blue">AZ</span>'
-          : status === 'red_card'
-            ? '<span class="token-status-badge is-red">R</span>'
-            : status === 'injured'
-              ? '<span class="token-status-badge is-inj">+</span>'
-              : pendingInPlayer && !explainMode
-                ? `<span class="token-sub-badge" title="Cambio al descanso">⇄ ${escapeHtml(pendingInPlayer.name)}</span>`
-                : '';
-      const dorsalBadge = explainMode && player?.number
-        ? `<span class="token-dorsal-tag">${player.number}</span>`
-        : '';
-      const key = `${t.slot}|${player?.name || ''}|${player?.number || ''}|${showNames}|${status}|${pendingInPlayer?.name || ''}|${homeColor}|${explainMode}`;
-      if (el.dataset.renderKey !== key) {
-        el.dataset.renderKey = key;
-        el.innerHTML = `
-          <div class="token-disc">
-            <span class="token-role">${escapeHtml(t.slot || 'J')}</span>
-          </div>
-          ${dorsalBadge}
-          ${statusBadge}
-          ${showNames && player?.name ? `<span class="token-name ${explainMode ? 'is-explain-pill' : ''}">${escapeHtml(player.name)}</span>` : ''}
-        `;
-      }
+      upsert(t.id, cls, t.x, t.y, (el) => {
+        el.style.setProperty('--token-size', `${tokenSize}px`);
+        el.style.setProperty('--token-bg', homeColor);
+        el.dataset.team = 'home';
+        const statusBadge =
+          status === 'blue_card'
+            ? '<span class="token-status-badge is-blue">AZ</span>'
+            : status === 'red_card'
+              ? '<span class="token-status-badge is-red">R</span>'
+              : status === 'injured'
+                ? '<span class="token-status-badge is-inj">+</span>'
+                : pendingInPlayer && !explainMode
+                  ? `<span class="token-sub-badge" title="Cambio al descanso">⇄ ${escapeHtml(pendingInPlayer.name)}</span>`
+                  : '';
+        const dorsalBadge = explainMode && player?.number
+          ? `<span class="token-dorsal-tag">${player.number}</span>`
+          : '';
+        const key = `${t.slot}|${player?.name || ''}|${player?.number || ''}|${showNames}|${status}|${pendingInPlayer?.name || ''}|${homeColor}|${explainMode}`;
+        if (el.dataset.renderKey !== key) {
+          el.dataset.renderKey = key;
+          el.innerHTML = `
+            <div class="token-disc">
+              <span class="token-role">${escapeHtml(t.slot || 'J')}</span>
+            </div>
+            ${dorsalBadge}
+            ${statusBadge}
+            ${showNames && player?.name ? `<span class="token-name ${explainMode ? 'is-explain-pill' : ''}">${escapeHtml(player.name)}</span>` : ''}
+          `;
+        }
+      });
     });
-  });
+  }
 
-  // Away / Rival tokens (hidden cleanly when ui.rivalHidden is true)
-  if (!rivalHidden) {
+  // Away / Rival tokens (hidden cleanly when ui.rivalVisible is false)
+  if (rivalVisible) {
     (board.awayTokens || []).forEach((t, idx) => {
       const threat = threats.find((th) => th.pieceId === t.id);
       const isThreat = Boolean(threat);
