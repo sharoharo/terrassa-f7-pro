@@ -1,0 +1,154 @@
+/**
+ * z-12: Capa de fichas interactivas (equipo, rivales con halo Peligro/tags, balón, conos).
+ * Mantiene nodos DOM por id para arrastre fluido a 60fps y transiciones CSS suaves.
+ */
+
+import { escapeHtml } from '../utils/ids.js';
+
+export function renderTokensLayer(container, state, board, metrics, options = {}) {
+  const { animate = false } = options;
+  container.classList.toggle('is-animating', animate);
+  container.classList.toggle('is-pass-through', state.tool.active !== 'move');
+
+  const showNames = state.overlays.names;
+  const selectedId = state.ui.selectedTokenId;
+  const swapActive = Boolean(state.ui.benchSwapPlayerId);
+  const homeColor = state.match.homeColor || '#d91b24';
+  const awayColor = state.match.rival.color || '#0ea5e9';
+  const threats = state.match.rival.threats || [];
+  const pendingSubs = board.pendingSubs || [];
+
+  const unit = Math.min(metrics.drawW, metrics.drawH);
+  const tokenSize = Math.round(Math.max(30, Math.min(44, unit * 0.095)));
+  const ballSize = Math.round(Math.max(20, Math.min(28, tokenSize * 0.64)));
+
+  const activeIds = new Set();
+
+  const upsert = (id, className, nx, ny, buildInner) => {
+    activeIds.add(id);
+    let el = container.querySelector(`[data-token-id="${id}"]`);
+    if (!el) {
+      el = document.createElement('div');
+      el.dataset.tokenId = id;
+      container.appendChild(el);
+    }
+    el.className = className;
+    const sp = metrics.pitchToScreen(nx, ny);
+    el.style.transform = `translate3d(${sp.x.toFixed(1)}px, ${sp.y.toFixed(1)}px, 0)`;
+    buildInner(el);
+  };
+
+  // Home team tokens
+  (board.homeTokens || []).forEach((t) => {
+    const player = t.playerId ? state.match.players.find((p) => p.id === t.playerId) : null;
+    const status = player?.status || 'available';
+    const pending = pendingSubs.find((s) => s.outTokenId === t.id);
+    const pendingInPlayer = pending ? state.match.players.find((p) => p.id === pending.inPlayerId) : null;
+    const isSel = selectedId === t.id;
+    const cls = [
+      'pitch-token',
+      'token-home',
+      isSel ? 'is-selected' : '',
+      swapActive ? 'is-swap-target' : '',
+      status !== 'available' ? `status-${status}` : '',
+    ].filter(Boolean).join(' ');
+
+    upsert(t.id, cls, t.x, t.y, (el) => {
+      el.style.setProperty('--token-size', `${tokenSize}px`);
+      el.style.setProperty('--token-bg', homeColor);
+      el.dataset.team = 'home';
+      const statusBadge =
+        status === 'blue_card'
+          ? '<span class="token-status-badge is-blue">AZ</span>'
+          : status === 'red_card'
+            ? '<span class="token-status-badge is-red">R</span>'
+            : status === 'injured'
+              ? '<span class="token-status-badge is-inj">+</span>'
+              : pendingInPlayer
+                ? `<span class="token-sub-badge" title="Cambio al descanso">⇄ ${escapeHtml(pendingInPlayer.name)}</span>`
+                : '';
+      const key = `${t.slot}|${player?.name || ''}|${showNames}|${status}|${pendingInPlayer?.name || ''}|${homeColor}`;
+      if (el.dataset.renderKey !== key) {
+        el.dataset.renderKey = key;
+        el.innerHTML = `
+          <div class="token-disc">
+            <span class="token-role">${escapeHtml(t.slot || 'J')}</span>
+          </div>
+          ${statusBadge}
+          ${showNames && player?.name ? `<span class="token-name">${escapeHtml(player.name)}</span>` : ''}
+        `;
+      }
+    });
+  });
+
+  // Away / Rival tokens with Danger ring & threat tags
+  (board.awayTokens || []).forEach((t) => {
+    const threat = threats.find((th) => th.pieceId === t.id);
+    const isThreat = Boolean(threat);
+    const isSel = selectedId === t.id;
+    const cls = [
+      'pitch-token',
+      'token-away',
+      isSel ? 'is-selected' : '',
+      isThreat ? 'is-threat' : '',
+    ].filter(Boolean).join(' ');
+
+    upsert(t.id, cls, t.x, t.y, (el) => {
+      el.style.setProperty('--token-size', `${tokenSize}px`);
+      el.style.setProperty('--token-bg', awayColor);
+      el.dataset.team = 'away';
+      const tagText = threat?.tags?.slice(0, 2).join(' · ') || '';
+      const key = `${t.slot}|${isThreat}|${tagText}|${awayColor}`;
+      if (el.dataset.renderKey !== key) {
+        el.dataset.renderKey = key;
+        el.innerHTML = `
+          ${isThreat ? '<span class="threat-halo" aria-hidden="true"></span>' : ''}
+          <div class="token-disc">
+            <span class="token-role">${escapeHtml(t.slot || 'R')}</span>
+          </div>
+          ${isThreat ? '<span class="threat-badge" title="Peligro rival">!</span>' : ''}
+          ${isThreat && tagText ? `<span class="token-name is-threat-label">${escapeHtml(tagText)}</span>` : ''}
+        `;
+      }
+    });
+  });
+
+  // Extra cones
+  (board.extraItems || []).forEach((item) => {
+    const isSel = selectedId === item.id;
+    upsert(item.id, `pitch-token token-cone ${isSel ? 'is-selected' : ''}`, item.x, item.y, (el) => {
+      el.dataset.team = 'extra';
+      if (el.dataset.renderKey !== 'cone') {
+        el.dataset.renderKey = 'cone';
+        el.innerHTML = `
+          <svg width="24" height="24" viewBox="0 0 24 24" aria-label="Cono">
+            <polygon points="12,3 21,19 3,19" fill="${item.color || '#f97316'}" stroke="#fff" stroke-width="1.6" stroke-linejoin="round" />
+            <line x1="7.5" y1="12.5" x2="16.5" y2="12.5" stroke="#fff" stroke-width="2" />
+          </svg>
+        `;
+      }
+    });
+  });
+
+  // Soccer ball
+  if (board.ball) {
+    upsert('ball', `pitch-token token-ball ${selectedId === 'ball' ? 'is-selected' : ''}`, board.ball.x, board.ball.y, (el) => {
+      el.style.setProperty('--ball-size', `${ballSize}px`);
+      el.dataset.team = 'ball';
+      if (el.dataset.renderKey !== 'ball') {
+        el.dataset.renderKey = 'ball';
+        el.innerHTML = `
+          <svg class="ball-svg" viewBox="0 0 36 36" aria-label="Balón">
+            <circle cx="18" cy="18" r="16" fill="#fff" stroke="#0f172a" stroke-width="2.2" />
+            <polygon points="18,11 24.5,15.6 22,23.2 14,23.2 11.5,15.6" fill="#0f172a" />
+            <path d="M18 2 L18 11 M33 13 L24.5 15.6 M27 31 L22 23.2 M9 31 L14 23.2 M3 13 L11.5 15.6" stroke="#0f172a" stroke-width="1.8" stroke-linecap="round" />
+          </svg>
+        `;
+      }
+    });
+  }
+
+  Array.from(container.children).forEach((child) => {
+    if (!activeIds.has(child.dataset.tokenId)) child.remove();
+  });
+}

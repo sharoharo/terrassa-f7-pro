@@ -1,0 +1,151 @@
+/**
+ * z-24: Popovers contextuales anclados sobre el campo:
+ *   1. Vector seleccionado: Editar (color/grosor/discontinua/flecha/invertir), Duplicar, Eliminar
+ *   2. Ficha rival seleccionada: Toggle Peligro + tags rápidos (Velocidad, Gol, 1v1, Balón parado)
+ *   3. Ficha Terrassa seleccionada (en PARTE 1–4): Estado rápido (Tarjeta azul, Lesión, Roja, Disponible)
+ *   4. Aviso de reemplazo rápido en 1 toque tras Tarjeta azul
+ */
+
+import { DRAW_COLORS, RIVAL_THREAT_TAGS, PLAYER_STATUS_META } from '../data/defaults.js';
+import { getVectorAnchorScreen } from '../drawings/vectorLayer.js';
+import { escapeHtml } from '../utils/ids.js';
+import { icon } from './icons.js';
+
+function clampPos(x, y, popW, popH, metrics) {
+  const pad = 12;
+  const topSafe = 68;
+  const botSafe = metrics.height - 96;
+  const cx = Math.max(pad + popW / 2, Math.min(metrics.width - pad - popW / 2, x));
+  let cy = y - 34 - popH;
+  if (cy < topSafe) cy = Math.min(botSafe - popH, y + 40);
+  return { left: Math.round(cx - popW / 2), top: Math.round(cy) };
+}
+
+export function renderPopovers(container, store, metrics) {
+  const { state } = store;
+  const board = store.getActiveBoard();
+
+  // Blue Card 1-tap replacement prompt has highest contextual priority
+  if (state.ui.blueCardPrompt) {
+    const bp = state.ui.blueCardPrompt;
+    const locked = store.getPlayerById(bp.playerId);
+    container.innerHTML = `
+      <div class="ctx-pop ctx-pop-bluecard" role="alertdialog" aria-label="Sustitución por tarjeta azul">
+        <div class="ctx-pop-head">
+          <span class="ctx-badge-blue">TARJETA AZUL</span>
+          <strong>${escapeHtml(locked?.name || '')} bloqueado</strong>
+          <button type="button" class="ctx-close" data-action="bluecard:dismiss">${icon('close', 'hud-ico-sm')}</button>
+        </div>
+        <p class="ctx-sub">${escapeHtml(bp.reason)}</p>
+        ${
+          bp.suggestedId
+            ? `<button type="button" class="ctx-btn-primary" data-action="bluecard:replace:${bp.suggestedId}">
+                 Entra ${escapeHtml(bp.suggestedName)} en ${escapeHtml(bp.slot)} (1 toque)
+               </button>`
+            : `<span class="ctx-sub">Sin suplentes disponibles.</span>`
+        }
+      </div>
+    `;
+    return;
+  }
+
+  // Vector contextual popover
+  if (state.ui.selectedVectorId) {
+    const vec = (board.vectors || []).find((v) => v.id === state.ui.selectedVectorId);
+    if (!vec) {
+      container.innerHTML = '';
+      return;
+    }
+    const anchor = getVectorAnchorScreen(vec, metrics);
+    const pos = clampPos(anchor.x, anchor.y, 268, 92, metrics);
+
+    const colors = DRAW_COLORS.map(
+      (c) => `
+      <button type="button" class="ctx-color ${vec.color === c.hex ? 'is-active' : ''}" style="--c:${c.hex}" data-action="vec:color:${vec.id}:${c.hex}" title="${c.label}"></button>
+    `
+    ).join('');
+
+    const widths = [2, 3.5, 5]
+      .map(
+        (w) => `
+      <button type="button" class="ctx-chip ${Math.abs((vec.width || 3.2) - w) < 0.6 ? 'is-active' : ''}" data-action="vec:width:${vec.id}:${w}">${w}px</button>
+    `
+      )
+      .join('');
+
+    container.innerHTML = `
+      <div class="ctx-pop" style="left:${pos.left}px;top:${pos.top}px;width:268px;" role="toolbar" aria-label="Editar vector">
+        <div class="ctx-row">
+          <div class="ctx-colors">${colors}</div>
+          <div class="ctx-widths">${widths}</div>
+        </div>
+        <div class="ctx-row">
+          <button type="button" class="ctx-chip ${vec.dash || vec.type === 'dashed' ? 'is-active' : ''}" data-action="vec:toggleDash:${vec.id}">Discont.</button>
+          ${vec.type !== 'freehand' ? `<button type="button" class="ctx-chip ${vec.arrowHead !== false ? 'is-active' : ''}" data-action="vec:toggleArrow:${vec.id}">Flecha</button>` : ''}
+          ${vec.type !== 'freehand' ? `<button type="button" class="ctx-chip" data-action="vec:reverse:${vec.id}">Invertir</button>` : ''}
+          <button type="button" class="ctx-chip" data-action="vec:duplicate:${vec.id}">Duplicar</button>
+          <button type="button" class="ctx-chip is-danger" data-action="vec:delete:${vec.id}" title="Eliminar trazo" aria-label="Eliminar trazo">${icon('trash', 'hud-ico-sm')}</button>
+        </div>
+      </div>
+    `;
+    return;
+  }
+
+  // Token contextual popover (Rival threat/tags OR Home status/blue card)
+  if (state.ui.selectedTokenId && state.ui.selectedTokenId !== 'ball') {
+    const awayToken = (board.awayTokens || []).find((t) => t.id === state.ui.selectedTokenId);
+    if (awayToken) {
+      const sp = metrics.pitchToScreen(awayToken.x, awayToken.y);
+      const pos = clampPos(sp.x, sp.y, 246, 98, metrics);
+      const threat = (state.match.rival.threats || []).find((th) => th.pieceId === awayToken.id);
+      const isThreat = Boolean(threat);
+      const tagBtns = RIVAL_THREAT_TAGS.map(
+        (tag) => `
+        <button type="button" class="ctx-chip ${threat?.tags?.includes(tag) ? 'is-active is-threat-tag' : ''}" data-action="rival:threatTag:${awayToken.id}:${tag}">${tag}</button>
+      `
+      ).join('');
+
+      container.innerHTML = `
+        <div class="ctx-pop" style="left:${pos.left}px;top:${pos.top}px;width:246px;" role="toolbar" aria-label="Rival ${escapeHtml(awayToken.slot)}">
+          <div class="ctx-row between">
+            <span class="ctx-title">Rival · ${escapeHtml(awayToken.slot)}</span>
+            <button type="button" class="ctx-chip ${isThreat ? 'is-active is-danger-solid' : ''}" data-action="rival:toggleThreat:${awayToken.id}">
+              ${isThreat ? '● Peligro ON' : 'Marcar Peligro'}
+            </button>
+            <button type="button" class="ctx-chip is-danger" data-action="token:delete:${awayToken.id}" title="Eliminar rival">${icon('trash', 'hud-ico-sm')}</button>
+          </div>
+          <div class="ctx-row wrap">${tagBtns}</div>
+        </div>
+      `;
+      return;
+    }
+
+    const homeToken = (board.homeTokens || []).find((t) => t.id === state.ui.selectedTokenId);
+    if (homeToken && homeToken.playerId && state.mode.startsWith('part')) {
+      const player = store.getPlayerById(homeToken.playerId);
+      if (player) {
+        const sp = metrics.pitchToScreen(homeToken.x, homeToken.y);
+        const pos = clampPos(sp.x, sp.y, 248, 86, metrics);
+        const statuses = ['available', 'blue_card', 'injured', 'red_card'].map(
+          (st) => `
+          <button type="button" class="ctx-chip ${player.status === st ? 'is-active' : ''} ${st === 'blue_card' ? 'is-blue-chip' : st === 'red_card' ? 'is-danger' : ''}" data-action="player:status:${player.id}:${st}:${homeToken.id}">
+            ${PLAYER_STATUS_META[st].short}
+          </button>
+        `
+        ).join('');
+        container.innerHTML = `
+          <div class="ctx-pop" style="left:${pos.left}px;top:${pos.top}px;width:248px;" role="toolbar" aria-label="${escapeHtml(player.name)}">
+            <div class="ctx-row between">
+              <span class="ctx-title">#${player.number} ${escapeHtml(player.name)} · ${escapeHtml(homeToken.slot)}</span>
+              <button type="button" class="ctx-close" data-action="popover:close">${icon('close', 'hud-ico-sm')}</button>
+            </div>
+            <div class="ctx-row">${statuses}</div>
+          </div>
+        `;
+        return;
+      }
+    }
+  }
+
+  container.innerHTML = '';
+}

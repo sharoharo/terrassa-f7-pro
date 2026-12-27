@@ -1,0 +1,581 @@
+/**
+ * Terrassa F7 Pro (Sideline Tablet v2) — Bootstrap principal PWA.
+ * Cero MutationObserver, cero cloneNode, cero setTimeout para sincronizar UI.
+ */
+
+import { StorageAdapter } from './services/storageAdapter.js';
+import { SidelineStore, PART_IDS } from './state/store.js';
+import { createPitchMetrics, renderPitchSVG } from './pitch/renderer.js';
+import { renderPitchOverlays } from './overlays/pitchOverlay.js';
+import { renderVectorLayer, isDrawTool, getDefaultControl } from './drawings/vectorLayer.js';
+import { renderTokensLayer } from './layers/tokensLayer.js';
+import { renderPopovers } from './hud/popovers.js';
+import { renderTopBar, updateClockOnly } from './hud/topBar.js';
+import { renderBottomDocks } from './hud/bottomDocks.js';
+import { renderStrategyPill, getLatestStrategyPayload } from './hud/strategyPill.js';
+import { renderDrawer } from './hud/drawers.js';
+import { renderPartNotes } from './modes/partNotes.js';
+import { renderConfigView } from './modes/configView.js';
+import { exportBoardToPNG } from './utils/exportPng.js';
+
+const storage = new StorageAdapter();
+const store = new SidelineStore(storage);
+
+const dom = {
+  app: document.getElementById('app'),
+  pitch: document.getElementById('pitch-layer'),
+  overlay: document.getElementById('overlay-layer'),
+  vector: document.getElementById('vector-layer'),
+  tokens: document.getElementById('tokens-layer'),
+  popover: document.getElementById('popover-layer'),
+  hudTop: document.getElementById('hud-top'),
+  strategy: document.getElementById('strategy-pill-layer'),
+  hudBottom: document.getElementById('hud-bottom'),
+  notes: document.getElementById('part-notes-layer'),
+  drawer: document.getElementById('drawer-layer'),
+  config: document.getElementById('config-layer'),
+  toast: document.getElementById('toast-layer'),
+};
+
+let metrics = createPitchMetrics(window.innerWidth, window.innerHeight);
+let dragToken = null;
+let dragVector = null; // { pointerId, vectorId, mode: 'node'|'body', nodeKey, lastPt, pushed }
+let drawPreview = null; // { pointerId, vector }
+
+function toast(msg) {
+  const el = document.createElement('div');
+  el.className = 'toast-item';
+  el.textContent = msg;
+  dom.toast.appendChild(el);
+  el.animate([{ opacity: 1, transform: 'translateY(0)' }, { opacity: 0, transform: 'translateY(-6px)' }], {
+    duration: 280,
+    delay: 2100,
+    fill: 'forwards',
+  }).onfinish = () => el.remove();
+}
+
+function render(reason = 'update') {
+  const w = dom.app.clientWidth || window.innerWidth;
+  const h = dom.app.clientHeight || window.innerHeight;
+  metrics = createPitchMetrics(w, h);
+  store.state.orientation = metrics.orientation;
+
+  dom.app.dataset.mode = store.state.mode;
+  dom.app.dataset.orientation = metrics.orientation;
+
+  const board = store.getActiveBoard();
+
+  if (reason === 'timerTick') {
+    updateClockOnly(store.state.timer.seconds);
+    return;
+  }
+
+  if (['init', 'hydrate', 'resize', 'orientation', 'reset', 'import'].includes(reason)) {
+    renderPitchSVG(dom.pitch, metrics);
+  }
+
+  renderPitchOverlays(dom.overlay, store.state, board, metrics);
+  renderVectorLayer(dom.vector, board, metrics, store.state.ui.selectedVectorId, drawPreview?.vector || null, store.state.tool.active);
+  renderTokensLayer(dom.tokens, store.state, board, metrics, {
+    animate: reason === 'formation' || reason === 'playbookApply',
+  });
+  renderPopovers(dom.popover, store, metrics);
+
+  if (!['tokenMove', 'vectorDrag'].includes(reason)) {
+    renderTopBar(dom.hudTop, store);
+    renderStrategyPill(dom.strategy, store);
+    renderBottomDocks(dom.hudBottom, store);
+    renderPartNotes(dom.notes, store);
+    renderDrawer(dom.drawer, store);
+    renderConfigView(dom.config, store);
+  }
+}
+
+store.subscribe((_, reason) => render(reason));
+
+// ---- Delegated Click Actions (Single Source of Truth) ----
+document.addEventListener('click', async (e) => {
+  const el = e.target.closest('[data-action]');
+  if (!el) return;
+  const act = el.dataset.action;
+
+  if (act === 'mode:central') {
+    if (store.state.mode === 'tactic') store.setDrawer('lineup');
+    return;
+  }
+  if (act === 'mode:config') { store.setMode('config'); return; }
+  if (act === 'config:close') { store.closeConfig(); return; }
+  if (act.startsWith('config:tab:')) { store.setConfigTab(act.slice(11)); return; }
+  if (act.startsWith('mode:')) { store.state.ui.activeDrawer = null; store.setMode(act.slice(5)); return; }
+
+  // Timer & History
+  if (act === 'timer:toggle') { store.toggleTimer(); return; }
+  if (act === 'timer:reset') { store.resetTimer(); return; }
+  if (act === 'history:undo') { if (!store.undo()) toast('Nada que deshacer'); return; }
+  if (act === 'history:redo') { if (!store.redo()) toast('Nada que rehacer'); return; }
+
+  // Overlays & Moments
+  if (act === 'overlay:clearFocus') { store.clearFocus(); toast('Capas limpias'); return; }
+  if (act.startsWith('overlay:')) { store.toggleOverlay(act.slice(8)); return; }
+  if (act.startsWith('moment:')) { store.setMoment(act.slice(7)); return; }
+
+  // Strategy pill
+  if (act === 'strategy:toggle') { store.toggleStrategyExpanded(); return; }
+  if (act === 'strategy:apply') {
+    store.applyStrategyPayload(getLatestStrategyPayload(store));
+    toast('Estrategia aplicada a la pizarra');
+    return;
+  }
+
+  // Formations & Rival
+  if (act.startsWith('formation:')) { store.applyFormation(act.slice(10)); toast(`Sistema ${act.slice(10)}`); return; }
+  if (act.startsWith('rival:formation:')) { store.setRivalFormation(act.slice(16)); return; }
+  if (act === 'rival:flip') { store.flipRivalOrientation(); toast('Orientación rival volteada'); return; }
+  if (act.startsWith('rival:style:')) {
+    const [, , group, val] = act.split(':');
+    store.updateRivalStyle({ [group]: val });
+    return;
+  }
+  if (act.startsWith('rival:toggleThreat:')) { store.toggleRivalThreat(act.slice(19)); return; }
+  if (act.startsWith('rival:threatTag:')) {
+    const parts = act.split(':');
+    store.toggleRivalThreatTag(parts[2], parts.slice(3).join(':'));
+    return;
+  }
+
+  // Tools
+  if (act.startsWith('tool:color:')) { store.setToolColor(act.slice(11)); return; }
+  if (act.startsWith('tool:')) { store.setTool(act.slice(5)); return; }
+
+  // Vectors contextual actions
+  if (act === 'vec:clear') { store.clearVectors(); toast('Trazos eliminados'); return; }
+  if (act.startsWith('vec:color:')) {
+    const [, , id, hex] = act.split(':');
+    store.updateVector(id, { color: hex });
+    return;
+  }
+  if (act.startsWith('vec:width:')) {
+    const [, , id, w] = act.split(':');
+    store.updateVector(id, { width: Number(w) });
+    return;
+  }
+  if (act.startsWith('vec:toggleDash:')) {
+    const id = act.slice(15);
+    const v = (store.getActiveBoard().vectors || []).find((x) => x.id === id);
+    if (v) store.updateVector(id, { dash: !(v.dash || v.type === 'dashed'), type: v.type === 'dashed' ? 'line' : v.type });
+    return;
+  }
+  if (act.startsWith('vec:toggleArrow:')) {
+    const id = act.slice(16);
+    const v = (store.getActiveBoard().vectors || []).find((x) => x.id === id);
+    if (v) store.updateVector(id, { arrowHead: v.arrowHead === false });
+    return;
+  }
+  if (act.startsWith('vec:reverse:')) { store.reverseVector(act.slice(12)); return; }
+  if (act.startsWith('vec:duplicate:')) { store.duplicateVector(act.slice(14)); toast('Trazo duplicado'); return; }
+  if (act.startsWith('vec:delete:')) { store.deleteVector(act.slice(11)); toast('Trazo eliminado'); return; }
+
+  // Tokens / Popovers / Player Status / Blue Card
+  if (act === 'popover:close') { store.clearSelection(); return; }
+  if (act.startsWith('token:delete:')) { store.deleteToken(act.slice(13)); toast('Ficha eliminada'); return; }
+  if (act.startsWith('bench:select:')) { store.selectBenchPlayer(act.slice(13)); return; }
+  if (act.startsWith('subs:apply:')) {
+    const n = store.applyPendingSubs(act.slice(11));
+    toast(`${n} cambio(s) aplicado(s)`);
+    return;
+  }
+  if (act.startsWith('subs:cancel:')) {
+    const [, , partId, subId] = act.split(':');
+    store.cancelPendingSub(partId, subId);
+    return;
+  }
+  if (act.startsWith('player:status:')) {
+    const [, , pid, st, tokenId] = act.split(':');
+    store.setPlayerStatus(pid, st, tokenId);
+    if (st !== 'blue_card') toast(`Estado actualizado`);
+    return;
+  }
+  if (act === 'bluecard:dismiss') { store.dismissBlueCardPrompt(); return; }
+  if (act.startsWith('bluecard:replace:')) {
+    store.executeBlueCardReplacement(act.slice(17));
+    toast('Reemplazo realizado');
+    return;
+  }
+  if (act.startsWith('player:delete:')) { store.deletePlayer(act.slice(14)); return; }
+
+  // Drawers
+  if (act === 'drawer:close') { store.setDrawer(null); return; }
+  if (act.startsWith('drawer:')) { store.setDrawer(act.slice(7)); return; }
+
+  // Lineup Engine & Competition Rules
+  if (act === 'lineup:autoAll') {
+    const res = store.autoGenerateAllParts();
+    toast(res.warnings.length ? `Generado (${res.warnings.length} avisos)` : 'Partes 1–4 autogeneradas');
+    return;
+  }
+  if (act.startsWith('rules:profile:')) {
+    store.selectCompetitionProfile(act.slice(14));
+    toast('Perfil de competición aplicado');
+    return;
+  }
+
+  // Playbook
+  if (act.startsWith('play:apply:')) {
+    const [, , playId, idx] = act.split(':');
+    const res = store.applyPlayToActiveBoard(playId, Number(idx));
+    if (res) {
+      store.setDrawer(null);
+      toast(`${res.play.code} resuelto a los 7`);
+    }
+    return;
+  }
+  if (act.startsWith('play:fav:')) { store.togglePlayFavorite(act.slice(9)); return; }
+  if (act.startsWith('play:delete:')) { store.deletePlay(act.slice(12)); toast('Jugada eliminada'); return; }
+
+  // Notes & Goals
+  if (act.startsWith('notes:toggle:')) { store.togglePartNotes(act.slice(13)); return; }
+  if (act.startsWith('goal:remove:')) {
+    const [, , partId, gId] = act.split(':');
+    store.removeGoal(partId, gId);
+    toast('Gol eliminado');
+    return;
+  }
+
+  // Export / Import / Reset
+  if (act === 'action:exportPng') {
+    await exportBoardToPNG(store, metrics);
+    toast('PNG exportado');
+    return;
+  }
+  if (act === 'data:exportJson') {
+    const json = await store.exportBundleJSON();
+    const url = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `terrassa-f7-v2-backup.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    toast('Respaldo JSON descargado');
+    return;
+  }
+  if (act === 'data:resetAll') {
+    if (window.confirm('¿Restablecer partido y biblioteca local?')) {
+      await store.resetAll();
+      toast('Datos restablecidos');
+    }
+  }
+});
+
+// Double-click central pill returns to tactic ('P')
+document.addEventListener('dblclick', (e) => {
+  if (e.target.closest('[data-action="mode:central"]')) {
+    store.state.ui.activeDrawer = null;
+    store.setMode('tactic');
+    toast('Pizarra táctica (P)');
+  }
+});
+
+// ---- Input / Change / Submit Listeners ----
+document.addEventListener('input', (e) => {
+  const notes = e.target.closest('textarea[data-notes-part]');
+  if (notes) {
+    store.updatePartNotes(notes.dataset.notesPart, notes.value);
+    const cnt = document.getElementById('notes-count');
+    if (cnt) cnt.textContent = `${notes.value.length} car.`;
+    return;
+  }
+  if (e.target.dataset.ruleField) {
+    const f = e.target.dataset.ruleField;
+    store.updateCompetitionRules({ [f]: f === 'minPeriodsPerPlayer' ? Number(e.target.value) || 0 : e.target.value });
+    return;
+  }
+  if (e.target.dataset.weight) {
+    store.updateLineupWeights({ [e.target.dataset.weight]: Number(e.target.value) });
+    return;
+  }
+  if (e.target.dataset.matchField) {
+    store.updateMatchMeta({ [e.target.dataset.matchField]: e.target.value });
+    return;
+  }
+  if (e.target.dataset.rivalMeta) {
+    store.updateRivalMeta({ [e.target.dataset.rivalMeta]: e.target.value });
+  }
+});
+
+document.addEventListener('change', async (e) => {
+  if (e.target.matches('[data-rival-formation]')) {
+    store.setRivalFormation(e.target.value);
+    return;
+  }
+  if (e.target.dataset.ruleSubwindow !== undefined) {
+    const idx = Number(e.target.dataset.ruleSubwindow);
+    const arr = [...(store.state.match.competitionRules.subWindows || ['break_1', 'break_2', 'break_3', 'live_4'])];
+    arr[idx] = e.target.value;
+    store.updateCompetitionRules({ subWindows: arr });
+    return;
+  }
+  if (e.target.dataset.ruleBlue) {
+    store.updateBlueCardRules({ [e.target.dataset.ruleBlue]: e.target.checked });
+    return;
+  }
+  if (e.target.dataset.matrixPlayer) {
+    store.updatePlayerMatrix(e.target.dataset.matrixPlayer, e.target.dataset.matrixSlot, e.target.value);
+    return;
+  }
+  if (e.target.dataset.playerStatusCfg) {
+    store.setPlayerStatus(e.target.dataset.playerStatusCfg, e.target.value);
+    return;
+  }
+  if (e.target.dataset.rivalStyleSel) {
+    store.updateRivalStyle({ [e.target.dataset.rivalStyleSel]: e.target.value });
+    return;
+  }
+  if (e.target.id === 'cfg-import-json' && e.target.files?.[0]) {
+    try {
+      await store.importBundleJSON(await e.target.files[0].text());
+      toast('Respaldo importado');
+    } catch (err) {
+      toast(err.message);
+    }
+  }
+});
+
+document.addEventListener('submit', (e) => {
+  if (e.target.id === 'save-play-form') {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    const play = store.saveCurrentBoardAsPlay({
+      code: fd.get('code'),
+      title: fd.get('title'),
+      phase: fd.get('phase'),
+      notes: fd.get('notes'),
+    });
+    toast(`Jugada guardada: ${play.code}`);
+    return;
+  }
+  if (e.target.id === 'goal-form') {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    const team = fd.get('team');
+    store.addGoal({
+      partId: e.target.dataset.partId,
+      team,
+      playerId: team === 'home' ? fd.get('playerId') : null,
+      minute: fd.get('minute'),
+    });
+    store.setDrawer(null);
+    toast('Gol registrado');
+    return;
+  }
+  if (e.target.id === 'cfg-add-player-form') {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    const p = store.addPlayer({ name: fd.get('name'), number: fd.get('number'), primarySlot: fd.get('primarySlot') });
+    if (p) toast(`${p.name} añadido`);
+  }
+});
+
+// ---- Pointer Events: Tokens Drag & Select ----
+dom.tokens.addEventListener('pointerdown', (e) => {
+  const el = e.target.closest('.pitch-token');
+  if (!el || store.state.tool.active !== 'move') return;
+  e.preventDefault();
+  e.stopPropagation();
+
+  const tokenId = el.dataset.tokenId;
+
+  // Pending / Live substitution when a bench chip is armed
+  if (PART_IDS.includes(store.state.mode) && store.state.ui.benchSwapPlayerId && el.dataset.team === 'home') {
+    const res = store.handleHomeTokenSwap(tokenId, store.state.ui.benchSwapPlayerId);
+    if (res) toast(res.mode === 'live' ? `Entra ${res.playerName}` : `Programado descanso: ${res.playerName}`);
+    return;
+  }
+
+  store.selectToken(tokenId);
+  el.classList.add('is-dragging');
+  el.setPointerCapture(e.pointerId);
+  const rect = dom.app.getBoundingClientRect();
+  dragToken = { pointerId: e.pointerId, tokenId, el, rect, pushed: false };
+});
+
+dom.tokens.addEventListener('pointermove', (e) => {
+  if (!dragToken || e.pointerId !== dragToken.pointerId) return;
+  const pt = metrics.screenToPitch(e.clientX - dragToken.rect.left, e.clientY - dragToken.rect.top);
+  if (!dragToken.pushed) {
+    store.pushHistory();
+    dragToken.pushed = true;
+  }
+  store.moveToken(dragToken.tokenId, pt.x, pt.y);
+});
+
+const stopTokenDrag = (e) => {
+  if (!dragToken || e.pointerId !== dragToken.pointerId) return;
+  dragToken.el.classList.remove('is-dragging');
+  dragToken = null;
+};
+dom.tokens.addEventListener('pointerup', stopTokenDrag);
+dom.tokens.addEventListener('pointercancel', stopTokenDrag);
+
+// ---- Pointer Events: Editable Vector Nodes, Body Drag & New Vector Creation ----
+dom.vector.addEventListener('pointerdown', (e) => {
+  const nodeEl = e.target.closest('.vec-node');
+  if (nodeEl) {
+    e.preventDefault();
+    e.stopPropagation();
+    dom.vector.setPointerCapture(e.pointerId);
+    const rect = dom.app.getBoundingClientRect();
+    dragVector = {
+      pointerId: e.pointerId,
+      vectorId: nodeEl.dataset.vectorId,
+      mode: 'node',
+      nodeKey: nodeEl.dataset.node,
+      rect,
+      pushed: false,
+    };
+    return;
+  }
+
+  const bodyEl = e.target.closest('[data-vector-body]');
+  if (bodyEl && store.state.tool.active === 'move') {
+    e.preventDefault();
+    e.stopPropagation();
+    const vid = bodyEl.dataset.vectorBody;
+    store.selectVector(vid);
+    dom.vector.setPointerCapture(e.pointerId);
+    const rect = dom.app.getBoundingClientRect();
+    dragVector = {
+      pointerId: e.pointerId,
+      vectorId: vid,
+      mode: 'body',
+      lastPt: metrics.screenToPitch(e.clientX - rect.left, e.clientY - rect.top),
+      rect,
+      pushed: false,
+    };
+    return;
+  }
+
+  const activeTool = store.state.tool.active;
+  if (activeTool === 'move') return;
+
+  e.preventDefault();
+  const rect = dom.app.getBoundingClientRect();
+  const pt = metrics.screenToPitch(e.clientX - rect.left, e.clientY - rect.top);
+
+  if (['ball', 'rival', 'cone'].includes(activeTool)) {
+    store.addItemAt(activeTool, pt.x, pt.y);
+    return;
+  }
+
+  if (isDrawTool(activeTool)) {
+    dom.vector.setPointerCapture(e.pointerId);
+    drawPreview = {
+      pointerId: e.pointerId,
+      rect,
+      vector: {
+        id: '__preview__',
+        type: activeTool,
+        start: pt,
+        control: null,
+        end: pt,
+        points: activeTool === 'freehand' ? [pt] : null,
+        color: store.state.tool.color,
+        width: store.state.tool.width,
+        dash: activeTool === 'dashed',
+        arrowHead: activeTool !== 'freehand',
+      },
+    };
+    renderVectorLayer(dom.vector, store.getActiveBoard(), metrics, null, drawPreview.vector, activeTool);
+  }
+});
+
+dom.vector.addEventListener('pointermove', (e) => {
+  if (dragVector && e.pointerId === dragVector.pointerId) {
+    const pt = metrics.screenToPitch(e.clientX - dragVector.rect.left, e.clientY - dragVector.rect.top);
+    if (!dragVector.pushed) {
+      store.pushHistory();
+      dragVector.pushed = true;
+    }
+    if (dragVector.mode === 'node') {
+      store.moveVectorNode(dragVector.vectorId, dragVector.nodeKey, pt.x, pt.y);
+    } else {
+      store.translateVector(dragVector.vectorId, pt.x - dragVector.lastPt.x, pt.y - dragVector.lastPt.y);
+      dragVector.lastPt = pt;
+    }
+    return;
+  }
+
+  if (drawPreview && e.pointerId === drawPreview.pointerId) {
+    const pt = metrics.screenToPitch(e.clientX - drawPreview.rect.left, e.clientY - drawPreview.rect.top);
+    const v = drawPreview.vector;
+    if (v.type === 'freehand') {
+      const last = v.points[v.points.length - 1];
+      if (Math.hypot(pt.x - last.x, pt.y - last.y) > 0.008) v.points.push(pt);
+    } else {
+      v.end = pt;
+      if (v.type === 'curve') v.control = getDefaultControl(v.start, v.end);
+    }
+    renderVectorLayer(dom.vector, store.getActiveBoard(), metrics, null, v, store.state.tool.active);
+  }
+});
+
+const stopVectorPointer = (e) => {
+  if (dragVector && e.pointerId === dragVector.pointerId) {
+    dragVector = null;
+    store.notify('vector');
+    return;
+  }
+  if (drawPreview && e.pointerId === drawPreview.pointerId) {
+    const v = drawPreview.vector;
+    drawPreview = null;
+    const valid =
+      v.type === 'freehand'
+        ? v.points?.length >= 2
+        : Math.hypot(v.end.x - v.start.x, v.end.y - v.start.y) > 0.03;
+    if (valid) {
+      store.addVector(v);
+      store.setTool('move'); // Ready for immediate node editing
+    } else {
+      renderVectorLayer(dom.vector, store.getActiveBoard(), metrics, store.state.ui.selectedVectorId, null, store.state.tool.active);
+    }
+  }
+};
+dom.vector.addEventListener('pointerup', stopVectorPointer);
+dom.vector.addEventListener('pointercancel', stopVectorPointer);
+
+// Tap empty pitch clears active selection
+dom.app.addEventListener('pointerdown', (e) => {
+  if (e.target === dom.app || e.target.closest('#pitch-layer')) {
+    store.clearSelection();
+  }
+});
+
+// Keyboard shortcuts
+document.addEventListener('keydown', (e) => {
+  if (['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return;
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+    e.preventDefault();
+    if (e.shiftKey) store.redo(); else store.undo();
+  } else if (e.key === 'Escape') {
+    if (store.state.mode === 'config') store.closeConfig();
+    else if (store.state.ui.activeDrawer) store.setDrawer(null);
+    else store.clearSelection();
+  } else if ((e.key === 'Delete' || e.key === 'Backspace')) {
+    if (store.state.ui.selectedVectorId) store.deleteVector(store.state.ui.selectedVectorId);
+    else if (store.state.ui.selectedTokenId) store.deleteToken(store.state.ui.selectedTokenId);
+  }
+});
+
+// Adaptive resize/orientation observer
+new ResizeObserver(() => render('resize')).observe(dom.app);
+
+// Clock tick
+window.setInterval(() => store.tickTimer(), 500);
+
+// Register PWA Service Worker
+if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+  navigator.serviceWorker.register('./public/sw.js').catch(() => {});
+}
+
+// Launch Canvas-First immediately, then hydrate from IndexedDB
+render('init');
+store.hydrate();
