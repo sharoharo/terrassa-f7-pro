@@ -3,11 +3,13 @@
  * Estrategia cache-first del app shell para funcionamiento 100% offline a pie de campo.
  */
 
-const CACHE_NAME = 'terrassa-f7-pro-v2.5-shell-v1';
+const CACHE_NAME = 'terrassa-f7-pro-v2.6-shell-v1';
 
 const APP_SHELL = [
   '../',
   '../index.html',
+  '../algoritmos.html',
+  '../manual.html',
   './manifest.json',
   './icon.svg',
   '../src/styles/sideline.css',

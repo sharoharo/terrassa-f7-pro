@@ -90,26 +90,141 @@ function scoreForRole(player, role, slot, matrix = {}) {
   return score;
 }
 
+export const SEED_RIVAL_META = {
+  play_abp_cor_01: { vsFormations: ['3-3', '3-2-1'], vsBlocks: ['low', 'mid'], vsTags: ['ABP'], rivalTip: 'Atrae marcas del bloque bajo/medio hacia la esquina y libera el primer palo.' },
+  play_abp_cor_02: { vsFormations: ['2-3-1', '2-2-2'], vsBlocks: ['low', 'mid'], vsTags: ['ABP'], rivalTip: 'Bloqueo interior que rompe defensa zonal con dos atacantes rivales altos.' },
+  play_abp_fal_01: { vsFormations: ['3-2-1', '3-3', '2-3-1'], vsBlocks: ['low', 'mid'], vsTags: ['Gol'], rivalTip: 'Desplaza la barrera y abre línea limpia de disparo.' },
+  play_sal_pre_01: { vsFormations: ['2-2-2', '2-3-1'], vsBlocks: ['high'], vsTags: ['Velocidad'], rivalTip: 'Salta la presión alta encontrando al tercer hombre libre por dentro.' },
+  play_sal_por_02: { vsFormations: ['3-2-1', '3-3'], vsBlocks: ['mid', 'high'], vsTags: ['1v1'], rivalTip: 'Obliga a abrir su bloque interior y libera el carril de banda.' },
+  play_ata_ban_01: { vsFormations: ['3-3', '2-2-2'], vsBlocks: ['low', 'mid'], vsTags: ['1v1'], rivalTip: 'Castiga bandas poco ayudadas creando 2×1 contra su lateral.' },
+  play_ata_int_02: { vsFormations: ['3-2-1', '2-3-1'], vsBlocks: ['mid', 'low'], vsTags: ['Velocidad', '1v1'], rivalTip: 'Vuelca al lado débil cuando basculan en exceso hacia el balón.' },
+  play_tof_con_01: { vsFormations: ['2-2-2', '2-3-1'], vsBlocks: ['high'], vsTags: ['Velocidad', 'Gol'], rivalTip: 'Ataca la espalda de sus 2 defensas cuando presionan arriba.' },
+  play_tof_rob_02: { vsFormations: ['2-3-1', '3-3'], vsBlocks: ['high', 'mid'], vsTags: ['Velocidad'], rivalTip: 'Explota el hueco tras pérdida interior de su mediapunta.' },
+  play_def_pre_02: { vsFormations: ['3-3', '3-2-1'], vsBlocks: ['mid', 'low'], vsTags: ['1v1'], rivalTip: 'Orienta la salida corta rival hacia la banda para robar 2×1.' },
+  play_def_blo_03: { vsFormations: ['2-2-2', '2-3-1'], vsBlocks: ['mid', 'high'], vsTags: ['Gol', 'Velocidad'], rivalTip: 'Blinda el carril central frente a doble punta o finalizador peligroso.' },
+  play_tdf_rep_01: { vsFormations: ['2-3-1', '2-2-2'], vsBlocks: ['high', 'mid'], vsTags: ['Velocidad', 'Gol'], rivalTip: 'Frena contras rápidas de su punta peligroso con acoso y repliegue.' },
+};
+
+/**
+ * Puntúa y ordena las jugadas de la biblioteca según el rival actual
+ * (esquema, altura de bloque y etiquetas de peligro).
+ */
+export function rankPlaysForRival(playbook = [], rival = {}) {
+  const form = rival?.formation && rival.formation !== 'free' ? rival.formation : null;
+  const block = rival?.style?.block || 'mid';
+  const threatTags = new Set();
+  (rival?.threats || []).forEach((th) => {
+    (th.tags || []).forEach((t) => threatTags.add(t));
+  });
+
+  return (playbook || [])
+    .map((play) => {
+      let score = 0;
+      const matchReasons = [];
+      const vsF = Array.isArray(play.vsFormations) ? play.vsFormations : [];
+      const vsB = Array.isArray(play.vsBlocks) ? play.vsBlocks : [];
+      const vsT = Array.isArray(play.vsTags) ? play.vsTags : [];
+
+      if (form && vsF.includes(form)) {
+        score += 3;
+        matchReasons.push(`vs ${form}`);
+      }
+      if (block && vsB.includes(block)) {
+        const bLbl = block === 'high' ? 'bloque alto' : block === 'low' ? 'bloque bajo' : 'bloque medio';
+        score += 2;
+        matchReasons.push(`vs ${bLbl}`);
+      }
+      const hitTags = vsT.filter((t) => threatTags.has(t));
+      if (hitTags.length) {
+        score += Math.min(3, hitTags.length * 1.5);
+        matchReasons.push(`frena ${hitTags.join('/')}`);
+      }
+      if (play.favorite && score > 0) score += 0.5;
+
+      const hasSpecificScout = Boolean(form || block !== 'mid' || threatTags.size > 0);
+      return {
+        play,
+        score: Math.round(score * 10) / 10,
+        matchReasons,
+        matchesRival: hasSpecificScout ? score >= 3 : score >= 2,
+      };
+    })
+    .sort((a, b) => b.score - a.score || (b.play.favorite ? 1 : 0) - (a.play.favorite ? 1 : 0));
+}
+
 /**
  * Resuelve un paso de una jugada a los 7 titulares activos en ese momento.
- * Devuelve asignaciones con `reason` explicable, fichas, vectores y zonas.
+ * - Respeta primero los bloqueos manuales (`lockedRoles`: { [role]: playerId }).
+ * - Si un jugador bloqueado no está en el campo, emite un aviso y rellena el rol por algoritmo.
+ * - Devuelve asignaciones con `reason` explicable, `locked`, fichas, vectores, zonas y avisos.
  */
-export function resolvePlayToLineup(play, activeStarters, players, matrix = {}) {
+export function resolvePlayToLineup(play, activeStarters, players, matrix = {}, lockedRoles = null) {
   const step = play?.steps?.[0] || play;
   const roleDefs = step?.roles || [];
   const starterPlayers = (activeStarters || [])
     .map((id) => players.find((p) => p.id === id))
     .filter(Boolean);
+  const locks = lockedRoles && typeof lockedRoles === 'object'
+    ? lockedRoles
+    : (play?.lockedRoles && typeof play.lockedRoles === 'object' ? play.lockedRoles : {});
 
   const usedIds = new Set();
-  const assignments = [];
-  const homeTokens = [];
+  const assignmentsByIdx = new Map();
+  const tokensByIdx = new Map();
+  const warnings = [];
 
   // Assign GK/CIERRE first, then specialized high-impact roles (LANZADOR_ABP, REMATE_1P, RUPTURA)
   const priorityOrder = { CIERRE: 0, LANZADOR_ABP: 1, REMATE_1P: 2, RUPTURA: 3, SALIDA_BASE: 4, REMATE_2P: 5, BLOQUEO: 6, COBERTURA: 7, APOYO_CORTO: 8, RECHACE: 9 };
-  const orderedRoles = [...roleDefs].sort((a, b) => (priorityOrder[a.role] ?? 10) - (priorityOrder[b.role] ?? 10));
+  const orderedRoles = roleDefs
+    .map((def, origIdx) => ({ def, origIdx }))
+    .sort((a, b) => (priorityOrder[a.def.role] ?? 10) - (priorityOrder[b.def.role] ?? 10));
 
-  orderedRoles.forEach((def, idx) => {
+  // Pass 1: apply valid manual role locks (🔒)
+  orderedRoles.forEach(({ def, origIdx }) => {
+    const lockedPid = locks[def.role];
+    if (!lockedPid) return;
+    const starter = starterPlayers.find((p) => p.id === lockedPid);
+    const short = ROLE_SHORT_LABELS[def.role] || def.role.slice(0, 3);
+    if (!starter) {
+      const missing = players.find((p) => p.id === lockedPid);
+      warnings.push(`Bloqueo omitido en ${short}: ${missing?.name || 'jugador'} no está en el campo.`);
+      return;
+    }
+    if (usedIds.has(starter.id)) {
+      warnings.push(`Bloqueo duplicado omitido en ${short}: ${starter.name} ya ocupa otro rol.`);
+      return;
+    }
+    usedIds.add(starter.id);
+    const slot = def.slot || starter.primaryPos || starter.primarySlot || 'C';
+    assignmentsByIdx.set(origIdx, {
+      role: def.role,
+      roleShort: short,
+      slot,
+      playerId: starter.id,
+      playerName: starter.name,
+      dorsal: starter.dorsal ?? starter.number,
+      reason: 'Fijado manual',
+      locked: true,
+      score: Math.round(scoreForRole(starter, def.role, def.slot, matrix) * 10) / 10,
+      x: def.x,
+      y: def.y,
+    });
+    tokensByIdx.set(origIdx, {
+      id: `home_${slot}_${origIdx}`,
+      team: 'home',
+      slot,
+      playRole: def.role,
+      playRoleShort: short,
+      roleLocked: true,
+      playerId: starter.id,
+      x: def.x,
+      y: def.y,
+    });
+  });
+
+  // Pass 2: assign remaining unlocked roles using real skills (1–5), positions & matrix
+  orderedRoles.forEach(({ def, origIdx }) => {
+    if (assignmentsByIdx.has(origIdx)) return;
     const candidates = starterPlayers
       .filter((p) => !usedIds.has(p.id))
       .map((p) => ({
@@ -121,32 +236,37 @@ export function resolvePlayToLineup(play, activeStarters, players, matrix = {}) 
     const chosen = candidates[0]?.player || null;
     if (chosen) usedIds.add(chosen.id);
 
+    const short = ROLE_SHORT_LABELS[def.role] || def.role.slice(0, 3);
     const reason = chosen ? formatRoleReason(chosen, def.role) : '';
     const slot = def.slot || chosen?.primaryPos || chosen?.primarySlot || 'C';
-    assignments.push({
+    assignmentsByIdx.set(origIdx, {
       role: def.role,
-      roleShort: ROLE_SHORT_LABELS[def.role] || def.role.slice(0, 3),
+      roleShort: short,
       slot,
       playerId: chosen?.id || null,
       playerName: chosen?.name || 'Libre',
       dorsal: chosen ? (chosen.dorsal ?? chosen.number) : null,
       reason,
+      locked: false,
       score: candidates[0] ? Math.round(candidates[0].score * 10) / 10 : 0,
       x: def.x,
       y: def.y,
     });
-
-    homeTokens.push({
-      id: `home_${slot}_${idx}`,
+    tokensByIdx.set(origIdx, {
+      id: `home_${slot}_${origIdx}`,
       team: 'home',
       slot,
       playRole: def.role,
-      playRoleShort: ROLE_SHORT_LABELS[def.role] || def.role.slice(0, 3),
+      playRoleShort: short,
+      roleLocked: false,
       playerId: chosen?.id || null,
       x: def.x,
       y: def.y,
     });
   });
+
+  const assignments = orderedRoles.map(({ origIdx }) => assignmentsByIdx.get(origIdx));
+  const homeTokens = orderedRoles.map(({ origIdx }) => tokensByIdx.get(origIdx));
 
   const drawings = (step?.vectors || []).map((v) => ({
     id: uuidv4(),
@@ -190,26 +310,49 @@ export function resolvePlayToLineup(play, activeStarters, players, matrix = {}) 
     ball: step?.ball ? { ...step.ball } : { x: 0.5, y: 0.5 },
     drawings,
     zones,
+    warnings,
     summary: assignments
       .filter((a) => a.role !== 'CIERRE')
-      .map((a) => `${a.roleShort}: ${a.playerName}`)
+      .map((a) => `${a.roleShort}${a.locked ? '🔒' : ''}: ${a.playerName}`)
       .join(' · '),
   };
 }
 
 /**
- * Fusiona jugadas semilla faltantes sin borrar las ediciones ni jugadas propias del entrenador.
+ * Fusiona jugadas semilla faltantes y completa metadatos `vsFormations`/`vsBlocks`/`vsTags`
+ * sin borrar las ediciones, bloqueos de rol ni jugadas propias del entrenador.
  */
 export function mergeMissingSeedPlays(existingPlays, teamId = DEFAULT_TEAM_ID) {
   const seeds = createSeedPlaybook(teamId);
   if (!Array.isArray(existingPlays) || existingPlays.length === 0) return seeds;
-  const ids = new Set(existingPlays.map((p) => p.id));
+  const enriched = existingPlays.map((p) => {
+    const meta = SEED_RIVAL_META[p.id];
+    if (!meta) return p.lockedRoles ? p : { ...p, lockedRoles: {} };
+    return {
+      ...p,
+      lockedRoles: p.lockedRoles && typeof p.lockedRoles === 'object' ? p.lockedRoles : {},
+      vsFormations: Array.isArray(p.vsFormations) ? p.vsFormations : meta.vsFormations,
+      vsBlocks: Array.isArray(p.vsBlocks) ? p.vsBlocks : meta.vsBlocks,
+      vsTags: Array.isArray(p.vsTags) ? p.vsTags : meta.vsTags,
+      rivalTip: p.rivalTip || meta.rivalTip,
+    };
+  });
+  const ids = new Set(enriched.map((p) => p.id));
   const extras = seeds.filter((s) => !ids.has(s.id));
-  return extras.length ? [...existingPlays, ...extras] : existingPlays;
+  return extras.length ? [...enriched, ...extras] : enriched;
 }
 
 export function createSeedPlaybook(teamId = DEFAULT_TEAM_ID) {
-  const make = (def) => stampEntity({ isSeed: true, ...def }, teamId);
+  const make = (def) =>
+    stampEntity(
+      {
+        isSeed: true,
+        lockedRoles: {},
+        ...(SEED_RIVAL_META[def.id] || {}),
+        ...def,
+      },
+      teamId
+    );
   return [
     // ================= ABP (3) =================
     make({

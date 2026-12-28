@@ -21,6 +21,7 @@ import {
   suggestBlueCardReplacement,
 } from '../engines/lineupEngine.js';
 import { createSeedPlaybook, mergeMissingSeedPlays, resolvePlayToLineup } from '../engines/playbookEngine.js';
+import { buildRivalChangeProposal, computeStrategyRecommendation } from '../engines/strategyEngine.js';
 import {
   adjustClockMinutes as sliceAdjustClockMinutes,
   checkPeriodEndAnnouncement as sliceCheckPeriodEnd,
@@ -261,6 +262,7 @@ export class SidelineStore {
         activePlaybookId: null,
         activeStepIndex: 0,
         activePlayAssignments: [],
+        lastRivalAnalysis: null,
         criticalUndo: null,
       },
     };
@@ -1021,8 +1023,35 @@ export class SidelineStore {
     this.notify('formation');
   }
 
-  // ---- Rival Reading & Threats (preserva tags de peligro al cambiar esquema) ----
-  setRivalFormation(formationId) {
+  // ---- Rival Reading & Threats (preserva tags de peligro y genera propuesta de análisis reactiva) ----
+  triggerRivalAnalysis(changeLabel = 'Cambio rival') {
+    const proposal = buildRivalChangeProposal({
+      rival: this.state.match.rival,
+      changeLabel,
+      scores: this.getTotalScores(),
+      mode: this.state.mode,
+      timerSeconds: this.getLiveElapsedSec(),
+      objective: this.state.match.objective,
+      activeFormation: this.getActiveBoard().formationId,
+      warningsCount: this.getWarnings().length,
+      playbook: this.state.playbook,
+    });
+    // Clear previous rival_change dismissals so the new analysis surfaces immediately
+    if (Array.isArray(this.state.ui.dismissedSuggestionIds)) {
+      this.state.ui.dismissedSuggestionIds = this.state.ui.dismissedSuggestionIds.filter(
+        (id) => !String(id).startsWith('rival_change_')
+      );
+    }
+    this.state.ui.lastRivalAnalysis = {
+      id: proposal.id,
+      changeLabel,
+      createdAt: proposal.createdAt,
+      proposal,
+    };
+    return proposal;
+  }
+
+  setRivalFormation(formationId, { skipAnalysis = false } = {}) {
     this.state.match.rival.formation = formationId;
     if (formationId !== 'free') {
       const board = this.getActiveBoard();
@@ -1040,6 +1069,9 @@ export class SidelineStore {
         board.awayTokens.some((t) => t.id === th.pieceId)
       );
     }
+    if (!skipAnalysis) {
+      this.triggerRivalAnalysis(`esquema rival ${formationId === 'free' ? 'libre' : formationId}`);
+    }
     this.notify('rival');
   }
 
@@ -1050,26 +1082,45 @@ export class SidelineStore {
     board.awayTokens.forEach((t) => {
       t.y = clamp01(1 - t.y, 0.06);
     });
+    this.triggerRivalAnalysis('orientación rival invertida');
     this.notify('rival');
   }
 
   updateRivalStyle(patch) {
     Object.assign(this.state.match.rival.style, patch);
+    const lbls = {
+      high: 'bloque alto',
+      mid: 'bloque medio',
+      low: 'bloque bajo',
+      direct: 'salida directa',
+      short: 'salida en corto',
+      mixed: 'salida mixta',
+      fast: 'transición rápida',
+      balanced: 'transición equilibrada',
+    };
+    const key = patch.block || patch.buildUp || patch.transitions || Object.values(patch)[0] || '';
+    this.triggerRivalAnalysis(lbls[key] || 'estilo rival');
     this.notify('rival');
   }
 
   updateRivalMeta(patch) {
     Object.assign(this.state.match.rival, patch);
+    if (patch.name || patch.notes) {
+      this.triggerRivalAnalysis(`scouting de ${this.state.match.rival.name || 'rival'}`);
+    }
     this.notify('rival');
   }
 
   toggleRivalThreat(pieceId) {
     const threats = this.state.match.rival.threats;
     const idx = threats.findIndex((th) => th.pieceId === pieceId);
+    let label = 'peligro rival';
+    const token = this.getActiveBoard().awayTokens.find((t) => t.id === pieceId);
+    const dorsal = token?.number ? `#${token.number}` : '';
     if (idx >= 0) {
       threats.splice(idx, 1);
+      label = `peligro quitado ${dorsal}`.trim();
     } else {
-      const token = this.getActiveBoard().awayTokens.find((t) => t.id === pieceId);
       const zone = token
         ? token.y < 0.33
           ? 'Izq.'
@@ -1078,7 +1129,9 @@ export class SidelineStore {
             : 'Centro'
         : 'Centro';
       threats.push({ pieceId, zone, tags: [] });
+      label = `peligro marcado ${dorsal}`.trim();
     }
+    this.triggerRivalAnalysis(label);
     this.notify('rival');
   }
 
@@ -1093,6 +1146,7 @@ export class SidelineStore {
     } else {
       entry.tags.push(tag);
     }
+    this.triggerRivalAnalysis(`etiqueta rival ${tag}`);
     this.notify('rival');
   }
 
@@ -1482,7 +1536,65 @@ export class SidelineStore {
     const board = this.getActiveBoard();
     const activeStarterIds = board.homeTokens.map((t) => t.playerId).filter(Boolean);
     const stepPlay = { ...play, steps: [play.steps?.[stepIndex] || play.steps?.[0]] };
-    return resolvePlayToLineup(stepPlay, activeStarterIds, this.state.match.players, this.state.match.matrix);
+    return resolvePlayToLineup(
+      stepPlay,
+      activeStarterIds,
+      this.state.match.players,
+      this.state.match.matrix,
+      play.lockedRoles || {}
+    );
+  }
+
+  setPlayRoleLock(playId, role, playerId) {
+    const play = this.state.playbook.find((p) => p.id === playId);
+    if (!play || !role) return null;
+    if (!play.lockedRoles || typeof play.lockedRoles !== 'object') play.lockedRoles = {};
+    if (!playerId) {
+      delete play.lockedRoles[role];
+    } else {
+      // Remove duplicate lock if the same player was locked to another role in this play
+      Object.keys(play.lockedRoles).forEach((k) => {
+        if (k !== role && play.lockedRoles[k] === playerId) delete play.lockedRoles[k];
+      });
+      play.lockedRoles[role] = playerId;
+    }
+    play.updated_at = nowIso();
+    this.storage.savePlaybook(this.state.playbook).catch(() => {});
+    if (this.state.ui.activePlaybookId === playId) {
+      this.applyPlayToActiveBoard(playId, this.state.ui.activeStepIndex || 0);
+    } else {
+      this.notify('drawer', false);
+    }
+    return play;
+  }
+
+  togglePlayRoleLock(playId, role, playerId) {
+    const play = this.state.playbook.find((p) => p.id === playId);
+    if (!play || !role) return null;
+    const currentLock = play.lockedRoles?.[role];
+    if (currentLock && (!playerId || currentLock === playerId)) {
+      this.setPlayRoleLock(playId, role, null);
+      return { locked: false, role };
+    }
+    if (playerId) {
+      this.setPlayRoleLock(playId, role, playerId);
+      return { locked: true, role, playerId };
+    }
+    return null;
+  }
+
+  clearPlayRoleLocks(playId) {
+    const play = this.state.playbook.find((p) => p.id === playId);
+    if (!play) return null;
+    play.lockedRoles = {};
+    play.updated_at = nowIso();
+    this.storage.savePlaybook(this.state.playbook).catch(() => {});
+    if (this.state.ui.activePlaybookId === playId) {
+      this.applyPlayToActiveBoard(playId, this.state.ui.activeStepIndex || 0);
+    } else {
+      this.notify('drawer', false);
+    }
+    return play;
   }
 
   applyPlayToActiveBoard(playId, stepIndex = 0, { showRoles = true } = {}) {
@@ -1498,7 +1610,8 @@ export class SidelineStore {
       stepPlay,
       activeStarterIds,
       this.state.match.players,
-      this.state.match.matrix
+      this.state.match.matrix,
+      play.lockedRoles || {}
     );
 
     board.homeTokens = resolved.homeTokens;
@@ -1920,7 +2033,66 @@ export class SidelineStore {
   }
 
   getActiveAutomations() {
-    return getAutomationsList(this.state, this.getLiveElapsedSec());
+    const list = getAutomationsList(this.state, this.getLiveElapsedSec());
+    const rivalProp = this.state.ui.lastRivalAnalysis?.proposal;
+    const dismissed = this.state.ui.dismissedSuggestionIds || [];
+    if (rivalProp && !dismissed.includes(rivalProp.id)) {
+      list.push(rivalProp);
+      const rank = { critical: 3, high: 2, soft: 1 };
+      list.sort((a, b) => (rank[b.priority] || 0) - (rank[a.priority] || 0));
+    }
+    return list;
+  }
+
+  /**
+   * Respuesta directa del asistente cuando el entrenador pregunta "¿qué hago?" por voz.
+   * Si no hay ninguna propuesta activa ni desajuste táctico concreto, responde literalmente "Nada.".
+   */
+  getAssistantAdviceForVoice() {
+    const automations = this.getActiveAutomations();
+    if (automations.length > 0) {
+      const top = automations[0];
+      return {
+        hasProposal: true,
+        speech: top.speech || `${top.headline}. ${top.detail || ''}`.trim(),
+        suggestion: top,
+      };
+    }
+
+    const rec = computeStrategyRecommendation({
+      scores: this.getTotalScores(),
+      mode: this.state.mode,
+      timerSeconds: this.getLiveElapsedSec(),
+      rival: this.state.match.rival,
+      objective: this.state.match.objective,
+      activeFormation: this.getActiveBoard().formationId,
+      warningsCount: this.getWarnings().length,
+      playbook: this.state.playbook,
+    });
+
+    if (rec.hasActionableDelta) {
+      const topPlay = rec.recommendedPlays?.[0];
+      const playTxt = topPlay ? ` Jugada sugerida: ${topPlay.title}.` : '';
+      return {
+        hasProposal: true,
+        speech: `${rec.headline}. Usa ${rec.recommendedFormation} en fase ${rec.recommendedPhase}.${playTxt}`,
+        suggestion: {
+          id: `strategy_voice_${rec.recommendedFormation}_${rec.recommendedPhase}`,
+          trigger: 'strategy_query',
+          priority: 'high',
+          headline: rec.headline,
+          detail: `${rec.recommendedFormation} · ${rec.recommendedPhase}`,
+          applyPayload: rec.applyPayload,
+          actionType: 'apply_strategy',
+        },
+      };
+    }
+
+    return {
+      hasProposal: false,
+      speech: 'Nada.',
+      suggestion: null,
+    };
   }
 
   // ---- Match History & Archive (separates official vs test) ----
@@ -2003,6 +2175,12 @@ export class SidelineStore {
     }
     if (suggestion.actionType === 'apply_strategy' && suggestion.applyPayload) {
       this.applyStrategyPayload(suggestion.applyPayload);
+      if (suggestion.trigger === 'rival_change' && suggestion.id) {
+        if (!Array.isArray(this.state.ui.dismissedSuggestionIds)) this.state.ui.dismissedSuggestionIds = [];
+        if (!this.state.ui.dismissedSuggestionIds.includes(suggestion.id)) {
+          this.state.ui.dismissedSuggestionIds.push(suggestion.id);
+        }
+      }
       return true;
     }
     if (suggestion.actionType === 'end_period') {
@@ -2088,6 +2266,7 @@ export class SidelineStore {
     this.state.ui.editingPlayId = null;
     this.state.ui.editingPlayStep = 0;
     this.state.ui.activePlayAssignments = [];
+    this.state.ui.lastRivalAnalysis = null;
     this.state.overlays.activeMoment = null;
 
     this.state.match = createInitialMatchDoc(this.state.match.team_id, cleanPlayers, prevRival);
@@ -2253,8 +2432,9 @@ export class SidelineStore {
       ...this.state.match.rival,
       ...r,
     };
-    this.setRivalFormation(r.formation);
+    this.setRivalFormation(r.formation, { skipAnalysis: true });
     this.state.match.rival.threats = r.threats;
+    this.triggerRivalAnalysis(`rival importado ${r.name || ''} (${r.formation})`.trim());
     this.notify('rival');
     return r;
   }

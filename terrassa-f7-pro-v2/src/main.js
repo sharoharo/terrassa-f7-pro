@@ -643,6 +643,7 @@ document.addEventListener('click', async (e) => {
         objective: state.match.objective,
         activeFormation: store.getActiveBoard().formationId,
         warningsCount: store.getWarnings().length,
+        playbook: state.playbook,
       });
       store.applyStrategyPayload(rec.applyPayload);
       store.recordTelemetry({ trigger: 'strategy:manual', priority: 'high', outcome: 'applied' });
@@ -652,19 +653,30 @@ document.addEventListener('click', async (e) => {
     return;
   }
 
-  // Formations & Rival
+  // Formations & Rival (each rival change triggers a reactive analysis in ASSISTANT)
+  const toastRivalAnalysis = () => {
+    const p = store.state.ui.lastRivalAnalysis?.proposal;
+    if (p) {
+      toast(`${p.headline} · ${p.actionLabel}`, { durationMs: 3000 });
+      if (store.state.voice.mode === 'all') {
+        voiceCoach.say(p.speech, { priority: 'soft', key: `rival_${p.changeLabel || 'chg'}` });
+      }
+    }
+  };
   if (act.startsWith('formation:')) { store.applyFormation(act.slice(10)); toast(`Sistema ${act.slice(10)}`); return; }
-  if (act.startsWith('rival:formation:')) { store.setRivalFormation(act.slice(16)); return; }
-  if (act === 'rival:flip') { store.flipRivalOrientation(); toast('Orientación rival invertida'); return; }
+  if (act.startsWith('rival:formation:')) { store.setRivalFormation(act.slice(16)); toastRivalAnalysis(); return; }
+  if (act === 'rival:flip') { store.flipRivalOrientation(); toastRivalAnalysis(); return; }
   if (act.startsWith('rival:style:')) {
     const [, , group, val] = act.split(':');
     store.updateRivalStyle({ [group]: val });
+    toastRivalAnalysis();
     return;
   }
-  if (act.startsWith('rival:toggleThreat:')) { store.toggleRivalThreat(act.slice(19)); return; }
+  if (act.startsWith('rival:toggleThreat:')) { store.toggleRivalThreat(act.slice(19)); toastRivalAnalysis(); return; }
   if (act.startsWith('rival:threatTag:')) {
     const parts = act.split(':');
     store.toggleRivalThreatTag(parts[2], parts.slice(3).join(':'));
+    toastRivalAnalysis();
     return;
   }
 
@@ -782,7 +794,21 @@ document.addEventListener('click', async (e) => {
   }
   if (act === 'play:readapt') {
     const res = store.readaptActivePlayToCurrentStarters();
-    if (res) toast(`${res.play.code}: roles re-adaptados a los 7`);
+    if (res) {
+      const warn = res.resolved?.warnings?.[0];
+      toast(warn ? `${res.play.code} adaptado · ${warn}` : `${res.play.code}: roles re-adaptados a los 7`, { durationMs: warn ? 3600 : 2400 });
+    }
+    return;
+  }
+  if (act.startsWith('play:toggleLock:')) {
+    const [, , playId, role, playerId] = act.split(':');
+    const res = store.togglePlayRoleLock(playId, role, playerId);
+    if (res) toast(res.locked ? `Rol ${role} fijado 🔒` : `Rol ${role} en automático`);
+    return;
+  }
+  if (act.startsWith('play:clearLocks:')) {
+    store.clearPlayRoleLocks(act.slice(16));
+    toast('Bloqueos de rol eliminados');
     return;
   }
   if (act === 'play:clearActive') {
@@ -882,7 +908,8 @@ document.addEventListener('click', async (e) => {
     const res = store.applyPlayToActiveBoard(playId, Number(idx));
     if (res) {
       store.setDrawer(null);
-      toast(`${res.play.code} adaptado a los 7`);
+      const warn = res.resolved?.warnings?.[0];
+      toast(warn ? `${res.play.code} · ${warn}` : `${res.play.code} adaptado a los 7`, { durationMs: warn ? 3600 : 2400 });
     }
     return;
   }
@@ -1023,7 +1050,8 @@ document.addEventListener('change', async (e) => {
   }
   if (e.target.matches('[data-rival-formation]')) {
     store.setRivalFormation(e.target.value);
-    toast(`Rival ${e.target.value}`);
+    const p = store.state.ui.lastRivalAnalysis?.proposal;
+    toast(p ? `${p.headline} · ${p.actionLabel}` : `Rival ${e.target.value}`, { durationMs: 3200 });
     return;
   }
   if (e.target.matches('[data-voice-mute-explain]')) {
@@ -1051,8 +1079,18 @@ document.addEventListener('change', async (e) => {
     store.setPlayerStatus(e.target.dataset.playerStatusCfg, e.target.value);
     return;
   }
+  if (e.target.dataset.roleLockPlay && e.target.dataset.roleLockRole) {
+    const playId = e.target.dataset.roleLockPlay;
+    const role = e.target.dataset.roleLockRole;
+    const pid = e.target.value || null;
+    store.setPlayRoleLock(playId, role, pid);
+    toast(pid ? `Rol ${role} fijado 🔒` : `Rol ${role} en automático`);
+    return;
+  }
   if (e.target.dataset.rivalStyleSel) {
     store.updateRivalStyle({ [e.target.dataset.rivalStyleSel]: e.target.value });
+    const p = store.state.ui.lastRivalAnalysis?.proposal;
+    if (p) toast(`${p.headline} · ${p.actionLabel}`, { durationMs: 3000 });
     return;
   }
   if ((e.target.id === 'drawer-import-players' || e.target.id === 'cfg-import-players') && e.target.files?.[0]) {
@@ -1067,7 +1105,8 @@ document.addEventListener('change', async (e) => {
   if (e.target.id === 'cfg-import-rival' && e.target.files?.[0]) {
     try {
       const r = store.importRivalJSON(await e.target.files[0].text());
-      toast(`Rival importado: ${r.name} (${r.formation})`);
+      const p = store.state.ui.lastRivalAnalysis?.proposal;
+      toast(p ? `Rival importado: ${r.name} · ${p.actionLabel}` : `Rival importado: ${r.name} (${r.formation})`, { durationMs: 3200 });
     } catch (err) {
       toast(err.message);
     }

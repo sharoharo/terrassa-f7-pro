@@ -95,9 +95,9 @@ export function renderTokensLayer(container, state, board, metrics, options = {}
           ? `<span class="token-dorsal-tag">${player.dorsal ?? player.number}</span>`
           : '';
         const roleChip = showRoles && t.playRoleShort
-          ? `<span class="token-role-chip" title="Rol táctico: ${escapeHtml(t.playRole || t.playRoleShort)}">${escapeHtml(t.playRoleShort)}</span>`
+          ? `<span class="token-role-chip ${t.roleLocked ? 'is-locked-role' : ''}" title="Rol táctico: ${escapeHtml(t.playRole || t.playRoleShort)}${t.roleLocked ? ' (fijado manualmente)' : ''}">${escapeHtml(t.playRoleShort)}${t.roleLocked ? '🔒' : ''}</span>`
           : '';
-        const key = `home|${t.slot}|${player?.name || ''}|${(player?.dorsal ?? player?.number) || ''}|${showNames}|${showRoles}|${t.playRoleShort || ''}|${status}|${pendingInPlayer?.name || ''}|${homeColor}|${explainMode}`;
+        const key = `home|${t.slot}|${player?.name || ''}|${(player?.dorsal ?? player?.number) || ''}|${showNames}|${showRoles}|${t.playRoleShort || ''}|${Boolean(t.roleLocked)}|${status}|${pendingInPlayer?.name || ''}|${homeColor}|${explainMode}`;
         if (el.dataset.renderKey !== key) {
           el.dataset.renderKey = key;
           el.innerHTML = `

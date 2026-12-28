@@ -157,7 +157,7 @@ export function renderRightRail(container, store) {
   const warningsCount = store.getWarnings().length;
   const activePart = store.getCurrentPart();
   const pendingCount = activePart?.pendingSubs?.length || 0;
-  const alertCount = automations.length + (automations.length === 0 ? warningsCount + pendingCount : 0);
+  const alertCount = automations.length + warningsCount + pendingCount;
 
   const overlayTabs = RIGHT_OVERLAYS.map(
     (o) => `

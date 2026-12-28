@@ -1,7 +1,7 @@
 {
-  "name": "Terrassa F7 Pro — Sideline Tablet v2.5",
+  "name": "Terrassa F7 Pro — Sideline Tablet v2.6",
   "short_name": "Terrassa F7",
-  "description": "Pizarra táctica avanzada offline para Fútbol 7 con 12 jugadas editables multi-paso, adaptación por habilidades a los 7 en campo, zonas sombreadas y zoom medio campo.",
+  "description": "Pizarra táctica F7 offline con análisis reactivo del rival, jugadas recomendadas vs esquema/bloque rival, bloqueo manual de roles (🔒), asistente por voz «¿qué hago?» y manual de algoritmos.",
   "start_url": "../index.html",
   "scope": "../",
   "display": "standalone",

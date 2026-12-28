@@ -1,14 +1,22 @@
-# Terrassa F7 Pro — Sideline Tablet v2.5 (PWA)
+# Terrassa F7 Pro — Sideline Tablet v2.6 (PWA)
 
 Pizarra táctica avanzada y asistente de banquillo **100 % offline-first** para Fútbol 7 (F7), diseñada para tablet y móvil en **orientación vertical permanente** (`100dvh`, sin scroll) con **rails externos CSS Grid** que nunca tapan las líneas ni las fichas del campo.
 
 - **Abrir en tablet / móvil (GitHub Pages)**: https://sharoharo.github.io/terrassa-f7-pro/terrassa-f7-pro-v2/
+- **Manual de análisis y algoritmos**: [`algoritmos.html` (web imprimible + PDF)](https://sharoharo.github.io/terrassa-f7-pro/terrassa-f7-pro-v2/algoritmos.html) · [`ALGORITMOS.md`](./terrassa-f7-pro-v2/ALGORITMOS.md)
 - **Manual completo y checklist de pruebas**: [`manual.html` (web interactiva + PDF)](https://sharoharo.github.io/terrassa-f7-pro/terrassa-f7-pro-v2/manual.html) · [`MANUAL.md`](./terrassa-f7-pro-v2/MANUAL.md)
 - **Documentación detallada y tests**: [`terrassa-f7-pro-v2/README.md`](./terrassa-f7-pro-v2/README.md)
 
 ## Evolución de versiones
 
-### `v2.5` (actual — Pizarra Técnica Avanzada)
+### `v2.6` (actual — Análisis Reactivo del Rival, 🔒 Rol y «¿Qué hago?»)
+- **Sugerencias según el rival (`vs 2-3-1`, `vs 3-3`, etc.)**: las 12 jugadas semilla incluyen metadatos `vsFormations`, `vsBlocks`, `vsTags` y `rivalTip`. Nuevo filtro **`Vs <esquema>`** en `Jugadas` y sección **`JUGADAS RECOMENDADAS VS RIVAL`** en `ASSISTANT`.
+- **Propuesta de análisis automática al cambiar algo del rival**: modificar esquema, bloque, salida, orientación, `Peligro`, tags o importar JSON rival genera al instante una propuesta `rival_change` (`high`) en `ASSISTANT` con botones **`Aplicar`** y **`Cargar jugada`**.
+- **Comando de voz `«¿qué hago?»`**: consulta prioritaria que lee la propuesta activa (o ajuste táctico detectado) y responde literalmente **`«Nada.»`** si no hay ninguna propuesta pendiente.
+- **Bloqueo manual de roles (`🔒 Rol`)**: fija a cualquier titular a un rol concreto de una jugada (1 toque en el chip o selector `🔒 Fijar roles`), respetado por `↻ Adaptar 7` y guardado en `IndexedDB` (con aviso claro si el jugador bloqueado no está en el campo).
+- **Manual de análisis y algoritmos**: documentación completa de fórmulas, pesos, prioridades y reglas en [`ALGORITMOS.md`](./terrassa-f7-pro-v2/ALGORITMOS.md) y [`algoritmos.html`](./terrassa-f7-pro-v2/algoritmos.html), enlazado desde `ASSISTANT` y `Ajustes`.
+
+### `v2.5` (Pizarra Técnica Avanzada)
 - **12 jugadas F7 prehechas multi-paso y 100 % editables** cubriendo las 6 fases (`ABP`, `SAL`, `ATA`, `T-OF`, `DEF`, `T-DF`), con filtros por fase, clonado, edición de título/fase/notas y restauración segura de ejemplos sin borrar las propias.
 - **Adaptación inteligente a los 7 titulares en el campo**: `resolvePlayToLineup()` usa habilidades reales (`1–5`), posición principal/secundaria y matriz para asignar cada rol táctico (`ABP`, `1P`, `2P`, `RUP`, `COB`, `BLQ`, `APO`, `SAL`, `REC`, `POR`) mostrando el **porqué** (`ABP:5 · PAS:4`, etc.), vista previa en `Jugadas`, chips de rol sobre el campo (`Roles`) y barra rápida **`↻ Adaptar 7`**.
 - **Editor visual multi-paso en pizarra (`✎ Editar`)**: barra flotante para navegar fotogramas, **`Guardar paso`**, **`+ Paso`**, **`−`** (eliminar), **`▶`** (probar animación) y **`Listo`**, guardando todo en `IndexedDB`.

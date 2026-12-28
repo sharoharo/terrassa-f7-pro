@@ -1,8 +1,33 @@
 /**
  * Motor puro de recomendación estratégica (explicable, nunca un modal bloqueante).
- * Sugiere sistema, fase táctica y 1–2 ajustes concretos según marcador,
- * parte/minuto, scouting rival y objetivo clasificatorio.
+ * Sugiere sistema, fase táctica, jugadas recomendadas contra el rival y 1–2 ajustes
+ * concretos según marcador, parte/minuto, scouting rival y objetivo clasificatorio.
  */
+
+import { rankPlaysForRival } from './playbookEngine.js';
+
+const RIVAL_FORM_COUNTERS = {
+  '2-2-2': {
+    formation: '2-3-1',
+    phase: 'SAL',
+    note: 'Superar sus 2 puntas con triangulación interior y amplitud en banda.',
+  },
+  '2-3-1': {
+    formation: '3-2-1',
+    phase: 'DEF',
+    note: 'Cerrar el pasillo de su mediapunta y lanzar transiciones rápidas tras robo.',
+  },
+  '3-2-1': {
+    formation: '3-3',
+    phase: 'ATA',
+    note: 'Amplitud máxima y fijación de sus 3 defensas para liberar el 1×1 exterior.',
+  },
+  '3-3': {
+    formation: '2-3-1',
+    phase: 'ATA',
+    note: 'Superioridad numérica por dentro entre sus dos líneas de tres.',
+  },
+};
 
 export function computeStrategyRecommendation({
   scores,
@@ -12,12 +37,14 @@ export function computeStrategyRecommendation({
   objective = 'win', // 'win' | 'draw_ok' | 'goal_diff' | 'develop'
   activeFormation = '3-3',
   warningsCount = 0,
+  playbook = [],
 }) {
   const diff = (scores?.home || 0) - (scores?.away || 0);
-  const periodNum = mode.startsWith('part') ? Number(mode.replace('part', '')) : 1;
+  const periodNum = mode?.startsWith('part') ? Number(mode.replace('part', '')) : 1;
   const minute = Math.floor((timerSeconds || 0) / 60);
   const rivalBlock = rival?.style?.block || 'mid';
   const rivalBuild = rival?.style?.buildUp || 'short';
+  const rivalForm = rival?.formation && rival.formation !== 'free' ? rival.formation : null;
   const threatCount = (rival?.threats || []).length;
 
   let recommendedFormation = activeFormation || '3-3';
@@ -26,6 +53,7 @@ export function computeStrategyRecommendation({
   let headline = 'Mantener control del carril interior';
   const adjustments = [];
   let confidence = 0.78;
+  let hasActionableDelta = false;
 
   if (objective === 'develop') {
     recommendedFormation = '2-3-1';
@@ -35,6 +63,7 @@ export function computeStrategyRecommendation({
     adjustments.push('Buscar tercer hombre en salida antes de jugar en largo.');
     if (warningsCount > 0) {
       adjustments.push(`Revisar ${warningsCount} aviso(s) de mínimo de partes antes del descanso.`);
+      hasActionableDelta = true;
     }
     confidence = 0.84;
   } else if (diff <= -2 || (diff < 0 && (periodNum >= 4 || objective === 'goal_diff'))) {
@@ -45,6 +74,7 @@ export function computeStrategyRecommendation({
     adjustments.push('Subir bloque con 2-2-2 para provocar pérdida en zona 1 rival.');
     adjustments.push('Verticalidad inmediata tras robo atacando espalda de laterales.');
     confidence = 0.89;
+    hasActionableDelta = true;
   } else if (diff >= 2 && periodNum >= 3 && objective !== 'goal_diff') {
     recommendedFormation = '3-2-1';
     recommendedPhase = 'DEF';
@@ -53,6 +83,7 @@ export function computeStrategyRecommendation({
     adjustments.push('Pasar a 3-2-1 para blindar la zona de central y dos vigilancias.');
     adjustments.push('Pausar tras recuperación y atraer para consumir minutos.');
     confidence = 0.87;
+    hasActionableDelta = true;
   } else if (rivalBlock === 'high') {
     recommendedFormation = '2-3-1';
     recommendedPhase = 'SAL';
@@ -61,6 +92,7 @@ export function computeStrategyRecommendation({
     adjustments.push('Usar 2-3-1 para ofrecer línea de pase central y salida por fuera.');
     adjustments.push('Activar balón diagonal al espacio si saltan con dos puntas.');
     confidence = 0.85;
+    hasActionableDelta = activeFormation !== '2-3-1';
   } else if (rivalBlock === 'low') {
     recommendedFormation = '2-3-1';
     recommendedPhase = 'ATA';
@@ -69,6 +101,7 @@ export function computeStrategyRecommendation({
     adjustments.push('Fijar centrales con DC y buscar paredes por bandas.');
     adjustments.push('Provocar ABP laterales/córners y activar tiro exterior.');
     confidence = 0.83;
+    hasActionableDelta = activeFormation !== '2-3-1';
   } else if (rivalBuild === 'direct') {
     recommendedFormation = '3-3';
     recommendedPhase = 'T-DF';
@@ -77,6 +110,16 @@ export function computeStrategyRecommendation({
     adjustments.push('Mantener 3 defensas escalonados y cobertura del central.');
     adjustments.push('Acoso inmediato al poseedor en los primeros 5 segundos.');
     confidence = 0.80;
+    hasActionableDelta = true;
+  } else if (rivalForm && RIVAL_FORM_COUNTERS[rivalForm]) {
+    const c = RIVAL_FORM_COUNTERS[rivalForm];
+    recommendedFormation = c.formation;
+    recommendedPhase = c.phase;
+    priorityTag = `VS ${rivalForm}`;
+    headline = `Responder al ${rivalForm} rival con ${c.formation}`;
+    adjustments.push(c.note);
+    confidence = 0.81;
+    hasActionableDelta = activeFormation !== c.formation;
   } else {
     recommendedFormation = '3-3';
     recommendedPhase = 'ATA';
@@ -85,13 +128,19 @@ export function computeStrategyRecommendation({
     adjustments.push('Circular rápido de lado a lado para liberar al extremo débil.');
     if (minute >= 10) {
       adjustments.push('Valorar refresco de extremos para sostener presión tras pérdida.');
+      hasActionableDelta = true;
     }
     confidence = 0.76;
   }
 
   if (threatCount > 0) {
     adjustments.unshift(`Vigilar ${threatCount} foco(s) de peligro rival marcado(s) sobre el campo.`);
+    if (threatCount >= 2) hasActionableDelta = true;
   }
+
+  const rankedPlays = Array.isArray(playbook) && playbook.length
+    ? rankPlaysForRival(playbook, rival).filter((r) => r.matchesRival).slice(0, 2)
+    : [];
 
   return {
     recommendedFormation,
@@ -99,7 +148,16 @@ export function computeStrategyRecommendation({
     priorityTag,
     headline,
     adjustments: adjustments.slice(0, 2),
+    recommendedPlays: rankedPlays.map((r) => ({
+      id: r.play.id,
+      code: r.play.code,
+      title: r.play.title,
+      phase: r.play.phase,
+      matchReasons: r.matchReasons,
+      score: r.score,
+    })),
     confidence,
+    hasActionableDelta,
     applyPayload: {
       formationId: recommendedFormation,
       phaseId: recommendedPhase,
@@ -109,3 +167,55 @@ export function computeStrategyRecommendation({
     },
   };
 }
+
+/**
+ * Construye una propuesta inmediata y explicable cada vez que cambia el rival
+ * (esquema, bloque, salida, orientación o amenazas de peligro).
+ */
+export function buildRivalChangeProposal({
+  rival,
+  changeLabel = 'Cambio rival',
+  scores,
+  mode,
+  timerSeconds = 0,
+  objective = 'win',
+  activeFormation = '3-3',
+  warningsCount = 0,
+  playbook = [],
+  stamp = Date.now(),
+}) {
+  const rec = computeStrategyRecommendation({
+    scores,
+    mode,
+    timerSeconds,
+    rival,
+    objective,
+    activeFormation,
+    warningsCount,
+    playbook,
+  });
+  const topPlay = rec.recommendedPlays?.[0] || null;
+  const playPart = topPlay ? ` Jugada sugerida: ${topPlay.code}.` : '';
+  const speechPlay = topPlay ? ` Jugada recomendada: ${topPlay.title}.` : '';
+  const threats = rival?.threats || [];
+  const threatTags = [...new Set(threats.flatMap((t) => t.tags || []))];
+  const threatTxt = threats.length
+    ? ` ${threats.length} peligro(s)${threatTags.length ? ` (${threatTags.slice(0, 2).join(', ')})` : ''}.`
+    : '';
+
+  return {
+    id: `rival_change_${stamp}`,
+    trigger: 'rival_change',
+    priority: 'high',
+    headline: `Análisis rival · ${changeLabel}`,
+    detail: `${rec.headline}. Sugiere ${rec.recommendedFormation} (${rec.recommendedPhase}).${threatTxt}${playPart}`,
+    speech: `Por ${changeLabel}: ${rec.headline}. Usa ${rec.recommendedFormation} en fase ${rec.recommendedPhase}.${speechPlay}`,
+    applyPayload: rec.applyPayload,
+    recommendedPlayId: topPlay?.id || null,
+    recommendedPlayCode: topPlay?.code || null,
+    actionType: 'apply_strategy',
+    actionLabel: `Aplicar ${rec.recommendedFormation} ${rec.recommendedPhase}`,
+    createdAt: stamp,
+  };
+}
+

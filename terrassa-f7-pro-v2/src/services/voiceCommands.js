@@ -314,6 +314,17 @@ export class VoiceCommands {
     }
 
     // --- Consultas prioritarias ---
+    if (/\b(que hago|qué hago|que hacemos|qué hacemos|que me recomiendas|qué me recomiendas|dame un consejo|dame una idea|consejo|analiza(?:r)?(?: el)? rival)\b/.test(text)) {
+      const advice = this.store.getAssistantAdviceForVoice?.() || { hasProposal: false, speech: 'Nada.', suggestion: null };
+      speakQuery(advice.speech || 'Nada.');
+      if (!advice.hasProposal) {
+        this.onToast('Asistente: Nada');
+      } else {
+        this.onToast(`Asistente: ${advice.suggestion?.headline || 'Propuesta activa'}`);
+      }
+      return finalize({ ok: true, intent: 'query_advice', hasProposal: Boolean(advice.hasProposal), priority: 'query' });
+    }
+
     if (/\b(resultado|como vamos|cómo vamos|marcador)\b/.test(text)) {
       const s = this.store.getScore();
       const c = this.store.state.match.clock;

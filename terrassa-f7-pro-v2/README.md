@@ -1,8 +1,16 @@
-# Terrassa F7 Pro — Sideline Tablet v2.5 (PWA)
+# Terrassa F7 Pro — Sideline Tablet v2.6 (PWA)
 
-Pizarra táctica avanzada y asistente de banquillo para Fútbol 7 (F7), 100 % offline-first (`IndexedDB` + `sw.js`), orientación **vertical permanente**, **rails externos CSS Grid**, **12 jugadas multi-paso editables**, **adaptación automática por habilidades a los 7 titulares**, **zonas sombreadas**, **zoom de medio campo (`½`)**, notas giradas 180°, Wake Lock, matriz interactiva P1–P4, alias de voz, histórico y sync opcional con Supabase.
+Pizarra táctica avanzada y asistente de banquillo para Fútbol 7 (F7), 100 % offline-first (`IndexedDB` + `sw.js`), orientación **vertical permanente**, **rails externos CSS Grid**, **análisis reactivo del rival**, **bloqueo manual de roles (`🔒 Rol`)**, **voz `«¿qué hago?»`**, **12 jugadas multi-paso editables**, **adaptación automática por habilidades**, **zonas sombreadas**, **zoom de medio campo (`½`)**, notas giradas 180°, Wake Lock, matriz interactiva P1–P4, histórico y sync opcional con Supabase.
 
+- **Manual de análisis y algoritmos**: [`algoritmos.html`](./algoritmos.html) *(imprimible/PDF y cacheado offline)* · [`ALGORITMOS.md`](./ALGORITMOS.md)
 - **Manual completo y checklist interactivo**: [`manual.html`](./manual.html) *(con casillas guardadas y botón Imprimir/PDF)* · [`MANUAL.md`](./MANUAL.md)
+
+## Novedades de `v2.6` (Análisis Reactivo del Rival, 🔒 Rol y «¿Qué hago?»)
+- **Jugadas etiquetadas contra el rival (`rankPlaysForRival`)**: filtro **`Vs <esquema>`** en `Jugadas` y sección **`JUGADAS RECOMENDADAS VS RIVAL`** en `ASSISTANT`.
+- **Análisis automático en cada cambio del rival**: cambiar esquema, bloque, salida, orientación, peligros, tags o importar JSON rival crea al instante una propuesta `rival_change` en `ASSISTANT` con botones **`Aplicar`** y **`Cargar jugada`**.
+- **Consulta de voz `«¿qué hago?»`** (y `«analiza el rival»`, `«consejo»`): lee la propuesta activa o ajuste táctico y responde literalmente **`«Nada.»`** si no hay propuesta pendiente.
+- **Bloqueo manual de roles (`🔒 Rol`)**: fija jugadores concretos a roles de una jugada con 1 toque en el chip o mediante el desplegable `🔒 Fijar roles`; `resolvePlayToLineup()` respeta primero los bloqueos y emite aviso si el jugador está en el banquillo o sancionado.
+- **Manual de algoritmos**: [`ALGORITMOS.md`](./ALGORITMOS.md) y [`algoritmos.html`](./algoritmos.html), enlazados desde `ASSISTANT` y `Ajustes`.
 
 ## Novedades de `v2.5` (Pizarra Técnica Avanzada)
 - **Biblioteca ampliada (12 ejemplos multi-paso editables)**:
@@ -22,7 +30,7 @@ Pizarra táctica avanzada y asistente de banquillo para Fútbol 7 (F7), 100 % of
 ```bash
 node --test terrassa-f7-pro-v2/tests/*.test.mjs
 ```
-Suite actual: **24 tests** (cronómetro/pre-aviso, voz/alias/métricas, regresiones QA D1–D18 y pizarra v2.5).
+Suite actual: **29 tests** (cronómetro/pre-aviso, voz/alias/métricas, regresiones QA D1–D18, pizarra v2.5 y análisis rival / 🔒 rol / «¿qué hago?» v2.6).
 
 ## Despliegue local (HTTP / PWA)
 ```bash

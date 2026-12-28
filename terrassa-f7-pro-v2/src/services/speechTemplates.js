@@ -24,4 +24,7 @@ export const speechTemplates = {
   applied: (label = 'Sugerencia') => `${label} aplicada.`,
   dismissed: () => 'Sugerencia descartada.',
   testMode90: () => 'Modo prueba activado: cuatro partes de noventa segundos.',
+  noAdvice: () => 'Nada.',
+  rivalAnalysis: (changeLabel, formation, phase) =>
+    `Análisis por ${changeLabel}: recomiendo ${formation} en fase ${phase}.`,
 };

@@ -391,6 +391,10 @@ function buildDataTab(store) {
         <button type="button" class="btn-secondary full-w" data-action="drawer:voiceHelp">
           ${icon('help', 'hud-ico-sm')}<span>Ver guía de comandos de voz</span>
         </button>
+        <div class="chip-row" style="margin-top:6px;">
+          <a class="btn-secondary sm-btn link-btn" href="./algoritmos.html" target="_blank" rel="noopener">Manual de Algoritmos</a>
+          <a class="btn-secondary sm-btn link-btn" href="./manual.html" target="_blank" rel="noopener">Manual de Pruebas</a>
+        </div>
       </div>
 
       <div class="cfg-card">

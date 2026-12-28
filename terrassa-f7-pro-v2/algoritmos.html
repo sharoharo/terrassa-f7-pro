@@ -1,0 +1,280 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Manual de Análisis y Algoritmos — Terrassa F7 Pro v2.6</title>
+  <link rel="icon" type="image/svg+xml" href="./public/icon.svg" />
+  <style>
+    :root {
+      --bg: #0b111a;
+      --card: #121c2a;
+      --card-2: #0f1722;
+      --line: rgba(255, 255, 255, 0.12);
+      --text: #eef2f7;
+      --muted: #94a3b8;
+      --amber: #facc15;
+      --green: #4ade80;
+      --blue: #38bdf8;
+      --red: #f87171;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 10;
+      background: rgba(11, 17, 26, 0.94);
+      backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--line);
+      padding: 14px 18px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    header h1 { margin: 0; font-size: 18px; letter-spacing: 0.01em; }
+    header .sub { font-size: 12px; color: var(--muted); }
+    .actions { display: flex; gap: 8px; flex-wrap: wrap; }
+    .btn {
+      padding: 7px 12px;
+      border-radius: 9px;
+      border: 1px solid var(--line);
+      background: #1e293b;
+      color: var(--text);
+      font-size: 12.5px;
+      font-weight: 700;
+      text-decoration: none;
+      cursor: pointer;
+    }
+    .btn.primary { background: var(--amber); color: #0f172a; border-color: transparent; }
+    main { max-width: 960px; margin: 0 auto; padding: 18px; display: flex; flex-direction: column; gap: 16px; }
+    section.card {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 16px 18px;
+    }
+    h2 { margin: 0 0 8px; font-size: 16px; color: var(--amber); display: flex; align-items: center; gap: 8px; }
+    h3 { margin: 14px 0 6px; font-size: 13.5px; color: var(--blue); }
+    p, li { font-size: 13px; color: #dbe4ef; }
+    ul, ol { margin: 6px 0; padding-left: 20px; }
+    code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 12px;
+      background: rgba(255, 255, 255, 0.08);
+      padding: 1px 5px;
+      border-radius: 5px;
+      color: #fde68a;
+    }
+    pre {
+      background: var(--card-2);
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 10px 12px;
+      white-space: pre-wrap;
+      word-break: break-word;
+      font-size: 12px;
+      color: #e2e8f0;
+      margin: 8px 0;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12.5px;
+      margin: 8px 0;
+    }
+    th, td {
+      border: 1px solid var(--line);
+      padding: 7px 9px;
+      text-align: left;
+    }
+    th { background: rgba(255, 255, 255, 0.05); color: #f8fafc; font-weight: 700; }
+    .tag {
+      display: inline-block;
+      font-size: 10.5px;
+      font-weight: 800;
+      padding: 1px 7px;
+      border-radius: 999px;
+      border: 1px solid transparent;
+    }
+    .tag.crit { background: rgba(248, 113, 113, 0.18); color: #fecaca; border-color: rgba(248, 113, 113, 0.5); }
+    .tag.high { background: rgba(250, 204, 21, 0.16); color: #fef08a; border-color: rgba(250, 204, 21, 0.45); }
+    .tag.soft { background: rgba(56, 189, 248, 0.15); color: #bae6fd; border-color: rgba(56, 189, 248, 0.4); }
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 10px; }
+    .mini-box {
+      background: var(--card-2);
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 10px 12px;
+      font-size: 12.5px;
+    }
+    .toc { display: flex; flex-wrap: wrap; gap: 6px; }
+    .toc a {
+      font-size: 12px;
+      padding: 4px 9px;
+      border-radius: 999px;
+      border: 1px solid var(--line);
+      color: #cbd5e1;
+      text-decoration: none;
+    }
+    @media print {
+      body { background: #fff; color: #0f172a; }
+      header { position: static; background: #fff; color: #0f172a; border-bottom: 2px solid #0f172a; }
+      .actions, .toc { display: none; }
+      section.card { background: #fff; border: 1px solid #cbd5e1; break-inside: avoid; }
+      h2 { color: #0f172a; }
+      h3 { color: #1d4ed8; }
+      p, li, td { color: #1e293b; }
+      th { background: #f1f5f9; color: #0f172a; }
+      code, pre { background: #f1f5f9; color: #0f172a; border-color: #cbd5e1; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>Manual de Análisis y Algoritmos — Terrassa F7 Pro v2.6</h1>
+      <div class="sub">100 % determinista y offline · sin cajas negras · pesos, fórmulas y prioridades reales del código</div>
+    </div>
+    <div class="actions">
+      <a class="btn" href="./index.html">← Volver a la app</a>
+      <a class="btn" href="./manual.html">Manual de pruebas</a>
+      <button class="btn primary" onclick="window.print()">Imprimir / Guardar PDF</button>
+    </div>
+  </header>
+
+  <main>
+    <div class="toc">
+      <a href="#alineaciones">1. Alineaciones y Relevos</a>
+      <a href="#jugadas">2. Jugadas, Roles y 🔒</a>
+      <a href="#estrategia">3. Estrategia y Rival Reactivo</a>
+      <a href="#automatizaciones">4. Automatizaciones</a>
+      <a href="#telemetria">5. Telemetría (IIT)</a>
+      <a href="#voz">6. Voz y «¿Qué hago?»</a>
+    </div>
+
+    <section class="card" id="alineaciones">
+      <h2>1. Motor de Alineaciones y Relevos <code>lineupEngine.js</code></h2>
+      <p>Se ejecuta al autogenerar Partes 1–4 y al proponer el mejor relevo tras una <strong>tarjeta azul</strong> o <strong>lesión</strong>. Excluye jugadores no convocados (<code>available: false</code>), lesionados, con roja o con tarjeta azul (si <code>locksRestOfMatch</code> está activo).</p>
+      <h3>Jerarquía estricta de ordenación</h3>
+      <ol>
+        <li><strong>Mínimo de 2 partes (urgencia reglamentaria):</strong> <code>need = max(0, minPeriods - played)</code>. Si <code>need &gt;= remainingPeriods</code> pasa a <code>minTier = 3</code> (máxima prioridad).</li>
+        <li><strong>Posición:</strong> <code>primaryPos</code> (<code>posRank=2</code>, +14 pts) &gt; <code>secondaryPos[]</code> (<code>posRank=1</code>, +7 pts) &gt; polivalente (0 pts).</li>
+        <li><strong>Habilidad clave de la posición (1–5):</strong> media de dos skills (+0.25 si <code>balonParado &gt;= 4</code>).</li>
+        <li><strong>Desempate por equidad y matriz:</strong></li>
+      </ol>
+      <pre>fairness = max(1, 10 - playedCount × 2.3) + (benchedLast ? 2.8 : 0)
+total    = posBonus + (keySkill × 1.15) + (matriz × 0.35) + (fairness × 0.35)</pre>
+      <table>
+        <thead><tr><th>Puesto</th><th>P</th><th>C</th><th>DI / DD</th><th>EI / ED</th><th>DC</th></tr></thead>
+        <tbody><tr><td><strong>Skills clave</strong></td><td>defensa, pase</td><td>defensa, pase</td><td>defensa, ritmo</td><td>ritmo, 1v1</td><td>gol, 1v1</td></tr></tbody>
+      </table>
+    </section>
+
+    <section class="card" id="jugadas">
+      <h2>2. Jugadas, Bloqueo Manual (🔒 Rol) y Ranking Rival <code>playbookEngine.js</code></h2>
+      <h3>Adaptación en 2 pasadas a los 7 titulares (<code>resolvePlayToLineup</code>)</h3>
+      <ul>
+        <li><strong>Pasada 1 — Bloqueos manuales (<code>lockedRoles</code>):</strong> asigna primero a cada jugador fijado con 🔒 si sigue en el campo. Si está en el banquillo, lesionado o sancionado, emite un aviso visible y deja el rol libre para la Pasada 2.</li>
+        <li><strong>Pasada 2 — Habilidades reales (1–5):</strong> el portero natural recibe <code>+100</code> en <code>CIERRE</code> y <code>-40</code> en el resto. Para jugadores de campo:</li>
+      </ul>
+      <pre>score = Σ (skill_i × peso_i × 2) + (primaryPos ? 1.4 : secondaryPos ? 0.7 : 0) + (matriz × 0.15)</pre>
+      <table>
+        <thead><tr><th>Rol</th><th>Corto</th><th>Pesos exactos</th></tr></thead>
+        <tbody>
+          <tr><td><code>CIERRE</code></td><td>POR</td><td>DEF 45% · PAS 35% · ABP 20%</td></tr>
+          <tr><td><code>LANZADOR_ABP</code></td><td>ABP</td><td>ABP 60% · PAS 25% · 1v1 15%</td></tr>
+          <tr><td><code>REMATE_1P</code></td><td>1P</td><td>GOL 50% · RIT 30% · 1v1 20%</td></tr>
+          <tr><td><code>REMATE_2P</code></td><td>2P</td><td>GOL 45% · RIT 30% · DEF 25%</td></tr>
+          <tr><td><code>RUPTURA</code></td><td>RUP</td><td>RIT 55% · 1v1 25% · GOL 20%</td></tr>
+          <tr><td><code>SALIDA_BASE</code></td><td>SAL</td><td>PAS 55% · DEF 25% · 1v1 20%</td></tr>
+          <tr><td><code>APOYO_CORTO</code></td><td>APO</td><td>PAS 50% · 1v1 30% · RIT 20%</td></tr>
+          <tr><td><code>BLOQUEO</code></td><td>BLQ</td><td>DEF 50% · GOL 25% · PAS 25%</td></tr>
+          <tr><td><code>COBERTURA</code></td><td>COB</td><td>DEF 50% · RIT 30% · PAS 20%</td></tr>
+          <tr><td><code>RECHACE</code></td><td>REC</td><td>GOL 35% · PAS 35% · DEF 30%</td></tr>
+        </tbody>
+      </table>
+      <h3>Ranking contra el rival (<code>rankPlaysForRival</code>)</h3>
+      <ul>
+        <li><code>+3.0</code> pts si el esquema rival (<code>3-3</code>, <code>2-3-1</code>, <code>3-2-1</code>, <code>2-2-2</code>) está en <code>vsFormations</code>.</li>
+        <li><code>+2.0</code> pts si la altura de bloque (<code>high / mid / low</code>) está en <code>vsBlocks</code>.</li>
+        <li><code>+1.5</code> pts por cada tag de peligro rival coincidente (tope <code>+3.0</code>).</li>
+        <li><code>+0.5</code> pts extra si es favorita (★) y ya encaja. Umbral de recomendación: <code>score &gt;= 2</code>.</li>
+      </ul>
+    </section>
+
+    <section class="card" id="estrategia">
+      <h2>3. Motor Estratégico y Análisis Reactivo del Rival <code>strategyEngine.js</code></h2>
+      <p>Cada vez que cambias el esquema, bloque, salida, orientación, peligros o importas un JSON del rival, <code>triggerRivalAnalysis()</code> genera al instante una propuesta en <strong>ASSISTANT</strong> con el sistema, la fase y la jugada que mejor encaja.</p>
+      <table>
+        <thead><tr><th>Orden</th><th>Condición</th><th>Sistema</th><th>Fase</th><th>Confianza</th></tr></thead>
+        <tbody>
+          <tr><td>1</td><td>Objetivo <code>develop</code></td><td><code>2-3-1</code></td><td><code>SAL</code></td><td>84%</td></tr>
+          <tr><td>2</td><td><code>diff &lt;= -2</code> o perdiendo en P4 / <code>goal_diff</code></td><td><code>2-2-2</code></td><td><code>T-OF</code> (REMONTADA)</td><td>89%</td></tr>
+          <tr><td>3</td><td><code>diff &gt;= +2</code> en P3+ (no <code>goal_diff</code>)</td><td><code>3-2-1</code></td><td><code>DEF</code> (PROTEGER)</td><td>87%</td></tr>
+          <tr><td>4</td><td>Rival en bloque alto</td><td><code>2-3-1</code></td><td><code>SAL</code> (VS ALTA)</td><td>85%</td></tr>
+          <tr><td>5</td><td>Rival en bloque bajo</td><td><code>2-3-1</code></td><td><code>ATA</code> (VS BAJO)</td><td>83%</td></tr>
+          <tr><td>6</td><td>Rival con salida directa</td><td><code>3-3</code></td><td><code>T-DF</code> (2ª JUGADA)</td><td>80%</td></tr>
+          <tr><td>7</td><td>Contra-esquema (tabla abajo)</td><td>ver tabla</td><td>ver tabla</td><td>81%</td></tr>
+          <tr><td>8</td><td>Control equilibrado</td><td><code>3-3</code></td><td><code>ATA</code></td><td>76%</td></tr>
+        </tbody>
+      </table>
+      <div class="grid-2">
+        <div class="mini-box"><strong>vs 2-2-2</strong> → <code>2-3-1 SAL</code> (salir entre sus 2 puntas)</div>
+        <div class="mini-box"><strong>vs 2-3-1</strong> → <code>3-2-1 DEF</code> (cerrar mediapunta y transitar)</div>
+        <div class="mini-box"><strong>vs 3-2-1</strong> → <code>3-3 ATA</code> (amplitud para abrir línea de 3)</div>
+        <div class="mini-box"><strong>vs 3-3</strong> → <code>2-3-1 ATA</code> (superioridad entre líneas de 3)</div>
+      </div>
+    </section>
+
+    <section class="card" id="automatizaciones">
+      <h2>4. Reglas de Automatización en Vivo <code>matchAutomations.js</code></h2>
+      <table>
+        <thead><tr><th>Trigger</th><th>Prioridad</th><th>Condición exacta</th></tr></thead>
+        <tbody>
+          <tr><td><code>period_end</code></td><td><span class="tag crit">CRITICAL</span></td><td>Reloj activo, <code>elapsed &gt;= periodDurationSec</code> y <code>!periodEndAnnounced</code></td></tr>
+          <tr><td><code>blue_card</code> / <code>injury</code></td><td><span class="tag crit">CRITICAL</span></td><td>Titular en campo con tarjeta azul, lesión o roja</td></tr>
+          <tr><td><code>rival_change</code></td><td><span class="tag high">HIGH</span></td><td>Análisis recién generado por cualquier cambio del rival</td></tr>
+          <tr><td><code>conceded_streak</code></td><td><span class="tag high">HIGH</span></td><td>2 goles seguidos del rival o ≥2 recibidos en la parte actual</td></tr>
+          <tr><td><code>final_window</code></td><td><span class="tag soft">SOFT</span></td><td>P1–P3 en marcha con ≤120 s restantes (≤25 s en TEST 90 s)</td></tr>
+          <tr><td><code>multi_threat</code></td><td><span class="tag soft">SOFT</span></td><td>2 o más rivales marcados con <code>Peligro</code></td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section class="card" id="telemetria">
+      <h2>5. Telemetría Táctica y Cooldown Adaptativo <code>tacticalMetrics.js</code></h2>
+      <ul>
+        <li><code>TRR</code>: % de sugerencias con respuesta (<code>applied + dismissed + undone_4s</code>).</li>
+        <li><code>TAR</code>: % de sugerencias aplicadas.</li>
+        <li><code>NCR</code>: % de sugerencias descartadas (ruido).</li>
+        <li><code>VSR</code>: % de comandos de voz ejecutados con éxito.</li>
+        <li><code>TTD</code>: latencia media de voz en milisegundos.</li>
+      </ul>
+      <pre>IIT = clamp(0..100, TAR×0.42 + TRR×0.20 + VSR×0.23 + (100 - NCR)×0.15 - min(20, undone_4s × 5))</pre>
+      <p><strong>Cooldown adaptativo (+50%):</strong> si en la parte activa hay ≥2 alertas suaves y ≥60% se descartan, el intervalo anti-spam pasa de <code>25 s</code> a <code>37.5 s</code>.</p>
+    </section>
+
+    <section class="card" id="voz">
+      <h2>6. Asistente de Voz y Consulta «¿Qué hago?» <code>voiceCommands.js</code></h2>
+      <p>Las consultas y alertas críticas siempre tienen prioridad sobre alertas suaves (<code>critical &gt; query &gt; soft</code>), interrumpen la locución anterior y pausan el micrófono con <code>+300 ms</code> de margen anti-eco.</p>
+      <div class="mini-box">
+        <strong>Flujo al decir «¿qué hago?» (o «¿qué me recomiendas?», «consejo», «analiza el rival»):</strong>
+        <ol>
+          <li>Si hay una alerta/propuesta activa (incluyendo análisis reactivo del rival), la lee en voz alta con la acción y jugada sugerida.</li>
+          <li>Si no hay alertas pero <code>strategyEngine</code> detecta un desajuste táctico concreto (<code>hasActionableDelta === true</code>), lee esa recomendación.</li>
+          <li>Si no hay ninguna propuesta ni desajuste relevante, responde literalmente: <code>«Nada.»</code></li>
+        </ol>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

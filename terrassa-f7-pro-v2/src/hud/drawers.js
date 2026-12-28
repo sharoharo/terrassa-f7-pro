@@ -23,6 +23,7 @@ import {
   SKILL_META,
   TACTICAL_MOMENTS,
 } from '../data/defaults.js';
+import { rankPlaysForRival } from '../engines/playbookEngine.js';
 import { computeStrategyRecommendation } from '../engines/strategyEngine.js';
 import { getSoftCooldownMultiplier } from '../services/tacticalMetrics.js';
 import { PART_IDS } from '../state/store.js';
@@ -166,6 +167,7 @@ function buildAssistantDrawer(store) {
     objective: state.match.objective,
     activeFormation: store.getActiveBoard().formationId,
     warningsCount: warnings.length,
+    playbook: state.playbook,
   });
 
   const autoHtml = automations.length
@@ -180,12 +182,34 @@ function buildAssistantDrawer(store) {
             <p class="auto-sug-detail">${escapeHtml(sug.detail)}</p>
             <div class="auto-sug-actions">
               <button type="button" class="ctx-btn-primary sm-btn" data-action="sug:apply:${escapeHtml(sug.id)}">${escapeHtml(sug.actionLabel || 'Aplicar')}</button>
+              ${sug.recommendedPlayId ? `<button type="button" class="chip-btn sm-chip is-active" data-action="play:apply:${escapeHtml(sug.recommendedPlayId)}:0">Cargar ${escapeHtml(sug.recommendedPlayCode || 'jugada')}</button>` : ''}
               <button type="button" class="chip-btn" data-action="sug:dismiss:${escapeHtml(sug.id)}">Descartar</button>
             </div>
           </div>
         `
         )
         .join('')
+    : '';
+
+  const rivalPlaysHtml = rec.recommendedPlays?.length
+    ? `
+      <div class="assistant-rival-plays">
+        <span class="pill-tag">JUGADAS RECOMENDADAS VS RIVAL</span>
+        ${rec.recommendedPlays
+          .map(
+            (rp) => `
+            <div class="arp-row">
+              <div class="arp-meta">
+                <strong>${escapeHtml(rp.code)} · ${escapeHtml(rp.title)}</strong>
+                <small>${escapeHtml((rp.matchReasons || []).join(' · '))}</small>
+              </div>
+              <button type="button" class="chip-btn sm-chip is-active" data-action="play:apply:${escapeHtml(rp.id)}:0">Cargar</button>
+            </div>
+          `
+          )
+          .join('')}
+      </div>
+    `
     : '';
 
   const warnsHtml = warnings.length
@@ -230,6 +254,7 @@ function buildAssistantDrawer(store) {
         </div>
       </div>
       <ul class="strategy-list">${rec.adjustments.map((a) => `<li>${escapeHtml(a)}</li>`).join('')}</ul>
+      ${rivalPlaysHtml}
       <div class="strategy-foot">
         <span class="strategy-rec">Sugiere <strong>${rec.recommendedFormation}</strong> · fase <strong>${rec.recommendedPhase}</strong></span>
         <button type="button" class="ctx-btn-primary" data-action="strategy:apply">Aplicar a pizarra</button>
@@ -256,6 +281,7 @@ function buildAssistantDrawer(store) {
       <button type="button" class="btn-secondary" data-action="drawer:lineup">${icon('grid', 'hud-ico-sm')}<span>Partes 1–4</span></button>
       <button type="button" class="btn-secondary" data-action="drawer:rivalStyle">${icon('sliders', 'hud-ico-sm')}<span>Estilo rival</span></button>
       <button type="button" class="btn-secondary" data-action="drawer:voiceHelp">${icon('help', 'hud-ico-sm')}<span>Comandos voz</span></button>
+      <a class="btn-secondary link-btn" href="./algoritmos.html" target="_blank" rel="noopener">${icon('notebook', 'hud-ico-sm')}<span>Algoritmos</span></a>
       <button type="button" class="btn-secondary" data-action="action:exportPng">${icon('download', 'hud-ico-sm')}<span>Exportar PNG</span></button>
       <button type="button" class="btn-danger" data-action="vec:clear">${icon('trash', 'hud-ico-sm')}<span>Limpiar flechas</span></button>
     </div>
@@ -489,28 +515,79 @@ function buildPlaybookDrawer(store) {
   const { state } = store;
   const activePart = store.getCurrentPart();
   const filter = state.ui.playbookFilter || 'ALL';
-  const phases = ['ALL', 'ABP', 'SAL', 'ATA', 'T-OF', 'DEF', 'T-DF'];
+  const rival = state.match.rival || {};
+  const rivalLabel = rival.formation && rival.formation !== 'free' ? rival.formation : 'rival';
+  const phases = ['ALL', 'RIVAL', 'ABP', 'SAL', 'ATA', 'T-OF', 'DEF', 'T-DF'];
+
+  const rankedList = rankPlaysForRival(state.playbook, rival);
+  const rankMap = new Map(rankedList.map((r) => [r.play.id, r]));
+  const matchingCount = rankedList.filter((r) => r.matchesRival).length;
 
   const filterChips = phases
-    .map(
-      (ph) => `<button type="button" class="chip-btn sm-chip ${filter === ph ? 'is-active' : ''}" data-action="play:filter:${ph}">${ph === 'ALL' ? `Todas (${state.playbook.length})` : ph}</button>`
-    )
+    .map((ph) => {
+      const lbl = ph === 'ALL'
+        ? `Todas (${state.playbook.length})`
+        : ph === 'RIVAL'
+          ? `Vs ${rivalLabel} (${matchingCount})`
+          : ph;
+      return `<button type="button" class="chip-btn sm-chip ${filter === ph ? 'is-active' : ''}" data-action="play:filter:${ph}">${escapeHtml(lbl)}</button>`;
+    })
     .join('');
 
   const filtered = filter === 'ALL'
     ? state.playbook
-    : state.playbook.filter((p) => p.phase === filter);
+    : filter === 'RIVAL'
+      ? rankedList.filter((r) => r.matchesRival).map((r) => r.play)
+      : state.playbook.filter((p) => p.phase === filter);
+
+  const board = store.getActiveBoard();
+  const starters = (board.homeTokens || [])
+    .map((t) => state.match.players.find((p) => p.id === t.playerId))
+    .filter(Boolean);
 
   const cards = filtered
     .map((play) => {
       const moment = TACTICAL_MOMENTS.find((m) => m.id === play.phase);
       const color = moment?.color || '#38bdf8';
       const hasMulti = (play.steps || []).length > 1;
+      const rInfo = rankMap.get(play.id);
       const preview = store.previewPlayAdaptation(play.id, 0);
+      const locksObj = play.lockedRoles && typeof play.lockedRoles === 'object' ? play.lockedRoles : {};
+      const lockCount = Object.keys(locksObj).length;
+
+      const rivalFitHtml = rInfo?.matchesRival || play.rivalTip
+        ? `
+          <div class="rival-fit-row">
+            ${rInfo?.matchesRival ? `<span class="rival-fit-badge">${escapeHtml(rInfo.matchReasons.join(' · '))}</span>` : ''}
+            ${play.rivalTip && (filter === 'RIVAL' || rInfo?.matchesRival) ? `<span class="rival-fit-tip">${escapeHtml(play.rivalTip)}</span>` : ''}
+          </div>
+        `
+        : '';
+
       const keyRoles = (preview?.assignments || [])
         .filter((a) => a.role !== 'CIERRE' && a.playerId)
-        .slice(0, 4)
-        .map((a) => `<span class="role-preview-chip" title="${escapeHtml(a.role)} (${escapeHtml(a.reason)})"><strong>${escapeHtml(a.roleShort)}</strong> ${escapeHtml(a.playerName)}${a.reason ? ` <em class="rp-why">${escapeHtml(a.reason)}</em>` : ''}</span>`)
+        .slice(0, 5)
+        .map(
+          (a) => `<button type="button" class="role-preview-chip ${a.locked ? 'is-locked-chip' : ''}" data-action="play:toggleLock:${play.id}:${a.role}:${a.playerId}" title="Pulsa para ${a.locked ? 'desbloquear' : 'fijar 🔒'} a ${escapeHtml(a.playerName)} en ${escapeHtml(a.role)} (${escapeHtml(a.reason)})"><strong>${escapeHtml(a.roleShort)}${a.locked ? '🔒' : ''}</strong> ${escapeHtml(a.playerName)}${a.reason ? ` <em class="rp-why">${escapeHtml(a.reason)}</em>` : ''}</button>`
+        )
+        .join('');
+
+      const lockRows = (preview?.assignments || [])
+        .map((a) => {
+          const curLock = locksObj[a.role] || '';
+          const opts = starters
+            .map((p) => `<option value="${p.id}" ${curLock === p.id ? 'selected' : ''}>#${p.dorsal ?? p.number} ${escapeHtml(p.name)}</option>`)
+            .join('');
+          return `
+            <div class="play-lock-row">
+              <span>${escapeHtml(a.roleShort)}${curLock ? ' 🔒' : ''}</span>
+              <select data-role-lock-play="${play.id}" data-role-lock-role="${a.role}">
+                <option value="" ${!curLock ? 'selected' : ''}>Auto (por habilidades)</option>
+                ${opts}
+              </select>
+            </div>
+          `;
+        })
         .join('');
 
       const stepBtns = (play.steps || [])
@@ -536,6 +613,7 @@ function buildPlaybookDrawer(store) {
             <button type="button" class="icon-btn-xs" data-action="play:delete:${play.id}" title="Eliminar">${icon('trash', 'hud-ico-xs')}</button>
           </div>
           <p class="play-title">${escapeHtml(play.title)}</p>
+          ${rivalFitHtml}
           ${play.notes ? `<p class="play-note">${escapeHtml(play.notes)}</p>` : ''}
           ${keyRoles ? `<div class="role-preview-row">${keyRoles}</div>` : ''}
           <div class="play-actions">
@@ -544,6 +622,11 @@ function buildPlaybookDrawer(store) {
             <button type="button" class="chip-btn sm-chip" data-action="play:edit:${play.id}" title="Editar pasos, flechas y zonas en la pizarra">✎ Editar</button>
             <button type="button" class="chip-btn sm-chip" data-action="play:clone:${play.id}" title="Duplicar jugada">Clonar</button>
           </div>
+          <details class="play-meta-edit">
+            <summary>🔒 Fijar roles (${lockCount})</summary>
+            <div class="play-locks-grid">${lockRows}</div>
+            ${lockCount ? `<button type="button" class="chip-btn sm-chip is-danger" style="margin-top:6px;" data-action="play:clearLocks:${play.id}">Quitar bloqueos (${lockCount})</button>` : ''}
+          </details>
           <details class="play-meta-edit">
             <summary>Editar título / fase / notas</summary>
             <form class="mini-form" data-play-meta-form="${play.id}">
@@ -566,9 +649,9 @@ function buildPlaybookDrawer(store) {
       <h3>Pizarra y Jugadas (${filtered.length}/${state.playbook.length})</h3>
       <button type="button" class="icon-btn-sm" data-action="drawer:close">${icon('close', 'hud-ico-sm')}</button>
     </header>
-    <p class="muted-xs">Cada jugada se <strong>adapta a los 7 titulares</strong> usando sus habilidades (1–5) y es <strong>100 % editable</strong> paso a paso con flechas y zonas.</p>
+    <p class="muted-xs">Toca cualquier chip de rol para <strong>fijarlo (🔒)</strong> o usa <strong>Vs ${escapeHtml(rivalLabel)}</strong> para priorizar jugadas contra el rival actual.</p>
     <div class="play-filter-row">${filterChips}</div>
-    <div class="play-list">${cards || '<p class="muted-xs">Sin jugadas en esta fase.</p>'}</div>
+    <div class="play-list">${cards || '<p class="muted-xs">Sin jugadas para este filtro.</p>'}</div>
     <div class="play-foot-actions">
       <button type="button" class="btn-secondary sm-btn" data-action="play:restoreSeeds">Restaurar 12 ejemplos</button>
     </div>
@@ -729,7 +812,7 @@ function buildVoiceHelpDrawer() {
     },
     {
       title: 'Consultas (prioridad alta)',
-      cmds: ['resultado', 'léeme notas', 'quién falta', 'cambios listos', 'repite'],
+      cmds: ['qué hago', 'analiza el rival', 'resultado', 'léeme notas', 'quién falta', 'cambios listos', 'repite'],
     },
     {
       title: 'Acciones críticas (chip Deshacer 4 s)',
