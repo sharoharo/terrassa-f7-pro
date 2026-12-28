@@ -8,6 +8,7 @@
 import { FORMATIONS, RIVAL_FORMATION_IDS } from '../data/defaults.js';
 import { escapeHtml } from '../utils/ids.js';
 import { icon } from './icons.js';
+import { renderMatchProgressBar } from './matchProgressBar.js';
 
 export function formatClock(totalSec) {
   const s = Math.max(0, Math.floor(totalSec || 0));
@@ -124,6 +125,7 @@ export function renderTopBar(container, store) {
         </div>
       </div>
     </div>
+    ${renderMatchProgressBar(store)}
   `;
 }
 

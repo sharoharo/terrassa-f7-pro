@@ -328,6 +328,11 @@ export class SidelineStore {
         );
       });
       savedMatch.matrix = buildMatrixFromPlayers(savedMatch.players, savedMatch.matrix);
+      PART_IDS.forEach((pid) => {
+        if (savedMatch.parts[pid] && !Array.isArray(savedMatch.parts[pid].cardEvents)) {
+          savedMatch.parts[pid].cardEvents = [];
+        }
+      });
       this.state.match = savedMatch;
       this.syncScoreFromParts();
     } else {
@@ -492,12 +497,13 @@ export class SidelineStore {
       rivalHidden: this.state.ui.rivalHidden,
       teamVisible: this.state.ui.teamVisible,
       pendingSubs: Array.isArray(board.pendingSubs) ? board.pendingSubs : [],
+      cardEvents: Array.isArray(board.cardEvents) ? board.cardEvents : undefined,
       playerStatuses,
     });
   }
 
   _applySnapshot(board, snap) {
-    const { playerStatuses, pendingSubs, zones, overlays, rivalVisible, rivalHidden, teamVisible, ...boardFields } = snap || {};
+    const { playerStatuses, pendingSubs, cardEvents, zones, overlays, rivalVisible, rivalHidden, teamVisible, ...boardFields } = snap || {};
     Object.assign(board, boardFields);
     board.zones = Array.isArray(zones) ? zones : [];
     if (overlays && typeof overlays === 'object') {
@@ -508,6 +514,9 @@ export class SidelineStore {
     if (typeof teamVisible === 'boolean') this.state.ui.teamVisible = teamVisible;
     if (Array.isArray(board.pendingSubs) || Array.isArray(pendingSubs)) {
       board.pendingSubs = Array.isArray(pendingSubs) ? pendingSubs : [];
+    }
+    if (Array.isArray(board.cardEvents) || Array.isArray(cardEvents)) {
+      board.cardEvents = Array.isArray(cardEvents) ? cardEvents : [];
     }
     if (playerStatuses && typeof playerStatuses === 'object') {
       (this.state.match.players || []).forEach((p) => {
@@ -1505,8 +1514,35 @@ export class SidelineStore {
     this._persistPlayers();
 
     const part = this.getCurrentPart();
-    if (status === 'available' && this.state.ui.blueCardPrompt?.playerId === playerId) {
-      this.state.ui.blueCardPrompt = null;
+    const eventPart = part || this.state.match.parts[`part${this.state.match.clock?.period || 1}`];
+    if (status === 'available') {
+      PART_IDS.forEach((pid) => {
+        const pt = this.state.match.parts[pid];
+        if (pt && Array.isArray(pt.cardEvents)) {
+          pt.cardEvents = pt.cardEvents.filter((ev) => !(ev.playerId === playerId && ev.type === 'blue_card'));
+        }
+      });
+      if (this.state.ui.blueCardPrompt?.playerId === playerId) {
+        this.state.ui.blueCardPrompt = null;
+      }
+    }
+    if (status === 'blue_card' && eventPart) {
+      if (!Array.isArray(eventPart.cardEvents)) eventPart.cardEvents = [];
+      const liveSec = this.getLiveElapsedSec();
+      eventPart.cardEvents.push(
+        stampEntity(
+          {
+            type: 'blue_card',
+            playerId,
+            playerName: p.name,
+            dorsal: p.dorsal ?? p.number,
+            partId: eventPart.id,
+            elapsedSec: Math.max(0, liveSec),
+            minute: Math.max(1, Math.ceil((liveSec || 60) / 60)),
+          },
+          this.state.match.team_id
+        )
+      );
     }
     if ((status === 'blue_card' || status === 'injured') && part && tokenId) {
       if (status === 'blue_card') part.blueCardOriginPart = part.id;
@@ -1926,6 +1962,7 @@ export class SidelineStore {
     if (!part) return null;
     const liveSec = this.getLiveElapsedSec();
     const min = minute !== null && minute !== '' ? Number(minute) : Math.max(1, Math.ceil((liveSec || 60) / 60));
+    const goalElapsedSec = minute !== null && minute !== '' ? Math.max(0, (min - 1) * 60) : Math.max(0, liveSec);
     const player = playerId ? this.getPlayerById(playerId) : null;
     const goal = stampEntity(
       {
@@ -1933,6 +1970,7 @@ export class SidelineStore {
         playerId: team === 'home' ? player?.id || null : null,
         playerName: team === 'home' ? player?.name || 'Gol' : this.state.match.rival.name,
         minute: min,
+        elapsedSec: goalElapsedSec,
       },
       this.state.match.team_id
     );

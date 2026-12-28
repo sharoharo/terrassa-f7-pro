@@ -2273,5 +2273,342 @@ body:has(#play-editor-bar.is-editing:not([hidden])) .layer-toast {
   .rail-overlay-tab span { font-size: 7.5px; letter-spacing: 0.02em; }
 }
 
+/* ==========================================================================
+   Segmented Match Progress Bar (P1 | P2 | P3 | P4) & Icon-Only Draw Tools
+   ========================================================================== */
+
+/* Slightly wider rail so icon-only drawing buttons have comfy 40–44px targets */
+:root { --rail-w: 48px; }
+@media (min-width: 700px) {
+  :root { --rail-w: 54px; }
+}
+
+/* Top bar compact vertical spacing so progress bar adds almost zero height */
+.grid-top {
+  padding: calc(3px + var(--safe-t)) calc(6px + var(--safe-r)) 3px calc(6px + var(--safe-l));
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.match-progress-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 18px;
+  padding: 0 2px;
+  transition: opacity 160ms ease;
+}
+.match-progress-bar.is-pizarra-mode {
+  opacity: 0.72;
+}
+
+.mp-segments {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+  flex: 1 1 auto;
+  min-width: 0;
+  align-items: center;
+}
+
+.mp-seg {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  height: 16px;
+  padding: 0;
+  border-radius: 999px;
+  background: transparent;
+  cursor: pointer;
+  min-width: 0;
+}
+.mp-seg:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px rgba(250, 204, 21, 0.75);
+}
+
+.mp-seg-track {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 7px;
+  border-radius: 999px;
+  background: rgba(8, 16, 22, 0.68);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  overflow: hidden;
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.45);
+}
+.mp-seg.is-current .mp-seg-track {
+  border-color: rgba(255, 255, 255, 0.34);
+}
+
+.mp-seg-fill {
+  position: relative;
+  display: block;
+  height: 100%;
+  width: 0%;
+  border-radius: 999px;
+  transition: width 260ms linear, background 200ms ease, opacity 200ms ease;
+}
+
+/* Completed segment: solid emerald green */
+.mp-seg.is-completed .mp-seg-fill {
+  background: linear-gradient(180deg, #4ade80 0%, #16a34a 100%);
+}
+
+/* Active running segment: modern gradient + subtle pulsing leading edge */
+.mp-seg.is-running .mp-seg-fill {
+  background: linear-gradient(90deg, #16a34a 0%, #22c55e 65%, #86efac 100%);
+  box-shadow: 0 0 8px rgba(74, 222, 128, 0.55);
+}
+.mp-seg.is-running .mp-seg-fill::after {
+  content: '';
+  position: absolute;
+  top: -1px;
+  right: -1px;
+  bottom: -1px;
+  width: 6px;
+  border-radius: 999px;
+  background: #dcfce7;
+  box-shadow: 0 0 8px rgba(220, 252, 231, 0.95);
+  animation: mpEdgePulse 1.35s ease-in-out infinite;
+}
+
+/* Active paused segment: warm amber tone / slightly reduced opacity */
+.mp-seg.is-paused .mp-seg-fill {
+  background: linear-gradient(90deg, #f59e0b 0%, #facc15 100%);
+  opacity: 0.78;
+}
+
+/* Overtime / time reached without auto-pause: 100% glowing amber-green */
+.mp-seg.is-overtime .mp-seg-fill {
+  background: linear-gradient(90deg, #22c55e 0%, #facc15 100%);
+  animation: mpOvertimePulse 1.1s ease-in-out infinite;
+}
+.mp-seg.is-overtime .mp-seg-track {
+  border-color: rgba(250, 204, 21, 0.85);
+}
+
+/* Pending segment: dark translucent */
+.mp-seg.is-pending .mp-seg-track {
+  background: rgba(8, 16, 22, 0.48);
+  border-color: rgba(255, 255, 255, 0.10);
+}
+
+.mp-seg-bar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+}
+
+/* Tiny P1..P4 micro-label placed cleanly before the track so event markers never overlap */
+.mp-seg-lbl {
+  font-family: var(--font-display);
+  font-size: 8.5px;
+  font-weight: 900;
+  line-height: 1;
+  color: rgba(255, 255, 255, 0.62);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.85);
+  pointer-events: none;
+  letter-spacing: 0.02em;
+  flex-shrink: 0;
+}
+.mp-seg.is-completed .mp-seg-lbl,
+.mp-seg.is-current .mp-seg-lbl {
+  color: #f8fafc;
+}
+
+/* Event markers positioned along each segment */
+.mp-marker {
+  position: absolute;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 3;
+  pointer-events: auto;
+}
+.mp-marker.is-goal_team,
+.mp-marker.is-goal_rival {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--mk, #ef4444);
+  border: 1px solid #fff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.75);
+}
+.mp-marker.is-blue_card {
+  width: 5px;
+  height: 8px;
+  border-radius: 1.5px;
+  background: #38bdf8;
+  border: 1px solid #e0f2fe;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.75);
+}
+
+/* Compact readout + TEST pill + Fin parte button */
+.mp-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+.mp-test-pill {
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: rgba(249, 115, 22, 0.24);
+  border: 1px solid rgba(251, 146, 60, 0.65);
+  color: #fed7aa;
+  font-family: var(--font-display);
+  font-size: 8.5px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  line-height: 1.15;
+}
+.mp-readout {
+  font-family: var(--font-display);
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  color: rgba(241, 245, 249, 0.90);
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+.mp-readout.is-pizarra {
+  color: #fde68a;
+  font-size: 9.5px;
+  letter-spacing: 0.05em;
+}
+.mp-end-btn {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--btn-amber);
+  color: #0f172a;
+  border: 1px solid rgba(254, 240, 138, 0.8);
+  font-family: var(--font-display);
+  font-size: 9.5px;
+  font-weight: 900;
+  line-height: 1.25;
+  box-shadow: 0 2px 6px rgba(234, 179, 8, 0.4);
+  white-space: nowrap;
+}
+.mp-end-btn[hidden] { display: none; }
+
+@keyframes mpEdgePulse {
+  0%, 100% { opacity: 0.95; transform: scaleX(1); }
+  50% { opacity: 0.42; transform: scaleX(1.35); }
+}
+@keyframes mpOvertimePulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.62; }
+}
+
+@media (max-width: 440px) {
+  .match-progress-bar { gap: 4px; }
+  .mp-segments { gap: 3px; }
+  .mp-seg-track { height: 6.5px; }
+  .mp-seg-lbl { display: none; }
+  .mp-readout { font-size: 9.5px; }
+  .mp-test-pill { font-size: 7.5px; padding: 0 3px; }
+  .mp-end-btn { font-size: 9px; padding: 1px 5px; }
+}
+
+/* ---- Clean Icon-Only Left-Rail Annotation Buttons (40–44px touch targets) ---- */
+.rail-draw-group {
+  width: 44px;
+  padding: 3px 2px;
+  gap: 3px;
+}
+.rail-tool-btn.is-icon-only {
+  width: 40px;
+  height: 40px;
+  min-height: 40px;
+  padding: 0;
+  border-radius: 9px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.rail-tool-btn.is-icon-only .rail-ico-tool {
+  width: 21px;
+  height: 21px;
+}
+.rail-tool-btn.is-icon-only.is-active {
+  background: var(--btn-amber);
+  color: #0f172a;
+  border-color: rgba(254, 240, 138, 0.8);
+  box-shadow: 0 2px 10px rgba(234, 179, 8, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.45);
+}
+.rail-tool-btn.is-icon-only.is-active svg {
+  stroke: #0f172a;
+  color: #0f172a;
+}
+.rail-lock-btn {
+  width: 34px;
+  height: 34px;
+}
+
+@media (min-width: 700px) {
+  .rail-draw-group {
+    width: 48px;
+    padding: 4px 3px;
+  }
+  .rail-tool-btn.is-icon-only {
+    width: 42px;
+    height: 44px;
+    min-height: 44px;
+  }
+  .rail-tool-btn.is-icon-only .rail-ico-tool {
+    width: 22px;
+    height: 22px;
+  }
+}
+
+@media (max-height: 760px) {
+  .rail-tool-btn.is-icon-only {
+    height: 36px;
+    min-height: 36px;
+  }
+}
+
+@media (max-height: 660px) {
+  .rail-draw-group {
+    width: 38px;
+    padding: 2px;
+    gap: 2px;
+  }
+  .rail-tool-btn.is-icon-only {
+    width: 34px;
+    height: 30px;
+    min-height: 30px;
+    border-radius: 7px;
+  }
+  .rail-tool-btn.is-icon-only .rail-ico-tool {
+    width: 17px;
+    height: 17px;
+  }
+  .rail-lock-btn {
+    width: 26px;
+    height: 26px;
+  }
+}
+
+/* Push toast slightly lower to clear slim match progress bar */
+.layer-toast {
+  top: calc(66px + var(--safe-t));
+}
+body:has(#play-editor-bar:not([hidden])) .layer-toast {
+  top: calc(114px + var(--safe-t));
+}
+body:has(#play-editor-bar.is-editing:not([hidden])) .layer-toast {
+  top: calc(134px + var(--safe-t));
+}
+
+
 
 

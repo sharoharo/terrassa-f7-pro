@@ -9,12 +9,12 @@
 import { icon } from './icons.js';
 
 const LEFT_DRAW_TOOLS = [
-  { id: 'zone',     icon: 'grid',     label: 'Zona' },
-  { id: 'freehand', icon: 'freehand', label: 'Libre' },
-  { id: 'dashed',   icon: 'dashed',   label: 'Discont.' },
-  { id: 'curve',    icon: 'curve',    label: 'Curva' },
-  { id: 'line',     icon: 'line',     label: 'Flecha' },
-  { id: 'move',     icon: 'move',     label: 'Mover' },
+  { id: 'zone',     icon: 'grid',     label: 'Zona',       title: 'Dibujar zona sombreada' },
+  { id: 'freehand', icon: 'freehand', label: 'Trazo libre', title: 'Anotación a mano alzada (Libre)' },
+  { id: 'dashed',   icon: 'dashed',   label: 'Discontinua', title: 'Flecha discontinua (desmarque / pase)' },
+  { id: 'curve',    icon: 'curve',    label: 'Curva',      title: 'Flecha curva' },
+  { id: 'line',     icon: 'line',     label: 'Flecha',     title: 'Flecha recta' },
+  { id: 'move',     icon: 'move',     label: 'Mover',      title: 'Mover fichas y trazos' },
 ];
 
 const LEFT_PHASES = [
@@ -52,14 +52,13 @@ export function renderLeftRail(container, store) {
     (t) => `
       <button
         type="button"
-        class="rail-tool-btn ${activeTool === t.id ? 'is-active' : ''}"
+        class="rail-tool-btn is-icon-only ${activeTool === t.id ? 'is-active' : ''}"
         data-action="tool:${t.id}"
-        title="${t.label}"
+        title="${t.title}"
         aria-label="${t.label}"
         ${locked ? 'disabled' : ''}
       >
-        ${icon(t.icon, 'rail-ico')}
-        <span class="rail-vlabel">${t.label}</span>
+        ${icon(t.icon, 'rail-ico rail-ico-tool')}
       </button>
     `
   ).join('');

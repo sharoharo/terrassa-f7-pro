@@ -21,6 +21,7 @@ import { renderTokensLayer } from './layers/tokensLayer.js';
 import { renderPopovers } from './hud/popovers.js';
 import { renderPlayEditorBar } from './hud/playEditorBar.js';
 import { renderTopBar, updateClockOnly } from './hud/topBar.js';
+import { updateMatchProgressOnly } from './hud/matchProgressBar.js';
 import { renderLeftRail, renderRightRail } from './hud/sideRails.js';
 import { renderBottomDocks } from './hud/bottomDocks.js';
 import { renderDrawer } from './hud/drawers.js';
@@ -284,6 +285,7 @@ function render(reason = 'update') {
 
   if (reason === 'timerTick') {
     updateClockOnly(store.getLiveElapsedSec());
+    updateMatchProgressOnly(store);
     return;
   }
 
@@ -662,6 +664,12 @@ document.addEventListener('click', async (e) => {
   }
   if (act === 'timer:toggle') { store.toggleTimer(); return; }
   if (act === 'timer:reset') { store.resetTimer(); toast('Reloj reiniciado'); return; }
+  if (act === 'period:end') {
+    const res = store.endPeriod();
+    clearPeriodEndBanner();
+    toast(res.isFinal ? 'Partido finalizado' : `Parte ${res.period} cerrada · P${res.nextPeriod} lista`);
+    return;
+  }
   if (act === 'history:undo') { if (!store.undo()) toast('Nada que deshacer'); return; }
   if (act === 'history:redo') { if (!store.redo()) toast('Nada que rehacer'); return; }
 
@@ -1529,6 +1537,7 @@ document.addEventListener('visibilitychange', () => {
   if (!document.hidden) {
     wakeLock.handleVisibilityChange();
     updateClockOnly(store.getLiveElapsedSec());
+    updateMatchProgressOnly(store);
     handlePeriodEndCheck();
   }
 });
@@ -1536,6 +1545,7 @@ document.addEventListener('visibilitychange', () => {
 window.setInterval(() => {
   if (store.state.match.clock?.running) {
     updateClockOnly(store.getLiveElapsedSec());
+    updateMatchProgressOnly(store);
     handlePeriodEndCheck();
   }
 }, 250);
