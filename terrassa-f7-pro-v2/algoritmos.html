@@ -255,23 +255,25 @@ total    = posBonus + (keySkill × 1.15) + (matriz × 0.35) + (fairness × 0.35)
       <ul>
         <li><code>TRR</code>: % de sugerencias con respuesta (<code>applied + dismissed + undone_4s</code>).</li>
         <li><code>TAR</code>: % de sugerencias aplicadas.</li>
-        <li><code>NCR</code>: % de sugerencias descartadas (ruido).</li>
-        <li><code>VSR</code>: % de comandos de voz ejecutados con éxito.</li>
+        <li><code>noiseRate</code>: % de sugerencias descartadas (ruido).</li>
+        <li><code>NCR</code>: % real de convocados que alcanzan o pueden alcanzar el mín. de 2 partes.</li>
+        <li><code>VSR</code>: % de comandos de voz ejecutados con éxito (separado del <code>IIT</code> para que el ruido de grada no hunda el índice).</li>
         <li><code>TTD</code>: latencia media de voz en milisegundos.</li>
       </ul>
-      <pre>IIT = clamp(0..100, TAR×0.42 + TRR×0.20 + VSR×0.23 + (100 - NCR)×0.15 - min(20, undone_4s × 5))</pre>
-      <p><strong>Cooldown adaptativo (+50%):</strong> si en la parte activa hay ≥2 alertas suaves y ≥60% se descartan, el intervalo anti-spam pasa de <code>25 s</code> a <code>37.5 s</code>.</p>
+      <pre>IIT = clamp(0..100, TAR×0.35 + TRR×0.20 + NCR×0.30 + (100 - noiseRate)×0.15 - min(20, undone_4s × 5))</pre>
+      <p><strong>Cooldown adaptativo (+50%):</strong> si en la parte activa hay ≥2 alertas suaves y ≥60% se descartan, el intervalo anti-spam pasa de <code>25 s</code> a <code>38 s</code> (redondeado a entero). Nunca afecta a alertas <code>critical</code>.</p>
     </section>
 
     <section class="card" id="voz">
       <h2>6. Asistente de Voz y Consulta «¿Qué hago?» <code>voiceCommands.js</code></h2>
-      <p>Las consultas y alertas críticas siempre tienen prioridad sobre alertas suaves (<code>critical &gt; query &gt; soft</code>), interrumpen la locución anterior y pausan el micrófono con <code>+300 ms</code> de margen anti-eco.</p>
+      <p>Las alertas críticas (<code>period_end</code>, <code>blue_card</code>, <code>injured</code>, <code>red_card</code>) nunca son tapadas por <code>rival_change</code>. Orden: <code>critical &gt; query &gt; soft</code>, con <code>+300 ms</code> de margen anti-eco.</p>
       <div class="mini-box">
         <strong>Flujo al decir «¿qué hago?» (o «¿qué me recomiendas?», «consejo», «analiza el rival»):</strong>
         <ol>
-          <li>Si hay una alerta/propuesta activa (incluyendo análisis reactivo del rival), la lee en voz alta con la acción y jugada sugerida.</li>
-          <li>Si no hay alertas pero <code>strategyEngine</code> detecta un desajuste táctico concreto (<code>hasActionableDelta === true</code>), lee esa recomendación.</li>
-          <li>Si no hay ninguna propuesta ni desajuste relevante, responde literalmente: <code>«Nada.»</code></li>
+          <li>Si hay una alerta crítica o propuesta activa, la lee en voz alta con la acción sugerida.</li>
+          <li>Si no hay alertas pero <code>strategyEngine</code> detecta un desajuste concreto (<code>hasActionableDelta === true</code>), lee esa recomendación.</li>
+          <li>Si hay jugadores bajo el mínimo de 2 partes en tramos avanzados (<code>P2+</code> o imposibilidad), devuelve un aviso corto de control normativo.</li>
+          <li>Solo si no hay alertas ni riesgos normativos pendientes responde literalmente: <code>«Nada.»</code></li>
         </ol>
       </div>
     </section>

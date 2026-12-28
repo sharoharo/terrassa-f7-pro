@@ -281,7 +281,7 @@ function buildHistoryTab(store) {
               <button type="button" class="icon-btn-xs is-danger" data-action="history:delete:${r.id}" title="Eliminar acta">${icon('trash', 'hud-ico-xs')}</button>
             </div>
             <p class="muted-xs">${escapeHtml(r.date)} · ${formatDurationShort(r.periodDurationSec)}/parte · Parciales: ${r.periodScores.map((ps) => `${ps.home}-${ps.away}`).join(' | ')}</p>
-            <p class="muted-xs">IIT <strong>${r.metrics.IIT}</strong> · TRR ${r.metrics.TRR}% · TAR ${r.metrics.TAR}% · NCR ${r.metrics.NCR}% · VSR ${r.metrics.VSR}%</p>
+            <p class="muted-xs">IIT <strong>${r.metrics.IIT}</strong> · TRR ${r.metrics.TRR}% · TAR ${r.metrics.TAR}% · Ruido ${r.metrics.noiseRate ?? 0}% · NCR ${r.metrics.NCR}% · VSR ${r.metrics.VSR}%</p>
           </article>
         `
         )
@@ -370,11 +370,12 @@ function buildDataTab(store) {
           <div class="metric-box"><strong>${metrics.IIT}</strong><span>IIT / 100</span></div>
           <div class="metric-box"><strong>${metrics.TRR}%</strong><span>TRR</span></div>
           <div class="metric-box"><strong>${metrics.TAR}%</strong><span>TAR</span></div>
+          <div class="metric-box"><strong>${metrics.noiseRate}%</strong><span>Ruido</span></div>
+          <div class="metric-box"><strong>${metrics.NCR}%</strong><span>NCR norm.</span></div>
+          <div class="metric-box"><strong>${metrics.VSR}%</strong><span>VSR voz</span></div>
           <div class="metric-box"><strong>${metrics.TTD}ms</strong><span>TTD</span></div>
-          <div class="metric-box"><strong>${metrics.NCR}%</strong><span>NCR</span></div>
-          <div class="metric-box"><strong>${metrics.VSR}%</strong><span>VSR</span></div>
         </div>
-        <p class="muted-xs">Eventos: <strong>${metrics.totalEvents}</strong> · Aplicadas: <strong>${metrics.applied}</strong> · Descartadas: <strong>${metrics.dismissed}</strong> · Deshechas &lt;4s: <strong>${metrics.undone4s}</strong>.</p>
+        <p class="muted-xs">Eventos: <strong>${metrics.totalEvents}</strong> · Aplicadas: <strong>${metrics.applied}</strong> · Descartadas: <strong>${metrics.dismissed}</strong> · Deshechas &lt;4s: <strong>${metrics.undone4s}</strong> · Riesgo mín. 2p: <strong>${metrics.normativeAtRisk || 0}</strong>.</p>
       </div>
 
       <div class="cfg-card">

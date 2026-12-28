@@ -9,6 +9,7 @@
  */
 
 import { suggestBlueCardReplacement, buildPlayedCountsBeforePart } from '../engines/lineupEngine.js';
+import { getConcededStreakPlan } from '../engines/strategyEngine.js';
 import { speechTemplates } from './speechTemplates.js';
 
 export function evaluateMatchAutomations({
@@ -90,28 +91,25 @@ export function evaluateMatchAutomations({
   }
 
   // 3. Racha de goles en contra (2+ consecutivos rival o ≥2 recibidos en la parte actual)
+  //    Fuente única de verdad compartida con `strategyEngine.getConcededStreakPlan`.
   const lastTwo = events.slice(-2);
   const consecutiveAway = lastTwo.length === 2 && lastTwo.every((ev) => ev.team === 'away');
   const partAwayCount = (part?.goals || []).filter((g) => g.team === 'away').length;
   if (consecutiveAway || partAwayCount >= 2) {
     const id = `conceded_streak_${periodNum}_${events.length}`;
     if (!dismissedIds.has(id)) {
+      const diff = (match.score?.team || 0) - (match.score?.rival || 0);
+      const plan = getConcededStreakPlan({ diff, periodNum, objective: match.objective || 'win' });
       suggestions.push({
         id,
         trigger: 'conceded_streak',
         priority: 'high',
-        headline: 'Racha en contra · Cerrar carril central',
-        detail: '2+ goles recibidos: pasar a 3-2-1 y activar bloque DEF con vigilancias.',
-        speech: speechTemplates.concededStreak(),
-        applyPayload: {
-          formationId: '3-2-1',
-          phaseId: 'DEF',
-          overlayBlock: true,
-          overlayPress: false,
-          overlayLanes: false,
-        },
+        headline: `Racha en contra · ${plan.headline}`,
+        detail: plan.detail,
+        speech: plan.speech,
+        applyPayload: plan.applyPayload,
         actionType: 'apply_strategy',
-        actionLabel: 'Aplicar 3-2-1 DEF',
+        actionLabel: plan.actionLabel,
       });
     }
   }

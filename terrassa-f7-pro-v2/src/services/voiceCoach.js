@@ -6,9 +6,9 @@
  * - Pausa `SpeechRecognition` mientras habla `speechSynthesis` + **300 ms de margen**.
  */
 
-import { getSoftCooldownMultiplier } from './tacticalMetrics.js';
+import { getRoundedSoftCooldownSec } from './tacticalMetrics.js';
 
-const BASE_SOFT_COOLDOWN_MS = 25000;
+const BASE_SOFT_COOLDOWN_SEC = 25;
 const ECHO_MARGIN_MS = 300;
 
 const PRIORITY_RANK = {
@@ -32,9 +32,12 @@ export class VoiceCoach {
     this.supported = typeof window !== 'undefined' && 'speechSynthesis' in window;
   }
 
+  getSoftCooldownSec() {
+    return getRoundedSoftCooldownSec(this.getTelemetry(), this.getPeriod(), BASE_SOFT_COOLDOWN_SEC);
+  }
+
   getSoftCooldownMs() {
-    const mult = getSoftCooldownMultiplier(this.getTelemetry(), this.getPeriod());
-    return Math.round(BASE_SOFT_COOLDOWN_MS * mult);
+    return this.getSoftCooldownSec() * 1000;
   }
 
   say(text, { priority = 'soft', key = null, force = false } = {}) {
@@ -51,7 +54,7 @@ export class VoiceCoach {
       if (settings.explainMode && settings.muteInExplain && !isQuery && !isCritical) return false;
     }
 
-    // Adaptive anti-spam cooldown for soft alerts (+50% when >=60% dismissed in current period)
+    // Adaptive anti-spam cooldown for soft alerts ONLY (critical and query bypass completely)
     if (priority === 'soft' && key) {
       const lastAt = this.cooldowns.get(key) || 0;
       const cooldownMs = this.getSoftCooldownMs();

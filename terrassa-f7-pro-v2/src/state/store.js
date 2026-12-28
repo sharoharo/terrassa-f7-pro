@@ -18,6 +18,7 @@ import {
   buildPlayedCountsBeforePart,
   evaluateMatchWarnings,
   generateLineup,
+  getPlayersAtMinPeriodsRisk,
   suggestBlueCardReplacement,
 } from '../engines/lineupEngine.js';
 import { createSeedPlaybook, mergeMissingSeedPlays, resolvePlayToLineup } from '../engines/playbookEngine.js';
@@ -2034,30 +2035,40 @@ export class SidelineStore {
 
   getActiveAutomations() {
     const list = getAutomationsList(this.state, this.getLiveElapsedSec());
+    const hasCritical = list.some((s) => s.priority === 'critical');
     const rivalProp = this.state.ui.lastRivalAnalysis?.proposal;
     const dismissed = this.state.ui.dismissedSuggestionIds || [];
-    if (rivalProp && !dismissed.includes(rivalProp.id)) {
+    if (rivalProp && !dismissed.includes(rivalProp.id) && !hasCritical) {
       list.push(rivalProp);
-      const rank = { critical: 3, high: 2, soft: 1 };
-      list.sort((a, b) => (rank[b.priority] || 0) - (rank[a.priority] || 0));
     }
+    const rank = { critical: 3, high: 2, soft: 1 };
+    list.sort((a, b) => (rank[b.priority] || 0) - (rank[a.priority] || 0));
     return list;
   }
 
   /**
    * Respuesta directa del asistente cuando el entrenador pregunta "¿qué hago?" por voz.
-   * Si no hay ninguna propuesta activa ni desajuste táctico concreto, responde literalmente "Nada.".
+   * - Prioridad 1: alertas críticas (`period_end`, `blue_card`, `injury`, `red_card`).
+   * - Prioridad 2: resto de automatizaciones y análisis reactivo del rival.
+   * - Prioridad 3: desajuste táctico concreto del `strategyEngine`.
+   * - Prioridad 4: control normativo si hay jugadores en riesgo de no cumplir el mín. de partes en tramos avanzados.
+   * - Solo responde literalmente "Nada." si no hay alertas ni riesgos normativos pendientes.
    */
   getAssistantAdviceForVoice() {
     const automations = this.getActiveAutomations();
     if (automations.length > 0) {
-      const top = automations[0];
+      const critical = automations.find((a) => a.priority === 'critical');
+      const top = critical || automations[0];
       return {
         hasProposal: true,
         speech: top.speech || `${top.headline}. ${top.detail || ''}`.trim(),
         suggestion: top,
       };
     }
+
+    const periodNum = this.state.mode?.startsWith('part')
+      ? Number(this.state.mode.replace('part', ''))
+      : (this.state.match.clock?.period || 1);
 
     const rec = computeStrategyRecommendation({
       scores: this.getTotalScores(),
@@ -2084,6 +2095,32 @@ export class SidelineStore {
           detail: `${rec.recommendedFormation} · ${rec.recommendedPhase}`,
           applyPayload: rec.applyPayload,
           actionType: 'apply_strategy',
+        },
+      };
+    }
+
+    // Normative compliance guard in advanced periods (P2+ or urgent impossibility in any period)
+    const normRisk = getPlayersAtMinPeriodsRisk({
+      parts: this.state.match.parts,
+      players: this.state.match.players,
+      rules: this.state.match.competitionRules,
+      currentPeriod: periodNum,
+    });
+    const urgentRisk = normRisk.atRisk.filter((r) => r.cannotReach || periodNum >= 2);
+    if (urgentRisk.length > 0) {
+      const names = urgentRisk.slice(0, 2).map((r) => r.player.name).join(' y ');
+      const extra = urgentRisk.length > 2 ? ` y ${urgentRisk.length - 2} más` : '';
+      const msg = `Control de normativa: ${names}${extra} bajo el mínimo de ${normRisk.minReq} partes.`;
+      return {
+        hasProposal: true,
+        speech: msg,
+        suggestion: {
+          id: `norm_risk_${periodNum}_${urgentRisk.length}`,
+          trigger: 'normative_control',
+          priority: 'soft',
+          headline: 'Control de mínimo de partes',
+          detail: msg,
+          actionType: 'open_lineup',
         },
       };
     }

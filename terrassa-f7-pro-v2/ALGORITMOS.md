@@ -155,22 +155,26 @@ Cada acción de voz o sugerencia guarda un registro en `IndexedDB` (`matchTeleme
 |---|---|---|
 | `TRR` | Tasa de respuesta | `(applied + dismissed + undone_4s) / totalSuggestions × 100` |
 | `TAR` | Tasa de aceptación | `applied / totalSuggestions × 100` |
-| `NCR` | Tasa de descarte/ruido | `dismissed / totalSuggestions × 100` |
-| `VSR` | Éxito de voz | `voice_applied / voice_total × 100` |
+| `noiseRate` | Tasa de ruido / descarte | `dismissed / totalSuggestions × 100` |
+| `NCR` | Cumplimiento normativo real | `% de convocados elegibles que alcanzan o pueden alcanzar el mín. de 2 partes` |
+| `VSR` | Éxito de voz (separado del `IIT`) | `voice_applied / voice_total × 100` |
 | `TTD` | Latencia media de voz | media de `voiceLatencyMs` (ms) |
-| `IIT` | Índice de Impacto Táctico (`0–100`) | `clamp(0..100, TAR×0.42 + TRR×0.20 + VSR×0.23 + (100-NCR)×0.15 - min(20, undone_4s×5))` |
+| `IIT` | Índice de Impacto Táctico (`0–100`) | `clamp(0..100, TAR×0.35 + TRR×0.20 + NCR×0.30 + (100-noiseRate)×0.15 - min(20, undone_4s×5))` |
+
+*(Los fallos de captura de voz `VSR` por ruido de grada quedan separados del `IIT` para no hundir el índice táctico).*
 
 **Cooldown adaptativo anti-spam:**
-Si en la parte actual hay al menos `2` alertas suaves (`priority: 'soft'`) y **`>= 60%`** han sido descartadas (`dismissed`), el cooldown base de `25 s` sube un **+50%** (`37.5 s`).
+Si en la parte actual hay al menos `2` alertas suaves (`priority: 'soft'`) y **`>= 60%`** han sido descartadas (`dismissed`), el cooldown base de `25 s` sube un **+50%** y se redondea a entero (**`38 s`**). Nunca afecta a alertas `critical`.
 
 ---
 
 ## 6. Asistente de Voz y Consulta *"¿Qué hago?"* (`voiceCoach.js` + `voiceCommands.js`)
 
-- **Cola de prioridades**: `critical (3) > query (2) > soft (1)`. Las críticas y las consultas interrumpen cualquier locución previa y saltan el cooldown.
+- **Cola de prioridades**: `critical (3) > query (2) > soft (1)`. Las alertas críticas (`period_end`, `blue_card`, `injured`, `red_card`) nunca son tapadas ni sustituidas por `rival_change`.
 - **Anti-eco**: mientras habla `speechSynthesis`, se pausa `SpeechRecognition` con `+300 ms` de margen al finalizar.
 - **Intención *"¿qué hago?"*** (también *"que me recomiendas"*, *"dame un consejo"*, *"analiza el rival"*):
-  1. Llama a `store.getAssistantAdviceForVoice()`.
-  2. Si existe alguna automatización o análisis reactivo del rival pendiente, lo lee en voz alta de forma breve y accionable.
-  3. Si no hay automatizaciones pero `strategyEngine` detecta un desajuste concreto (`hasActionableDelta === true`), lee ese ajuste y la mejor jugada contra el rival.
-  4. **Si no tiene ninguna propuesta válida**, responde literalmente **`"Nada."`** (tanto en voz como en el toast `Asistente: Nada`).
+  1. Prioridad 1: alerta crítica activa (`period_end`, `blue_card`, `injury`, `red_card`).
+  2. Prioridad 2: resto de automatizaciones (`conceded_streak`, `rival_change`, `final_window`, `multi_threat`).
+  3. Prioridad 3: desajuste táctico concreto (`strategyEngine.hasActionableDelta === true`).
+  4. Prioridad 4: aviso corto de control normativo si hay jugadores en riesgo de no cumplir el mínimo de 2 partes en tramos avanzados (`P2+` o imposibilidad matemática).
+  5. **Solo responde literalmente `"Nada."`** cuando no hay alertas activas, ni desajustes tácticos, ni riesgos normativos pendientes.

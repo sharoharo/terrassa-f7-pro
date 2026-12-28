@@ -635,6 +635,7 @@ document.addEventListener('click', async (e) => {
   if (act === 'strategy:apply') {
     const { state } = store;
     import('./engines/strategyEngine.js').then(({ computeStrategyRecommendation }) => {
+      const hasStreak = store.getActiveAutomations().some((a) => a.trigger === 'conceded_streak');
       const rec = computeStrategyRecommendation({
         scores: store.getTotalScores(),
         mode: state.mode,
@@ -644,6 +645,7 @@ document.addEventListener('click', async (e) => {
         activeFormation: store.getActiveBoard().formationId,
         warningsCount: store.getWarnings().length,
         playbook: state.playbook,
+        concededStreak: hasStreak,
       });
       store.applyStrategyPayload(rec.applyPayload);
       store.recordTelemetry({ trigger: 'strategy:manual', priority: 'high', outcome: 'applied' });
@@ -655,6 +657,9 @@ document.addEventListener('click', async (e) => {
 
   // Formations & Rival (each rival change triggers a reactive analysis in ASSISTANT)
   const toastRivalAnalysis = () => {
+    const autos = store.getActiveAutomations();
+    const hasCritical = autos.some((a) => a.priority === 'critical');
+    if (hasCritical) return;
     const p = store.state.ui.lastRivalAnalysis?.proposal;
     if (p) {
       toast(`${p.headline} · ${p.actionLabel}`, { durationMs: 3000 });

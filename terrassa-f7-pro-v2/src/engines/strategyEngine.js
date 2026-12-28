@@ -29,6 +29,61 @@ const RIVAL_FORM_COUNTERS = {
   },
 };
 
+/**
+ * Fuente única de verdad ante racha de goles en contra (`conceded_streak`) o desventaja:
+ *   - En P4 perdiendo o `goal_diff` con -2+: prioriza REMONTADA (`2-2-2 T-OF`).
+ *   - En P1–P3 (o si aún queda margen): prioriza CONTENCIÓN (`3-2-1 DEF`) para frenar la racha.
+ */
+export function getConcededStreakPlan({ diff = 0, periodNum = 1, objective = 'win' } = {}) {
+  const isLateChase = (periodNum >= 4 && diff < 0) || (objective === 'goal_diff' && diff <= -2);
+  if (isLateChase) {
+    return {
+      mode: 'comeback',
+      formation: '2-2-2',
+      phase: 'T-OF',
+      priorityTag: 'REMONTADA',
+      headline: 'Presión alta y doble punta para acortar',
+      detail: 'Desventaja en tramo final: subir bloque con 2-2-2 y verticalidad tras robo.',
+      speech: 'Tramo final en contra. Recomiendo pasar a dos dos dos en transición ofensiva para remontar.',
+      actionLabel: 'Aplicar 2-2-2 T-OF',
+      adjustments: [
+        'Subir bloque con 2-2-2 para provocar pérdida en zona 1 rival.',
+        'Verticalidad inmediata tras robo atacando espalda de laterales.',
+      ],
+      applyPayload: {
+        formationId: '2-2-2',
+        phaseId: 'T-OF',
+        overlayBlock: false,
+        overlayPress: true,
+        overlayLanes: false,
+      },
+      confidence: 0.89,
+    };
+  }
+  return {
+    mode: 'contain',
+    formation: '3-2-1',
+    phase: 'DEF',
+    priorityTag: 'CONTENCIÓN',
+    headline: 'Frenar racha y cerrar carril central',
+    detail: '2+ goles recibidos: pasar a 3-2-1 y activar bloque DEF para estabilizar antes de atacar.',
+    speech: 'Racha en contra. Recomiendo pasar a tres dos uno y cerrar carril central.',
+    actionLabel: 'Aplicar 3-2-1 DEF',
+    adjustments: [
+      'Cerrar carril interior con 3-2-1 y vigilancias en bloque medio-bajo.',
+      'Asegurar primeros pases tras recuperación antes de volver a presionar alto.',
+    ],
+    applyPayload: {
+      formationId: '3-2-1',
+      phaseId: 'DEF',
+      overlayBlock: true,
+      overlayPress: false,
+      overlayLanes: false,
+    },
+    confidence: 0.87,
+  };
+}
+
 export function computeStrategyRecommendation({
   scores,
   mode,
@@ -38,6 +93,7 @@ export function computeStrategyRecommendation({
   activeFormation = '3-3',
   warningsCount = 0,
   playbook = [],
+  concededStreak = false,
 }) {
   const diff = (scores?.home || 0) - (scores?.away || 0);
   const periodNum = mode?.startsWith('part') ? Number(mode.replace('part', '')) : 1;
@@ -66,14 +122,14 @@ export function computeStrategyRecommendation({
       hasActionableDelta = true;
     }
     confidence = 0.84;
-  } else if (diff <= -2 || (diff < 0 && (periodNum >= 4 || objective === 'goal_diff'))) {
-    recommendedFormation = '2-2-2';
-    recommendedPhase = 'T-OF';
-    priorityTag = 'REMONTADA';
-    headline = 'Presión alta y doble punta para acortar';
-    adjustments.push('Subir bloque con 2-2-2 para provocar pérdida en zona 1 rival.');
-    adjustments.push('Verticalidad inmediata tras robo atacando espalda de laterales.');
-    confidence = 0.89;
+  } else if (concededStreak || diff <= -2 || (diff < 0 && (periodNum >= 4 || objective === 'goal_diff'))) {
+    const streakPlan = getConcededStreakPlan({ diff, periodNum, objective });
+    recommendedFormation = streakPlan.formation;
+    recommendedPhase = streakPlan.phase;
+    priorityTag = streakPlan.priorityTag;
+    headline = streakPlan.headline;
+    adjustments.push(...streakPlan.adjustments);
+    confidence = streakPlan.confidence;
     hasActionableDelta = true;
   } else if (diff >= 2 && periodNum >= 3 && objective !== 'goal_diff') {
     recommendedFormation = '3-2-1';

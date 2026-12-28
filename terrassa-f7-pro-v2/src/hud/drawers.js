@@ -25,7 +25,7 @@ import {
 } from '../data/defaults.js';
 import { rankPlaysForRival } from '../engines/playbookEngine.js';
 import { computeStrategyRecommendation } from '../engines/strategyEngine.js';
-import { getSoftCooldownMultiplier } from '../services/tacticalMetrics.js';
+import { getRoundedSoftCooldownSec } from '../services/tacticalMetrics.js';
 import { PART_IDS } from '../state/store.js';
 import { escapeHtml } from '../utils/ids.js';
 import { icon } from './icons.js';
@@ -157,7 +157,12 @@ function buildAssistantDrawer(store) {
   const activePart = store.getCurrentPart();
   const pendingSubs = activePart?.pendingSubs || [];
   const metrics = store.getTacticalMetrics();
-  const coolMult = getSoftCooldownMultiplier(state.telemetry || [], state.match.clock?.period || 1);
+  const coolSec = getRoundedSoftCooldownSec(state.telemetry || [], state.match.clock?.period || 1);
+  const hasCritical = automations.some((s) => s.priority === 'critical');
+  const visibleAutomations = hasCritical
+    ? automations.filter((s) => s.trigger !== 'rival_change')
+    : automations;
+  const hasStreak = automations.some((s) => s.trigger === 'conceded_streak');
 
   const rec = computeStrategyRecommendation({
     scores: store.getTotalScores(),
@@ -168,10 +173,11 @@ function buildAssistantDrawer(store) {
     activeFormation: store.getActiveBoard().formationId,
     warningsCount: warnings.length,
     playbook: state.playbook,
+    concededStreak: hasStreak,
   });
 
-  const autoHtml = automations.length
-    ? automations
+  const autoHtml = visibleAutomations.length
+    ? visibleAutomations
         .map(
           (sug) => `
           <div class="auto-sug-card prio-${sug.priority}">
@@ -265,12 +271,12 @@ function buildAssistantDrawer(store) {
     ${pendingHtml}
 
     <div class="metrics-strip">
-      <span class="pill-tag">TELEMETRÍA${coolMult > 1 ? ' · COOLDOWN +50%' : ''}</span>
+      <span class="pill-tag">TELEMETRÍA${coolSec > 25 ? ` · COOLDOWN ${coolSec} s` : ''}</span>
       <div class="metrics-grid compact">
         <div class="metric-box"><strong>${metrics.IIT}</strong><span>IIT</span></div>
         <div class="metric-box"><strong>${metrics.TRR}%</strong><span>TRR</span></div>
         <div class="metric-box"><strong>${metrics.TAR}%</strong><span>TAR</span></div>
-        <div class="metric-box"><strong>${metrics.TTD}ms</strong><span>TTD</span></div>
+        <div class="metric-box"><strong>${metrics.noiseRate}%</strong><span>Ruido</span></div>
         <div class="metric-box"><strong>${metrics.NCR}%</strong><span>NCR</span></div>
         <div class="metric-box"><strong>${metrics.VSR}%</strong><span>VSR</span></div>
       </div>

@@ -87,6 +87,10 @@ export function scorePlayerForSlot({
   };
 }
 
+export function isNaturalGK(player) {
+  return Boolean(player && (player.isGK || (player.primaryPos || player.primarySlot) === 'P'));
+}
+
 export function isPlayerSelectable(player, rules) {
   if (!player) return false;
   if (player.available === false) return false;
@@ -96,7 +100,66 @@ export function isPlayerSelectable(player, rules) {
 }
 
 /**
+ * Devuelve los jugadores convocados y seleccionables que ya no alcanzan o están
+ * en riesgo de no alcanzar el mínimo reglamentario de partes (`minPeriodsPerPlayer`).
+ */
+export function getPlayersAtMinPeriodsRisk({ parts, players, rules, currentPeriod = 1 }) {
+  const minReq = Number(rules?.minPeriodsPerPlayer ?? 2);
+  const totalPeriods = Number(rules?.periodsCount || 4);
+  if (minReq <= 0) return { compliant: 0, total: 0, atRisk: [], minReq, remaining: 0 };
+
+  const partList = ['part1', 'part2', 'part3', 'part4'].slice(0, totalPeriods);
+  const counts = {};
+  (players || []).forEach((p) => { counts[p.id] = 0; });
+
+  const safePeriod = Math.max(1, Math.min(totalPeriods, Number(currentPeriod) || 1));
+  // Count assigned parts up through totalPeriods (for planning compliance) and played up to currentPeriod (for feasibility)
+  const playedSoFar = {};
+  (players || []).forEach((p) => { playedSoFar[p.id] = 0; });
+
+  partList.forEach((pid, idx) => {
+    const part = parts?.[pid];
+    if (!part) return;
+    const seen = new Set((part.homeTokens || []).map((t) => t.playerId).filter(Boolean));
+    seen.forEach((id) => {
+      counts[id] = (counts[id] || 0) + 1;
+      if (idx + 1 <= safePeriod) playedSoFar[id] = (playedSoFar[id] || 0) + 1;
+    });
+  });
+
+  const remainingAfterCurrent = Math.max(0, totalPeriods - safePeriod);
+  const eligible = (players || []).filter((p) => isPlayerSelectable(p, rules));
+  const atRisk = [];
+  let compliant = 0;
+
+  eligible.forEach((p) => {
+    const planned = counts[p.id] || 0;
+    const played = playedSoFar[p.id] || 0;
+    const maxReachable = played + remainingAfterCurrent;
+    const isCompliant = planned >= minReq || (safePeriod < totalPeriods && maxReachable >= minReq && planned === 0 && safePeriod === 1);
+    const cannotReach = maxReachable < minReq;
+    const underPlanned = planned < minReq;
+    if (cannotReach || (safePeriod >= 2 && underPlanned)) {
+      atRisk.push({ player: p, played, planned, minReq, cannotReach });
+    } else if (isCompliant || !underPlanned) {
+      compliant += 1;
+    } else {
+      atRisk.push({ player: p, played, planned, minReq, cannotReach });
+    }
+  });
+
+  return {
+    compliant,
+    total: eligible.length,
+    atRisk,
+    minReq,
+    remaining: remainingAfterCurrent,
+  };
+}
+
+/**
  * Genera una alineación óptima y explicable para un tramo dado:
+ * 0) Portero natural fijado en `P` (salvo exclusión por estado/lesión/sanción)
  * 1) mínimo 2 partes, 2) primaryPos, 3) secondaryPos, 4) habilidad clave.
  */
 export function generateLineup({
@@ -138,7 +201,8 @@ export function generateLineup({
       .map((p) => {
         const played = Number(playedCounts[p.id] || 0);
         const need = Math.max(0, minReq - played);
-        // Priority #1: min periods (strictly dominates position bonuses when player is falling behind)
+        const gk = isNaturalGK(p);
+        // Priority #1: min periods (strictly dominates outfield position bonuses when player is falling behind)
         const minTier = need >= remainingPeriods ? 3 : need > 0 ? 2 : 0;
         const score = scorePlayerForSlot({
           player: p,
@@ -152,10 +216,14 @@ export function generateLineup({
           player: p,
           need,
           minTier,
+          gk,
           score,
         };
       })
       .sort((a, b) => {
+        // 0) Portero natural fijado en P (y jugadores de campo prioritarios fuera de P)
+        if (slot === 'P' && a.gk !== b.gk) return a.gk ? -1 : 1;
+        if (slot !== 'P' && a.gk !== b.gk) return a.gk ? 1 : -1;
         // 1) Mínimo de 2 partes (urgencia)
         if (b.minTier !== a.minTier) return b.minTier - a.minTier;
         if (b.need !== a.need) return b.need - a.need;

@@ -19,7 +19,7 @@ export function recordTelemetryEntry(state, storage, payload = {}) {
 }
 
 export function getMetricsSummary(state) {
-  return computeTacticalMetrics(state.telemetry || []);
+  return computeTacticalMetrics(state.telemetry || [], state.match);
 }
 
 export function getAutomationsList(state, liveElapsedSec) {

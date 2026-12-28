@@ -7,7 +7,7 @@ import { computeTacticalMetrics } from '../../services/tacticalMetrics.js';
 import { uuidv4 } from '../../utils/ids.js';
 
 export function buildMatchArchiveReport(match, telemetry = [], partIds = ['part1', 'part2', 'part3', 'part4']) {
-  const metrics = computeTacticalMetrics(telemetry);
+  const metrics = computeTacticalMetrics(telemetry, match);
   const periodScores = partIds.map((pid, idx) => {
     const p = match.parts?.[pid];
     const h = (p?.goals || []).filter((g) => g.team === 'home').length;
@@ -41,6 +41,7 @@ export function buildMatchArchiveReport(match, telemetry = [], partIds = ['part1
       TRR: metrics.TRR,
       TAR: metrics.TAR,
       TTD: metrics.TTD,
+      noiseRate: metrics.noiseRate,
       NCR: metrics.NCR,
       VSR: metrics.VSR,
     },
