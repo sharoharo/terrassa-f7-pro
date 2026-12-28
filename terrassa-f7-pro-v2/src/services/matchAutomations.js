@@ -8,7 +8,7 @@
  *   5. Fin de parte alcanzado (`elapsedSec >= periodDurationSec` y `!periodEndAnnounced`)
  */
 
-import { suggestBlueCardReplacement, buildPlayedCountsBeforePart } from '../engines/lineupEngine.js';
+import { suggestBlueCardReplacement, buildPlayedCountsBeforePart, suggestPeriod4BalanceSubs } from '../engines/lineupEngine.js';
 import { getConcededStreakPlan } from '../engines/strategyEngine.js';
 import { speechTemplates } from './speechTemplates.js';
 
@@ -114,7 +114,45 @@ export function evaluateMatchAutomations({
     }
   }
 
-  // 4. Últimos 90–120 s de partes 1–3 (en testMode 90 s: últimos 25 s)
+  // 4. Ventana de cambios en vivo en Parte 4 para equilibrar minutos
+  const p4WinEnabled = match.p4SubWindowEnabled !== false;
+  const p4Fraction = Number(match.p4SubWindowFraction ?? 0.5);
+  const p4TriggerSec = Math.round(durationSec * Math.max(0.15, Math.min(0.85, p4Fraction)));
+  const p4SubWin = String(match.competitionRules?.subWindows?.[3] || 'live_4');
+  if (
+    periodNum === 4 &&
+    p4WinEnabled &&
+    p4SubWin.startsWith('live') &&
+    part &&
+    liveElapsedSec >= p4TriggerSec &&
+    !match.periodEndAnnounced
+  ) {
+    const balance = suggestPeriod4BalanceSubs({
+      part,
+      allParts: match.parts,
+      players: match.players,
+      matrix: match.matrix,
+      rules: match.competitionRules,
+      maxSubs: 2,
+    });
+    const id = `p4_sub_window_${Math.round(p4Fraction * 100)}`;
+    if (balance.pairs.length > 0 && !dismissedIds.has(id)) {
+      const first = balance.pairs[0];
+      suggestions.push({
+        id,
+        trigger: 'p4_sub_window',
+        priority: 'high',
+        headline: `Ventana de cambios P4 (${Math.round(p4Fraction * 100)}%)`,
+        detail: `Equilibrar minutos: ${balance.summary}.`,
+        speech: `Ventana de cambios en Parte 4. Sugiero meter a ${first.inName} por ${first.outName} para equilibrar minutos.`,
+        balancePairs: balance.pairs,
+        actionType: 'apply_p4_balance',
+        actionLabel: balance.pairs.length > 1 ? `Aplicar ${balance.pairs.length} cambios P4` : `Meter a ${first.inName}`,
+      });
+    }
+  }
+
+  // 5. Últimos 90–120 s de partes 1–3 (en testMode 90 s: últimos 25 s)
   const windowThreshold = match.testMode ? 25 : 120;
   if (
     periodNum >= 1 &&
@@ -142,7 +180,7 @@ export function evaluateMatchAutomations({
     }
   }
 
-  // 5. 2+ rivales marcados con Peligro
+  // 6. 2+ rivales marcados con Peligro
   const threats = match.rival?.threats || [];
   if (threats.length >= 2) {
     const id = `threats_multi_${periodNum}_${threats.length}`;

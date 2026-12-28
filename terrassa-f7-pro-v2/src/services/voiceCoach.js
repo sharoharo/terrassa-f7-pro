@@ -17,19 +17,86 @@ const PRIORITY_RANK = {
   soft: 1,
 };
 
+function scoreSpanishVoice(v) {
+  if (!v || !v.lang) return -1;
+  const lang = v.lang.toLowerCase();
+  if (!lang.startsWith('es')) return -1;
+  const name = String(v.name || '').toLowerCase();
+  let score = lang.startsWith('es-es') ? 40 : 20;
+  if (/natural|neural|online.*natural|premium|enhanced|siri/.test(name)) score += 60;
+  if (/google/.test(name)) score += 32;
+  if (/monica|mónica|jorge|helena|lucia|lucía|paulina|diego|marisol|sabina|elvira|alvaro|álvaro|sofia|sofía/.test(name)) score += 26;
+  if (/compact|espeak|festival/.test(name)) score -= 40;
+  if (v.localService) score += 6;
+  return score;
+}
+
+export function listSpanishVoices() {
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return [];
+  try {
+    const raw = window.speechSynthesis.getVoices() || [];
+    return raw
+      .map((v) => ({ v, score: scoreSpanishVoice(v) }))
+      .filter((item) => item.score >= 0)
+      .sort((a, b) => b.score - a.score)
+      .map(({ v, score }) => ({
+        voiceURI: v.voiceURI,
+        name: v.name,
+        lang: v.lang,
+        localService: Boolean(v.localService),
+        tier: score >= 95 ? 'Natural' : score >= 60 ? 'Mejorada' : 'Estándar',
+      }));
+  } catch {
+    return [];
+  }
+}
+
+export function pickBestSpanishVoice(voices = [], preferredURI = '') {
+  if (!Array.isArray(voices) || voices.length === 0) return null;
+  if (preferredURI) {
+    const exact = voices.find((v) => v.voiceURI === preferredURI);
+    if (exact) return exact;
+  }
+  const scored = voices
+    .map((v) => ({ v, score: scoreSpanishVoice(v) }))
+    .filter((item) => item.score >= 0)
+    .sort((a, b) => b.score - a.score);
+  return scored[0]?.v || null;
+}
+
 export class VoiceCoach {
-  constructor({ getSettings, getTelemetry, getPeriod, onSpeakStart, onSpeakEnd } = {}) {
-    this.getSettings = getSettings || (() => ({ mode: 'alerts', muteInExplain: true, explainMode: false }));
+  constructor({ getSettings, getTelemetry, getPeriod, onSpeakStart, onSpeakEnd, onVoicesLoaded } = {}) {
+    this.getSettings = getSettings || (() => ({ mode: 'alerts', muteInExplain: true, explainMode: false, voiceURI: '', voiceRate: 0.98 }));
     this.getTelemetry = getTelemetry || (() => []);
     this.getPeriod = getPeriod || (() => 1);
     this.onSpeakStart = onSpeakStart || (() => {});
     this.onSpeakEnd = onSpeakEnd || (() => {});
+    this.onVoicesLoaded = onVoicesLoaded || (() => {});
     this.queue = [];
     this.speaking = false;
     this.lastSpokenText = '';
     this.cooldowns = new Map();
     this._endTimer = null;
     this.supported = typeof window !== 'undefined' && 'speechSynthesis' in window;
+    this._voices = [];
+
+    if (this.supported) {
+      this._refreshVoices();
+      if (typeof window.speechSynthesis.addEventListener === 'function') {
+        window.speechSynthesis.addEventListener('voiceschanged', () => {
+          this._refreshVoices();
+          this.onVoicesLoaded(listSpanishVoices());
+        });
+      }
+    }
+  }
+
+  _refreshVoices() {
+    try {
+      this._voices = window.speechSynthesis.getVoices() || [];
+    } catch {
+      this._voices = [];
+    }
   }
 
   getSoftCooldownSec() {
@@ -124,16 +191,20 @@ export class VoiceCoach {
       this._endTimer = null;
     }
 
+    const settings = this.getSettings();
+    const rate = Number(settings.voiceRate);
     const utter = new SpeechSynthesisUtterance(next.text);
     utter.lang = 'es-ES';
-    utter.rate = 1.06;
+    utter.rate = Number.isFinite(rate) ? Math.max(0.8, Math.min(1.3, rate)) : 0.98;
     utter.pitch = 1.0;
 
     try {
-      const voices = window.speechSynthesis.getVoices() || [];
-      const esVoice = voices.find((v) => v.lang?.toLowerCase().startsWith('es-es')) ||
-        voices.find((v) => v.lang?.toLowerCase().startsWith('es'));
-      if (esVoice) utter.voice = esVoice;
+      if (!this._voices.length) this._refreshVoices();
+      const chosen = pickBestSpanishVoice(this._voices, settings.voiceURI || '');
+      if (chosen) {
+        utter.voice = chosen;
+        utter.lang = chosen.lang || 'es-ES';
+      }
     } catch { /* noop */ }
 
     this.speaking = true;

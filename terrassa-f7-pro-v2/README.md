@@ -1,9 +1,16 @@
-# Terrassa F7 Pro — Sideline Tablet v2.6 (PWA)
+# Terrassa F7 Pro — Sideline Tablet v2.7 (PWA)
 
-Pizarra táctica avanzada y asistente de banquillo para Fútbol 7 (F7), 100 % offline-first (`IndexedDB` + `sw.js`), orientación **vertical permanente**, **rails externos CSS Grid**, **análisis reactivo del rival**, **bloqueo manual de roles (`🔒 Rol`)**, **voz `«¿qué hago?»`**, **12 jugadas multi-paso editables**, **adaptación automática por habilidades**, **zonas sombreadas**, **zoom de medio campo (`½`)**, notas giradas 180°, Wake Lock, matriz interactiva P1–P4, histórico y sync opcional con Supabase.
+Pizarra táctica avanzada y asistente de banquillo para Fútbol 7 (F7), 100 % offline-first (`IndexedDB` + `sw.js`), orientación **vertical permanente**, **rails externos CSS Grid**, **Limpiar pizarra (1 toque)**, **voz natural configurable**, **avisos por voz cada ¼ de parte**, **ventana de cambios en Parte 4**, **análisis reactivo del rival**, **bloqueo manual de roles (`🔒 Rol`)**, **voz `«¿qué hago?»`** y **12 jugadas multi-paso editables**.
 
 - **Manual de análisis y algoritmos**: [`algoritmos.html`](./algoritmos.html) *(imprimible/PDF y cacheado offline)* · [`ALGORITMOS.md`](./ALGORITMOS.md)
 - **Manual completo y checklist interactivo**: [`manual.html`](./manual.html) *(con casillas guardadas y botón Imprimir/PDF)* · [`MANUAL.md`](./MANUAL.md)
+
+## Novedades de `v2.7`
+- **Limpiar pizarra (1 toque + `Deshacer`)**: elimina flechas, zonas, conos, fases, capas, jugada activa y oculta al rival dejando solo los 7 jugadores locales.
+- **Campo base limpio**: quitadas las líneas verticales discontinuas (*tramlines*) para no confundir con la capa **`Carriles`**.
+- **Voz más natural (offline)**: priorización automática de voces `Natural`/`Neural`/`Enhanced`/`Google`, soporte `voiceschanged`, selector de voz del dispositivo, velocidad (`Lenta / Natural / Ágil`) y botón `Probar voz` en Ajustes.
+- **Avisos cada ¼ de parte por voz**: configurable en Ajustes (`25% / 50% / 75% / final`), p. ej. 20 min → `Parte 1: 5 min`, `10 min`, `15 min`, `final`.
+- **Ventana de cambios en vivo en Parte 4**: configurable (`33% / 50% / 65%` o desactivada) con sugerencias para equilibrar minutos respetando al portero natural y aplicando en 1 toque (`Deshacer` disponible).
 
 ## Novedades de `v2.6` (Análisis Reactivo del Rival, 🔒 Rol y «¿Qué hago?»)
 - **Jugadas etiquetadas contra el rival (`rankPlaysForRival`)**: filtro **`Vs <esquema>`** en `Jugadas` y sección **`JUGADAS RECOMENDADAS VS RIVAL`** en `ASSISTANT`.

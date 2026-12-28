@@ -10,6 +10,7 @@
  */
 
 import { APP_VERSION, COMPETITION_PROFILES, PERIOD_DURATION_PRESETS, PLAYER_STATUS_META, RIVAL_FORMATION_IDS } from '../data/defaults.js';
+import { listSpanishVoices } from '../services/voiceCoach.js';
 import { formatDurationShort } from '../state/store.js';
 import { escapeHtml } from '../utils/ids.js';
 import { icon } from '../hud/icons.js';
@@ -389,7 +390,39 @@ function buildDataTab(store) {
           <input type="checkbox" data-voice-mute-explain ${store.state.voice.muteInExplain ? 'checked' : ''} />
           <span>Silenciar alertas en Modo Explicación</span>
         </label>
-        <button type="button" class="btn-secondary full-w" data-action="drawer:voiceHelp">
+        <label class="cfg-switch">
+          <input type="checkbox" data-quarter-alerts ${store.state.voice.quarterAlertsEnabled !== false ? 'checked' : ''} />
+          <span>Avisar cada ¼ de parte por voz (25% / 50% / 75% / final)</span>
+        </label>
+        <p class="muted-xs" style="margin:-4px 0 2px;">En ${formatDurationShort(store.getPeriodDurationSec())}: <code>${[1, 2, 3].map((q) => {
+          const sec = Math.round((store.getPeriodDurationSec() * q) / 4);
+          return sec >= 60 && sec % 60 === 0 ? `${sec / 60} min` : sec >= 60 ? `${Math.floor(sec / 60)}m ${sec % 60}s` : `${sec}s`;
+        }).join(' · ')} · final</code></p>
+        <label class="cfg-switch">
+          <input type="checkbox" data-p4-subwin-enabled ${match.p4SubWindowEnabled !== false ? 'checked' : ''} />
+          <span>Ventana de cambios en vivo en Parte 4 (equilibrar minutos)</span>
+        </label>
+        <div class="chip-row" style="margin-top:2px;">
+          ${[0.33, 0.5, 0.65].map((fr) => `<button type="button" class="chip-btn sm-chip ${Math.abs(Number(match.p4SubWindowFraction ?? 0.5) - fr) < 0.05 ? 'is-active' : ''}" data-action="p4win:frac:${fr}">${Math.round(fr * 100)}%</button>`).join('')}
+        </div>
+        <label class="cfg-field" style="margin-top:6px;">
+          <span>Voz del asistente (dispositivo)</span>
+          <select data-voice-uri>
+            <option value="" ${!store.state.voice.voiceURI ? 'selected' : ''}>Automática (mejor voz natural en español)</option>
+            ${listSpanishVoices()
+              .map(
+                (v) => `<option value="${escapeHtml(v.voiceURI)}" ${store.state.voice.voiceURI === v.voiceURI ? 'selected' : ''}>${escapeHtml(v.name)} (${v.lang} · ${v.tier})</option>`
+              )
+              .join('')}
+          </select>
+        </label>
+        <div class="chip-row" style="margin-top:4px;">
+          <button type="button" class="chip-btn sm-chip ${Math.abs((store.state.voice.voiceRate || 0.98) - 0.88) < 0.04 ? 'is-active' : ''}" data-action="voice:rate:0.88">Lenta</button>
+          <button type="button" class="chip-btn sm-chip ${Math.abs((store.state.voice.voiceRate || 0.98) - 0.98) < 0.04 ? 'is-active' : ''}" data-action="voice:rate:0.98">Natural</button>
+          <button type="button" class="chip-btn sm-chip ${Math.abs((store.state.voice.voiceRate || 0.98) - 1.1) < 0.04 ? 'is-active' : ''}" data-action="voice:rate:1.10">Ágil</button>
+          <button type="button" class="btn-secondary sm-btn" data-action="voice:test">Probar voz</button>
+        </div>
+        <button type="button" class="btn-secondary full-w" style="margin-top:6px;" data-action="drawer:voiceHelp">
           ${icon('help', 'hud-ico-sm')}<span>Ver guía de comandos de voz</span>
         </button>
         <div class="chip-row" style="margin-top:6px;">

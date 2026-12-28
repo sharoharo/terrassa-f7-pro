@@ -383,3 +383,99 @@ export function buildPlayedCountsBeforePart(parts, beforeIndex) {
   }
   return { playedCounts: counts, lastBenchedIds };
 }
+
+/**
+ * Propone cambios en vivo durante la última parte (Parte 4) para equilibrar minutos:
+ * empareja suplentes con menos partes jugadas (priorizando bajo el mínimo)
+ * con jugadores de campo en cancha que acumulan más partes, respetando al portero natural.
+ */
+export function suggestPeriod4BalanceSubs({
+  part,
+  allParts,
+  players = [],
+  matrix = {},
+  rules = { minPeriodsPerPlayer: 2 },
+  maxSubs = 2,
+}) {
+  if (!part) return { pairs: [], summary: '' };
+  const minReq = Number(rules?.minPeriodsPerPlayer ?? 2);
+  const { playedCounts: beforeCounts } = buildPlayedCountsBeforePart(allParts, 3);
+  const onPitchTokens = (part.homeTokens || []).filter((t) => t.playerId);
+  const onPitchIds = new Set(onPitchTokens.map((t) => t.playerId));
+
+  // Total parts including current P4 start
+  const totalParts = (pid) => (beforeCounts[pid] || 0) + (onPitchIds.has(pid) ? 1 : 0);
+
+  const benchCandidates = players
+    .filter((p) => !onPitchIds.has(p.id) && isPlayerSelectable(p, rules))
+    .map((p) => ({
+      player: p,
+      played: beforeCounts[p.id] || 0,
+      need: Math.max(0, minReq - (beforeCounts[p.id] || 0)),
+      gk: isNaturalGK(p),
+    }))
+    .sort((a, b) => b.need - a.need || a.played - b.played);
+
+  if (!benchCandidates.length) return { pairs: [], summary: '' };
+
+  const outCandidates = onPitchTokens
+    .map((tok) => {
+      const p = players.find((pl) => pl.id === tok.playerId);
+      if (!p) return null;
+      return {
+        tok,
+        player: p,
+        played: totalParts(p.id),
+        gk: isNaturalGK(p),
+      };
+    })
+    .filter(Boolean)
+    .sort((a, b) => b.played - a.played);
+
+  const pairs = [];
+  const usedOutIds = new Set();
+  const usedInIds = new Set();
+
+  for (const cand of benchCandidates) {
+    if (pairs.length >= maxSubs) break;
+    // Match against an eligible on-pitch player who has strictly more played parts
+    const viableOuts = outCandidates
+      .filter((o) => {
+        if (usedOutIds.has(o.tok.id)) return false;
+        // Protect natural GK in P unless incoming player is also a natural GK
+        if (o.tok.slot === 'P' && o.gk && !cand.gk) return false;
+        // Only swap when incoming has fewer parts (or strictly needs min periods)
+        return cand.need > 0 ? o.played >= 2 : o.played >= cand.played + 2;
+      })
+      .sort((a, b) => {
+        const ra = getPositionMatchRank(cand.player, a.tok.slot);
+        const rb = getPositionMatchRank(cand.player, b.tok.slot);
+        if (b.played !== a.played) return b.played - a.played;
+        if (rb !== ra) return rb - ra;
+        return getPlayerKeySkillScore(cand.player, b.tok.slot) - getPlayerKeySkillScore(cand.player, a.tok.slot);
+      });
+
+    const chosenOut = viableOuts[0];
+    if (!chosenOut) continue;
+    usedOutIds.add(chosenOut.tok.id);
+    usedInIds.add(cand.player.id);
+    const posRank = getPositionMatchRank(cand.player, chosenOut.tok.slot);
+    const posTag = posRank === 2 ? 'pos.1ª' : posRank === 1 ? 'pos.2ª' : 'poliv.';
+    pairs.push({
+      tokenId: chosenOut.tok.id,
+      slot: chosenOut.tok.slot,
+      outPlayerId: chosenOut.player.id,
+      outName: chosenOut.player.name,
+      outParts: chosenOut.played,
+      inPlayerId: cand.player.id,
+      inName: cand.player.name,
+      inParts: cand.played,
+      reason: `${posTag} · ${chosenOut.player.name} (${chosenOut.played}p) → ${cand.player.name} (${cand.played}p)`,
+    });
+  }
+
+  return {
+    pairs,
+    summary: pairs.map((pr) => `${pr.outName} (${pr.outParts}p) → ${pr.inName} (${pr.inParts}p)`).join(' · '),
+  };
+}

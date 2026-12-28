@@ -1,7 +1,7 @@
 {
-  "name": "Terrassa F7 Pro — Sideline Tablet v2.6",
+  "name": "Terrassa F7 Pro — Sideline Tablet v2.7",
   "short_name": "Terrassa F7",
-  "description": "Pizarra táctica F7 offline con análisis reactivo del rival, jugadas recomendadas vs esquema/bloque rival, bloqueo manual de roles (🔒), asistente por voz «¿qué hago?» y manual de algoritmos.",
+  "description": "Pizarra táctica F7 offline con limpiar pizarra en 1 toque, voz natural configurable, avisos por voz cada ¼ de parte, ventana de cambios en Parte 4, análisis reactivo rival y bloqueo de roles 🔒.",
   "start_url": "../index.html",
   "scope": "../",
   "display": "standalone",

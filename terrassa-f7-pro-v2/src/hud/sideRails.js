@@ -234,6 +234,15 @@ export function renderRightRail(container, store) {
         </button>
         <button
           type="button"
+          class="rail-circle-btn is-clear-board"
+          data-action="board:clearAll"
+          title="Limpiar pizarra (quita flechas, zonas, fases, carriles y rival; deja solo locales)"
+          aria-label="Limpiar pizarra"
+        >
+          ${icon('trash', 'rail-ico-sm')}
+        </button>
+        <button
+          type="button"
           class="rail-circle-btn"
           data-action="rival:flip"
           title="Intercambiar / voltear orientación rival"

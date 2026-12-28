@@ -151,11 +151,16 @@ const voiceCoach = new VoiceCoach({
     mode: store.state.voice.mode,
     muteInExplain: store.state.voice.muteInExplain,
     explainMode: store.state.ui.explainMode,
+    voiceURI: store.state.voice.voiceURI || '',
+    voiceRate: store.state.voice.voiceRate ?? 0.98,
   }),
   getTelemetry: () => store.state.telemetry || [],
   getPeriod: () => store.state.match.clock?.period || 1,
   onSpeakStart: () => voiceCommands?.pauseForSpeech(),
   onSpeakEnd: () => voiceCommands?.resumeAfterSpeech(),
+  onVoicesLoaded: () => {
+    if (store.state.mode === 'config') render('voices');
+  },
 });
 
 voiceCommands = new VoiceCommands({
@@ -213,6 +218,12 @@ function isTouchLocked() {
 }
 
 function handlePeriodEndCheck() {
+  const quarter = store.checkQuarterTimeAnnouncement?.();
+  if (quarter) {
+    toast(quarter.label, { durationMs: 3200 });
+    voiceCoach.say(quarter.speech, { priority: 'high', key: `q_${quarter.period}_${quarter.quarter}` });
+  }
+
   const pre = store.checkPreEndWarning();
   if (pre) {
     const preMsg = `Quedan ${pre.remainingSec} s de Parte ${pre.period}`;
@@ -604,6 +615,23 @@ document.addEventListener('click', async (e) => {
     store.toggleVoiceMuteInExplain();
     return;
   }
+  if (act.startsWith('voice:rate:')) {
+    const r = Number(act.slice(11));
+    store.setVoiceRate(r);
+    toast(`Velocidad de voz: ${r <= 0.9 ? 'Lenta' : r >= 1.05 ? 'Ágil' : 'Natural'}`);
+    return;
+  }
+  if (act === 'voice:test') {
+    voiceCoach.say('Hola míster. Prueba de voz del asistente Terrassa Fútbol siete.', { priority: 'query', force: true });
+    toast('Reproduciendo prueba de voz…');
+    return;
+  }
+  if (act.startsWith('p4win:frac:')) {
+    const fr = Number(act.slice(11));
+    store.setP4SubWindowConfig({ fraction: fr });
+    toast(`Ventana cambios P4 al ${Math.round(fr * 100)}%`);
+    return;
+  }
   if (act === 'voice:mic') {
     voiceCommands.startPushToTalk();
     return;
@@ -620,7 +648,13 @@ document.addEventListener('click', async (e) => {
     return;
   }
 
-  // Timer & History
+  // Board / Timer & History
+  if (act === 'board:clearAll') {
+    stopPlayAnim();
+    store.clearBoardToLocalOnly();
+    toast('Pizarra limpia · solo jugadores locales (Deshacer disponible)', { durationMs: 3200 });
+    return;
+  }
   if (act === 'timer:toggle') { store.toggleTimer(); return; }
   if (act === 'timer:reset') { store.resetTimer(); toast('Reloj reiniciado'); return; }
   if (act === 'history:undo') { if (!store.undo()) toast('Nada que deshacer'); return; }
@@ -1063,6 +1097,21 @@ document.addEventListener('change', async (e) => {
     store.state.voice.muteInExplain = e.target.checked;
     store._persistVoicePrefs?.();
     store.notify('voice', false);
+    return;
+  }
+  if (e.target.matches('[data-voice-uri]')) {
+    store.setVoiceURI(e.target.value);
+    toast(e.target.value ? 'Voz seleccionada' : 'Voz automática natural');
+    return;
+  }
+  if (e.target.matches('[data-quarter-alerts]')) {
+    store.setQuarterAlertsEnabled(e.target.checked);
+    toast(e.target.checked ? 'Avisos cada ¼ de parte activados' : 'Avisos cada ¼ de parte desactivados');
+    return;
+  }
+  if (e.target.matches('[data-p4-subwin-enabled]')) {
+    store.setP4SubWindowConfig({ enabled: e.target.checked });
+    toast(e.target.checked ? 'Ventana de cambios P4 activada' : 'Ventana de cambios P4 desactivada');
     return;
   }
   if (e.target.dataset.ruleSubwindow !== undefined) {

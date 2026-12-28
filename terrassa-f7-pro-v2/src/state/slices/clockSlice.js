@@ -48,6 +48,19 @@ export function resetClock(match) {
   };
   match.periodEndAnnounced = false;
   match.preEndAnnounced = false;
+  match.announcedQuarters = [];
+}
+
+function pruneAnnouncedQuartersAfter(match, nextSec, durationSec) {
+  if (!Array.isArray(match.announcedQuarters)) return;
+  const p = match.clock?.period || 1;
+  match.announcedQuarters = match.announcedQuarters.filter((key) => {
+    const m = String(key).match(/^p(\d+)_q([1-3])$/);
+    if (!m) return true;
+    if (Number(m[1]) !== p) return true;
+    const threshold = Math.round((durationSec * Number(m[2])) / 4);
+    return nextSec >= threshold;
+  });
 }
 
 export function adjustClockMinutes(match, deltaMin) {
@@ -58,6 +71,7 @@ export function adjustClockMinutes(match, deltaMin) {
   const dur = getPeriodDurationSec(match);
   if (nextSec < dur) match.periodEndAnnounced = false;
   if (dur - nextSec > (Number(match.preEndWarningSec) || 15)) match.preEndAnnounced = false;
+  pruneAnnouncedQuartersAfter(match, nextSec, dur);
   match.clock = c;
   return nextSec;
 }
@@ -70,6 +84,7 @@ export function setClockMinute(match, targetMin) {
   const dur = getPeriodDurationSec(match);
   if (nextSec < dur) match.periodEndAnnounced = false;
   if (dur - nextSec > (Number(match.preEndWarningSec) || 15)) match.preEndAnnounced = false;
+  pruneAnnouncedQuartersAfter(match, nextSec, dur);
   match.clock = c;
   return nextSec;
 }
@@ -85,7 +100,59 @@ export function setPeriodDuration(match, seconds, { testMode = undefined } = {})
   const live = getLiveElapsedSec(match);
   if (live < nextSec) match.periodEndAnnounced = false;
   if (nextSec - live > (Number(match.preEndWarningSec) || 15)) match.preEndAnnounced = false;
+  pruneAnnouncedQuartersAfter(match, live, nextSec);
   return { periodDurationSec: nextSec, testMode: Boolean(match.testMode) };
+}
+
+export function formatQuarterLabel(sec) {
+  const s = Math.max(0, Math.round(Number(sec) || 0));
+  if (s >= 60 && s % 60 === 0) return `${s / 60} min`;
+  if (s >= 60) return `${Math.floor(s / 60)} min ${s % 60} s`;
+  return `${s} s`;
+}
+
+export function getQuarterCheckpoints(durationSec) {
+  const dur = Math.max(10, Number(durationSec) || 900);
+  return [1, 2, 3].map((q) => {
+    const sec = Math.round((dur * q) / 4);
+    return { q, sec, label: formatQuarterLabel(sec) };
+  });
+}
+
+/**
+ * Aviso por voz dividiendo la parte en 4 cuartos (25%, 50%, 75%; el 100% es fin de parte).
+ * Dispara una sola vez por cuarto; si se salta más de uno tras bloqueo, anuncia solo el último alcanzado.
+ */
+export function checkQuarterTimeAnnouncement(match, enabled = true) {
+  const c = match?.clock || {};
+  const duration = getPeriodDurationSec(match);
+  if (!enabled || !c.running || duration < 40 || match.periodEndAnnounced) return null;
+
+  const live = getLiveElapsedSec(match);
+  if (live >= duration) return null;
+
+  const period = c.period || 1;
+  if (!Array.isArray(match.announcedQuarters)) match.announcedQuarters = [];
+  const seen = new Set(match.announcedQuarters);
+  const checkpoints = getQuarterCheckpoints(duration);
+  const reached = checkpoints.filter((cp) => live >= cp.sec && !seen.has(`p${period}_q${cp.q}`));
+  if (!reached.length) return null;
+
+  reached.forEach((cp) => match.announcedQuarters.push(`p${period}_q${cp.q}`));
+  const latest = reached[reached.length - 1];
+  const speechLabel = latest.sec >= 60 && latest.sec % 60 === 0
+    ? `${latest.sec / 60} minutos`
+    : latest.sec >= 60
+      ? `${Math.floor(latest.sec / 60)} minutos y ${latest.sec % 60} segundos`
+      : `${latest.sec} segundos`;
+
+  return {
+    period,
+    quarter: latest.q,
+    checkpointSec: latest.sec,
+    label: `Parte ${period}: ${latest.label}`,
+    speech: `Parte ${period}: ${speechLabel}.`,
+  };
 }
 
 export function checkPreEndWarning(match) {

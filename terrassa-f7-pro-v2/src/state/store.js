@@ -27,7 +27,9 @@ import {
   adjustClockMinutes as sliceAdjustClockMinutes,
   checkPeriodEndAnnouncement as sliceCheckPeriodEnd,
   checkPreEndWarning as sliceCheckPreEnd,
+  checkQuarterTimeAnnouncement as sliceCheckQuarter,
   formatDurationShort,
+  getQuarterCheckpoints,
   getLiveElapsedSec as sliceGetLiveElapsedSec,
   getPeriodDurationSec as sliceGetPeriodDurationSec,
   pauseClock as slicePauseClock,
@@ -158,7 +160,10 @@ export function createInitialMatchDoc(teamId = DEFAULT_TEAM_ID, customPlayers = 
       periodEndAnnounced: false,
       preEndWarningSec: 15,
       preEndAnnounced: false,
+      announcedQuarters: [],
       autoPauseOnPeriodEnd: true,
+      p4SubWindowEnabled: true,
+      p4SubWindowFraction: 0.5,
       testMode: false,
       objective: 'win',
       status: '1',
@@ -227,6 +232,9 @@ export class SidelineStore {
         mode: 'alerts', // 'off' | 'alerts' | 'all'
         muteInExplain: true,
         listening: false,
+        voiceURI: '',
+        voiceRate: 0.98,
+        quarterAlertsEnabled: true,
       },
 
       tool: {
@@ -479,15 +487,25 @@ export class SidelineStore {
       ball: board.ball,
       vectors: board.vectors || [],
       zones: board.zones || [],
+      overlays: this.state.overlays,
+      rivalVisible: this.state.ui.rivalVisible,
+      rivalHidden: this.state.ui.rivalHidden,
+      teamVisible: this.state.ui.teamVisible,
       pendingSubs: Array.isArray(board.pendingSubs) ? board.pendingSubs : [],
       playerStatuses,
     });
   }
 
   _applySnapshot(board, snap) {
-    const { playerStatuses, pendingSubs, zones, ...boardFields } = snap || {};
+    const { playerStatuses, pendingSubs, zones, overlays, rivalVisible, rivalHidden, teamVisible, ...boardFields } = snap || {};
     Object.assign(board, boardFields);
     board.zones = Array.isArray(zones) ? zones : [];
+    if (overlays && typeof overlays === 'object') {
+      this.state.overlays = { ...this.state.overlays, ...overlays };
+    }
+    if (typeof rivalVisible === 'boolean') this.state.ui.rivalVisible = rivalVisible;
+    if (typeof rivalHidden === 'boolean') this.state.ui.rivalHidden = rivalHidden;
+    if (typeof teamVisible === 'boolean') this.state.ui.teamVisible = teamVisible;
     if (Array.isArray(board.pendingSubs) || Array.isArray(pendingSubs)) {
       board.pendingSubs = Array.isArray(pendingSubs) ? pendingSubs : [];
     }
@@ -830,6 +848,38 @@ export class SidelineStore {
     this.notify('voice', false);
   }
 
+  setVoiceURI(voiceURI) {
+    this.state.voice.voiceURI = String(voiceURI || '');
+    this._persistVoicePrefs();
+    this.notify('voice', false);
+  }
+
+  setVoiceRate(rate) {
+    const n = Number(rate);
+    if (!Number.isFinite(n)) return;
+    this.state.voice.voiceRate = Math.max(0.8, Math.min(1.3, Math.round(n * 100) / 100));
+    this._persistVoicePrefs();
+    this.notify('voice', false);
+  }
+
+  setQuarterAlertsEnabled(flag) {
+    this.state.voice.quarterAlertsEnabled = Boolean(flag);
+    this._persistVoicePrefs();
+    this.notify('voice', false);
+  }
+
+  setP4SubWindowConfig({ enabled, fraction } = {}) {
+    if (typeof enabled === 'boolean') this.state.match.p4SubWindowEnabled = enabled;
+    if (fraction !== undefined && Number.isFinite(Number(fraction))) {
+      this.state.match.p4SubWindowFraction = Math.max(0.2, Math.min(0.8, Number(fraction)));
+    }
+    this.notify('config', false);
+  }
+
+  getQuarterCheckpointsList() {
+    return getQuarterCheckpoints(this.getPeriodDurationSec());
+  }
+
   setCriticalUndo(payload) {
     this.state.ui.criticalUndo = payload;
     this.notify('critical', false);
@@ -943,6 +993,37 @@ export class SidelineStore {
     this.state.ui.selectedVectorId = null;
     this.state.ui.benchSwapPlayerId = null;
     this.notify('overlay', false);
+  }
+
+  /**
+   * Limpia pizarra completa (con Deshacer): borra flechas, zonas, conos,
+   * fases, carriles/presión/red/roles, jugada activa y oculta rival,
+   * dejando únicamente los jugadores locales en el campo.
+   */
+  clearBoardToLocalOnly() {
+    const board = this.getActiveBoard();
+    this.pushHistory();
+    board.vectors = [];
+    board.zones = [];
+    board.extraItems = [];
+    this.state.overlays.lanes = false;
+    this.state.overlays.press = false;
+    this.state.overlays.block = false;
+    this.state.overlays.roles = false;
+    this.state.overlays.activeMoment = null;
+    this.state.ui.activePlaybookId = null;
+    this.state.ui.activeStepIndex = 0;
+    this.state.ui.activePlayAssignments = [];
+    this.state.ui.editingPlayId = null;
+    this.state.ui.editingPlayStep = 0;
+    this.state.ui.selectedTokenId = null;
+    this.state.ui.selectedVectorId = null;
+    this.state.ui.benchSwapPlayerId = null;
+    this.state.ui.teamVisible = true;
+    this.state.ui.rivalVisible = false;
+    this.state.ui.rivalHidden = true;
+    this.state.tool.active = 'move';
+    this.notify('boardClear');
   }
 
   // ---- Tools & Selection ----
@@ -1961,6 +2042,14 @@ export class SidelineStore {
     return { period: currentP, isFinal: false, nextPeriod: nextP, score, pendingSubsCount };
   }
 
+  checkQuarterTimeAnnouncement() {
+    const enabled = this.state.voice?.quarterAlertsEnabled !== false;
+    const res = sliceCheckQuarter(this.state.match, enabled);
+    if (!res) return null;
+    this.notify('quarterAlert', false);
+    return res;
+  }
+
   checkPreEndWarning() {
     const res = sliceCheckPreEnd(this.state.match);
     if (!res) return null;
@@ -2208,6 +2297,28 @@ export class SidelineStore {
         this.state.ui.blueCardPrompt = null;
         this.notify('swap');
         return true;
+      }
+    }
+    if (suggestion.actionType === 'apply_p4_balance' && Array.isArray(suggestion.balancePairs) && suggestion.balancePairs.length) {
+      const part4 = this.state.match.parts?.part4;
+      if (part4) {
+        this.pushHistory();
+        let applied = 0;
+        suggestion.balancePairs.forEach((pair) => {
+          const tok = (part4.homeTokens || []).find((t) => t.id === pair.tokenId);
+          if (tok && pair.inPlayerId) {
+            tok.playerId = pair.inPlayerId;
+            applied += 1;
+          }
+        });
+        if (!Array.isArray(this.state.ui.dismissedSuggestionIds)) this.state.ui.dismissedSuggestionIds = [];
+        if (suggestion.id && !this.state.ui.dismissedSuggestionIds.includes(suggestion.id)) {
+          this.state.ui.dismissedSuggestionIds.push(suggestion.id);
+        }
+        if (applied > 0) {
+          this.notify('swap');
+          return true;
+        }
       }
     }
     if (suggestion.actionType === 'apply_strategy' && suggestion.applyPayload) {

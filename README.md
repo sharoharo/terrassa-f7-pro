@@ -1,4 +1,4 @@
-# Terrassa F7 Pro — Sideline Tablet v2.6 (PWA)
+# Terrassa F7 Pro — Sideline Tablet v2.7 (PWA)
 
 Pizarra táctica avanzada y asistente de banquillo **100 % offline-first** para Fútbol 7 (F7), diseñada para tablet y móvil en **orientación vertical permanente** (`100dvh`, sin scroll) con **rails externos CSS Grid** que nunca tapan las líneas ni las fichas del campo.
 
@@ -9,7 +9,14 @@ Pizarra táctica avanzada y asistente de banquillo **100 % offline-first** para 
 
 ## Evolución de versiones
 
-### `v2.6` (actual — Análisis Reactivo del Rival, 🔒 Rol y «¿Qué hago?»)
+### `v2.7` (actual — Limpiar Pizarra, Voz Natural, ¼ de Parte y Ventana P4)
+- **Botón `Limpiar pizarra` (1 toque + `Deshacer`)**: en el rail derecho, elimina flechas, zonas, conos, fases, capas (`Carriles`, `Presión`, `Red`, `Roles`), jugada activa y oculta al rival dejando **solo los 7 jugadores locales**.
+- **Campo base más limpio**: eliminadas las líneas verticales discontinuas (*tramlines*) para que no se confundan al activar **`Carriles`**.
+- **Speaker más natural (offline)**: selección inteligente de voces en español (`Natural`/`Neural`/`Enhanced`/`Google`), escucha de `voiceschanged`, velocidad configurable (`Lenta / Natural / Ágil`), selector de voz del dispositivo y botón **`Probar voz`** en Ajustes.
+- **Avisos de tiempo por voz cada ¼ de parte**: configurable en Ajustes (p. ej. 20 min → `Parte 1: 5 min`, `10 min`, `15 min`, `final`), con disparo único y tolerante a bloqueo de pantalla.
+- **Ventana de cambios en vivo en Parte 4**: configurable (`33% / 50% / 65%` o desactivada); sugiere cambios automáticos para equilibrar minutos respetando al portero natural (`Aplicar cambios P4`, 100 % reversible con `Deshacer`).
+
+### `v2.6` (Análisis Reactivo del Rival, 🔒 Rol y «¿Qué hago?»)
 - **Sugerencias según el rival (`vs 2-3-1`, `vs 3-3`, etc.)**: las 12 jugadas semilla incluyen metadatos `vsFormations`, `vsBlocks`, `vsTags` y `rivalTip`. Nuevo filtro **`Vs <esquema>`** en `Jugadas` y sección **`JUGADAS RECOMENDADAS VS RIVAL`** en `ASSISTANT`.
 - **Propuesta de análisis automática al cambiar algo del rival**: modificar esquema, bloque, salida, orientación, `Peligro`, tags o importar JSON rival genera al instante una propuesta `rival_change` (`high`) en `ASSISTANT` con botones **`Aplicar`** y **`Cargar jugada`**.
 - **Comando de voz `«¿qué hago?»`**: consulta prioritaria que lee la propuesta activa (o ajuste táctico detectado) y responde literalmente **`«Nada.»`** si no hay ninguna propuesta pendiente.

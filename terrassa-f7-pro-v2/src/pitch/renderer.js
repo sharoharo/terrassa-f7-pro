@@ -108,9 +108,6 @@ export function renderPitchSVG(container, metrics) {
   const spotHome = p(0.15, 0.5);
   const spotAway = p(0.85, 0.5);
 
-  const tramLA = p(0, 0.11), tramLB = p(1, 0.11);
-  const tramRA = p(0, 0.89), tramRB = p(1, 0.89);
-
   const goalDepth = Math.max(8, Math.min(16, drawW * 0.036));
   const goalHomeA = p(0, 0.41), goalHomeB = p(0, 0.59);
   const goalAwayA = p(1, 0.41), goalAwayB = p(1, 0.59);
@@ -142,10 +139,6 @@ export function renderPitchSVG(container, metrics) {
       <g clip-path="url(#pitch-clip)">
         ${stripes}
         <rect x="${originX - 6}" y="${originY - 6}" width="${drawW + 12}" height="${drawH + 12}" rx="5" fill="rgba(12, 46, 20, 0.28)" />
-
-        <!-- Tramlines -->
-        <line x1="${tramLA.x}" y1="${tramLA.y}" x2="${tramLB.x}" y2="${tramLB.y}" stroke="${subtleLine}" stroke-width="1" stroke-dasharray="5 6" />
-        <line x1="${tramRA.x}" y1="${tramRA.y}" x2="${tramRB.x}" y2="${tramRB.y}" stroke="${subtleLine}" stroke-width="1" stroke-dasharray="5 6" />
 
         <!-- Halfway line & center circle -->
         <line x1="${midA.x}" y1="${midA.y}" x2="${midB.x}" y2="${midB.y}" stroke="${lineStroke}" stroke-width="${strokeW}" />
