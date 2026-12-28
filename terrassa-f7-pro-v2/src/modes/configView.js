@@ -7,7 +7,7 @@
  *               Telemetría táctica (TRR, TAR, TTD, NCR, VSR, IIT), Voz y JSON completo.
  */
 
-import { APP_VERSION, COMPETITION_PROFILES, PLAYER_STATUS_META, RIVAL_FORMATION_IDS } from '../data/defaults.js';
+import { APP_VERSION, COMPETITION_PROFILES, PERIOD_DURATION_PRESETS, PLAYER_STATUS_META, RIVAL_FORMATION_IDS } from '../data/defaults.js';
 import { escapeHtml } from '../utils/ids.js';
 import { icon } from '../hud/icons.js';
 
@@ -287,6 +287,11 @@ function buildDataTab(store) {
         <button type="button" class="btn-secondary full-w is-test-trigger" data-action="match:loadTest90">
           ${icon('play', 'hud-ico-sm')}<span>Cargar Simulación (Test 4 × 90 s)</span>
         </button>
+        <div class="chip-row" aria-label="Duración por parte">
+          ${PERIOD_DURATION_PRESETS.map(
+            (p) => `<button type="button" class="chip-btn sm-chip ${match.periodDurationSec === p.sec && Boolean(match.testMode) === p.testMode ? 'is-active' : ''}" data-action="clock:preset:${p.sec}:${p.testMode ? 1 : 0}" title="${escapeHtml(p.desc)}">${escapeHtml(p.label)}</button>`
+          ).join('')}
+        </div>
       </div>
 
       <div class="cfg-card">

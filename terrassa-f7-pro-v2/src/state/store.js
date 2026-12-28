@@ -1648,6 +1648,25 @@ export class SidelineStore {
     return nextSec;
   }
 
+  setPeriodDuration(seconds, { testMode = undefined } = {}) {
+    const nextSec = Math.max(10, Math.min(3600, Math.round(Number(seconds) || 900)));
+    this.state.match.periodDurationSec = nextSec;
+    this.state.match.partDurationMin = Math.round((nextSec / 60) * 100) / 100;
+    if (typeof testMode === 'boolean') {
+      this.state.match.testMode = testMode;
+      if (this.state.match.clock) this.state.match.clock.testMode = testMode;
+    }
+    if (this.getLiveElapsedSec() < nextSec) {
+      this.state.match.periodEndAnnounced = false;
+    }
+    this.notify('timer');
+    return { periodDurationSec: nextSec, testMode: Boolean(this.state.match.testMode) };
+  }
+
+  getPeriodDurationSec() {
+    return Math.max(10, Number(this.state.match.periodDurationSec) || 900);
+  }
+
   // ---- Telemetry & Match Automations ----
   recordTelemetry(payload = {}) {
     const ev = createTelemetryEvent({

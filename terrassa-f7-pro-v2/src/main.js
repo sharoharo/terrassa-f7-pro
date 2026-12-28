@@ -275,6 +275,14 @@ document.addEventListener('click', async (e) => {
     voiceCoach.say(speechTemplates.testMode90(), { priority: 'high' });
     return;
   }
+  if (act.startsWith('clock:preset:')) {
+    const [, , secStr, testFlag] = act.split(':');
+    const sec = Number(secStr);
+    const isTest = testFlag === '1';
+    store.setPeriodDuration(sec, { testMode: isTest });
+    toast(`Duración parte: ${sec < 60 ? `${sec}s` : `${Math.round((sec / 60) * 10) / 10} min`}${isTest ? ' (TEST)' : ''}`);
+    return;
+  }
 
   // Automations (Apply / Dismiss)
   if (act.startsWith('sug:apply:')) {
