@@ -1,6 +1,6 @@
-# Terrassa F7 Pro — Sideline Tablet v2.9 (PWA)
+# Terrassa F7 Pro — Sideline Tablet v2.10 (PWA)
 
-Pizarra táctica avanzada y asistente de banquillo **100 % offline-first** para Fútbol 7 (F7), diseñada para tablet y móvil en **orientación vertical permanente** (`100dvh`, sin scroll) con **barra de progreso segmentada `P1–P4`**, **anotaciones solo-icono** y **panel derecho desplegable por *edge-swipe***.
+Pizarra táctica avanzada y asistente de banquillo **100 % offline-first** para Fútbol 7 (F7), diseñada para tablet y móvil en **orientación vertical permanente** (`100dvh`, sin scroll) con **campo al 100 % del ancho**, **ambos paneles laterales ocultables por *edge-swipe***, **barra de progreso segmentada `P1–P4`** e **iconos SVG nítidos**.
 
 - **Abrir en tablet / móvil (GitHub Pages)**: https://sharoharo.github.io/terrassa-f7-pro/terrassa-f7-pro-v2/
 - **Manual de análisis y algoritmos**: [`algoritmos.html` (web imprimible + PDF)](https://sharoharo.github.io/terrassa-f7-pro/terrassa-f7-pro-v2/algoritmos.html) · [`ALGORITMOS.md`](./terrassa-f7-pro-v2/ALGORITMOS.md)
@@ -9,7 +9,12 @@ Pizarra táctica avanzada y asistente de banquillo **100 % offline-first** para 
 
 ## Evolución de versiones
 
-### `v2.9` (actual — Panel Derecho *Edge-Swipe*, Iconos Nítidos y Barra `P1–P4`)
+### `v2.10` (actual — Campo 100 % Ancho y Doble *Edge-Swipe*)
+- **Panel izquierdo también ocultable por *edge-swipe*** (simétrico al derecho): ambos paneles arrancan ocultos (`leftRailOpen: false`, `rightRailOpen: false`) y el terreno de juego ocupa el **100 % del ancho** útil (`0px minmax(0, 1fr) 0px`).
+- **Tiradores discretos en ambos bordes (`28 × 112 px`)**: el izquierdo muestra punto **ámbar** cuando hay herramienta de dibujo activa y punto/pulso **rojo** cuando la pantalla está bloqueada (`screenLocked`); el derecho mantiene el indicador **`CRITICAL`** ante tarjeta azul, lesión o fin de parte.
+- **Ergonomía y exclusión mutua**: abrir un lado cierra el otro; el panel izquierdo se auto-colapsa al elegir una herramienta de dibujo o abrir `Notas 180°`; el *edge-swipe* ignora toques sobre `.pitch-token` o `.vec-node` y ambos tiradores se ocultan en modales, `Ajustes` y `Modo Explicación`.
+
+### `v2.9` (Panel Derecho *Edge-Swipe*, Iconos Nítidos y Barra `P1–P4`)
 - **Ocultación automática del panel derecho + *edge-swipe***: el panel derecho permanece colapsado por defecto dejando el máximo ancho para el campo. Se abre deslizando desde el borde derecho (`≤ 32 px`, umbral `≥ 40 px`) o pulsando el tirador discreto; se cierra con *swipe* a la derecha, toque fuera, `Escape` o botón de cierre (respetando `touch-action: pan-y` para el scroll interno y sin interferir con fichas ni el chip `Deshacer` de 4 s).
 - **Indicador discreto de alertas críticas en el borde**: si hay una tarjeta azul, lesión o fin de parte pendiente, el tirador derecho muestra un punto/pulso rojo sin abrir el cajón a la fuerza.
 - **Iconos SVG diferenciados (cero truncados tipo `SISTAN`)**: iconos nítidos solo-icono (`assistant`, `playbook`, `squad`) para **Asistente**, **Jugadas** y **Jugadores**, coherentes con las herramientas solo-icono del rail izquierdo.

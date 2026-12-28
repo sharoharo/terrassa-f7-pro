@@ -1,9 +1,14 @@
-# Terrassa F7 Pro — Sideline Tablet v2.9 (PWA)
+# Terrassa F7 Pro — Sideline Tablet v2.10 (PWA)
 
-Pizarra táctica avanzada y asistente de banquillo para Fútbol 7 (F7), 100 % offline-first (`IndexedDB` + `sw.js`), orientación **vertical permanente**, **panel derecho desplegable por *edge-swipe***, **iconos SVG nítidos (`Asistente`, `Jugadas`, `Jugadores`)**, **barra de progreso segmentada `P1–P4`**, **anotaciones solo-icono**, **vídeo de inicio de partido 9:16**, **voz natural** y **12 jugadas multi-paso editables**.
+Pizarra táctica avanzada y asistente de banquillo para Fútbol 7 (F7), 100 % offline-first (`IndexedDB` + `sw.js`), orientación **vertical permanente**, **campo al 100 % del ancho**, **ambos paneles laterales ocultables por *edge-swipe***, **iconos SVG nítidos**, **barra de progreso segmentada `P1–P4`**, **vídeo de inicio de partido 9:16**, **voz natural** y **12 jugadas multi-paso editables**.
 
 - **Manual de análisis y algoritmos**: [`algoritmos.html`](./algoritmos.html) *(imprimible/PDF y cacheado offline)* · [`ALGORITMOS.md`](./ALGORITMOS.md)
 - **Manual completo y checklist interactivo**: [`manual.html`](./manual.html) *(con casillas guardadas y botón Imprimir/PDF)* · [`MANUAL.md`](./MANUAL.md)
+
+## Novedades de `v2.10` (Campo 100 % Ancho y Doble *Edge-Swipe*)
+- **Panel izquierdo también ocultable por *edge-swipe***: simétrico al derecho; ambos paneles arrancan ocultos y el campo aprovecha el **100 % del ancho** útil (`0px minmax(0, 1fr) 0px`).
+- **Tiradores discretos en ambos bordes**: el izquierdo indica dibujo activo (**ámbar**) o pantalla bloqueada (**rojo**); el derecho mantiene el aviso **`CRITICAL`** ante tarjeta azul, lesión o fin de parte.
+- **Exclusión mutua y protección táctil**: abrir un panel cierra el otro; el izquierdo se auto-colapsa al elegir una herramienta o abrir `Notas 180°`; el *edge-swipe* ignora toques sobre fichas o nodos de flecha.
 
 ## Novedades de `v2.9` (Panel Derecho *Edge-Swipe* e Iconos Nítidos)
 - **Auto-ocultación del panel derecho**: arranca oculto para dar el máximo ancho al campo. Se abre deslizando desde el borde derecho (`≤ 32 px`, umbral `≥ 40 px`) o tocando el tirador discreto; se cierra con *swipe* a la derecha, toque fuera, `Escape` o botón de cierre.
