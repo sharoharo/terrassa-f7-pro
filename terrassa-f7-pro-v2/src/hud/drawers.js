@@ -510,9 +510,14 @@ function buildLineupDrawer(store) {
     </div>
     ${warnsHtml}
     <footer class="drawer-foot">
-      <button type="button" class="btn-primary full-w" data-action="lineup:autoAll">
-        ${icon('sparkles', 'hud-ico-sm')}<span>Autogenerar Partes 1–4</span>
-      </button>
+      <div class="form-row-2">
+        <button type="button" class="btn-secondary" data-action="lineup:autoAll">
+          ${icon('sparkles', 'hud-ico-sm')}<span>Autogenerar P1–4</span>
+        </button>
+        <button type="button" class="btn-primary" data-action="video:open">
+          ${icon('play', 'hud-ico-sm')}<span>Vídeo P1</span>
+        </button>
+      </div>
     </footer>
   `;
 }

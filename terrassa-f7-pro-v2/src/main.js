@@ -26,6 +26,7 @@ import { renderBottomDocks } from './hud/bottomDocks.js';
 import { renderDrawer } from './hud/drawers.js';
 import { renderPartNotes } from './modes/partNotes.js';
 import { renderConfigView } from './modes/configView.js';
+import { LineupVideoModal } from './modes/lineupVideoModal.js';
 import { exportBoardToPNG } from './utils/exportPng.js';
 
 const storage = new StorageAdapter();
@@ -49,6 +50,7 @@ const dom = {
   notes: document.getElementById('part-notes-layer'),
   drawer: document.getElementById('drawer-layer'),
   config: document.getElementById('config-layer'),
+  lineupVideo: document.getElementById('lineup-video-layer'),
   voiceInterim: document.getElementById('voice-interim-pill'),
   swBanner: document.getElementById('sw-update-banner'),
   toast: document.getElementById('toast-layer'),
@@ -212,6 +214,9 @@ voiceCommands = new VoiceCommands({
 });
 
 window.__terrassaVoice = (text) => voiceCommands.executeTranscript(text);
+const lineupVideoModal = dom.lineupVideo
+  ? new LineupVideoModal(dom.lineupVideo, store, { onToast: (msg) => toast(msg) })
+  : null;
 
 function isTouchLocked() {
   return Boolean(store.state.ui.screenLocked || (store.state.ui.explainMode && store.state.ui.explainLocked));
@@ -963,7 +968,12 @@ document.addEventListener('click', async (e) => {
     return;
   }
 
-  // Export / Import / Reset
+  // Export / Import / Reset / Lineup Video
+  if (act === 'video:open') {
+    store.setDrawer(null);
+    lineupVideoModal?.open();
+    return;
+  }
   if (act === 'action:exportPng') {
     store.setDrawer(null);
     await exportBoardToPNG(store, metrics);
@@ -1496,6 +1506,10 @@ document.addEventListener('keydown', (e) => {
     if (playAnimTimer) {
       stopPlayAnim();
       toast('Reproducción detenida');
+      return;
+    }
+    if (lineupVideoModal?.isOpen) {
+      lineupVideoModal.close();
       return;
     }
     if (store.state.ui.explainMode) store.setExplainMode(false);
