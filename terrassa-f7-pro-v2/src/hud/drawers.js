@@ -488,23 +488,42 @@ function buildLineupDrawer(store) {
 function buildPlaybookDrawer(store) {
   const { state } = store;
   const activePart = store.getCurrentPart();
+  const filter = state.ui.playbookFilter || 'ALL';
+  const phases = ['ALL', 'ABP', 'SAL', 'ATA', 'T-OF', 'DEF', 'T-DF'];
 
-  const cards = state.playbook
+  const filterChips = phases
+    .map(
+      (ph) => `<button type="button" class="chip-btn sm-chip ${filter === ph ? 'is-active' : ''}" data-action="play:filter:${ph}">${ph === 'ALL' ? `Todas (${state.playbook.length})` : ph}</button>`
+    )
+    .join('');
+
+  const filtered = filter === 'ALL'
+    ? state.playbook
+    : state.playbook.filter((p) => p.phase === filter);
+
+  const cards = filtered
     .map((play) => {
       const moment = TACTICAL_MOMENTS.find((m) => m.id === play.phase);
       const color = moment?.color || '#38bdf8';
       const hasMulti = (play.steps || []).length > 1;
+      const preview = store.previewPlayAdaptation(play.id, 0);
+      const keyRoles = (preview?.assignments || [])
+        .filter((a) => a.role !== 'CIERRE' && a.playerId)
+        .slice(0, 4)
+        .map((a) => `<span class="role-preview-chip" title="${escapeHtml(a.role)} (${escapeHtml(a.reason)})"><strong>${escapeHtml(a.roleShort)}</strong> ${escapeHtml(a.playerName)}${a.reason ? ` <em class="rp-why">${escapeHtml(a.reason)}</em>` : ''}</span>`)
+        .join('');
+
       const stepBtns = (play.steps || [])
         .map(
           (st, idx) => `
-          <button type="button" class="chip-btn" data-action="play:apply:${play.id}:${idx}">
+          <button type="button" class="chip-btn sm-chip" data-action="play:apply:${play.id}:${idx}">
             ${idx === 0 ? (activePart ? 'Aplicar a los 7' : 'Cargar') : `Paso ${idx + 1}`}
           </button>
         `
         )
         .join('');
       const animBtn = hasMulti
-        ? `<button type="button" class="chip-btn is-active" data-action="play:animate:${play.id}">▶ Reproducir</button>`
+        ? `<button type="button" class="chip-btn sm-chip is-active" data-action="play:animate:${play.id}">▶ Reproducir</button>`
         : '';
 
       return `
@@ -512,12 +531,31 @@ function buildPlaybookDrawer(store) {
           <div class="play-card-top">
             <span class="phase-badge">${escapeHtml(play.phase)}</span>
             <strong class="play-code">${escapeHtml(play.code)}</strong>
+            ${play.isSeed ? '<span class="seed-tag">EJ</span>' : '<span class="seed-tag is-custom">PROPIA</span>'}
             <button type="button" class="star-btn ${play.favorite ? 'is-fav' : ''}" data-action="play:fav:${play.id}">${play.favorite ? '★' : '☆'}</button>
             <button type="button" class="icon-btn-xs" data-action="play:delete:${play.id}" title="Eliminar">${icon('trash', 'hud-ico-xs')}</button>
           </div>
           <p class="play-title">${escapeHtml(play.title)}</p>
           ${play.notes ? `<p class="play-note">${escapeHtml(play.notes)}</p>` : ''}
-          <div class="play-actions">${animBtn}${stepBtns}</div>
+          ${keyRoles ? `<div class="role-preview-row">${keyRoles}</div>` : ''}
+          <div class="play-actions">
+            ${animBtn}
+            ${stepBtns}
+            <button type="button" class="chip-btn sm-chip" data-action="play:edit:${play.id}" title="Editar pasos, flechas y zonas en la pizarra">✎ Editar</button>
+            <button type="button" class="chip-btn sm-chip" data-action="play:clone:${play.id}" title="Duplicar jugada">Clonar</button>
+          </div>
+          <details class="play-meta-edit">
+            <summary>Editar título / fase / notas</summary>
+            <form class="mini-form" data-play-meta-form="${play.id}">
+              <div class="form-row-2">
+                <input type="text" name="code" value="${escapeHtml(play.code)}" maxlength="20" />
+                <select name="phase">${TACTICAL_MOMENTS.map((m) => `<option value="${m.id}" ${play.phase === m.id ? 'selected' : ''}>${m.label}</option>`).join('')}</select>
+              </div>
+              <input type="text" name="title" value="${escapeHtml(play.title)}" maxlength="48" />
+              <input type="text" name="notes" value="${escapeHtml(play.notes || '')}" maxlength="140" placeholder="Consigna breve..." />
+              <button type="submit" class="btn-secondary sm-btn">Guardar datos</button>
+            </form>
+          </details>
         </article>
       `;
     })
@@ -525,11 +563,15 @@ function buildPlaybookDrawer(store) {
 
   return `
     <header class="drawer-head">
-      <h3>Biblioteca Conceptual (${state.playbook.length})</h3>
+      <h3>Pizarra y Jugadas (${filtered.length}/${state.playbook.length})</h3>
       <button type="button" class="icon-btn-sm" data-action="drawer:close">${icon('close', 'hud-ico-sm')}</button>
     </header>
-    <p class="muted-xs">Pulsa <strong>▶ Reproducir</strong> para animar jugadas multi-paso sobre el campo o carga cualquier paso adaptado a los 7 titulares activos.</p>
-    <div class="play-list">${cards}</div>
+    <p class="muted-xs">Cada jugada se <strong>adapta a los 7 titulares</strong> usando sus habilidades (1–5) y es <strong>100 % editable</strong> paso a paso con flechas y zonas.</p>
+    <div class="play-filter-row">${filterChips}</div>
+    <div class="play-list">${cards || '<p class="muted-xs">Sin jugadas en esta fase.</p>'}</div>
+    <div class="play-foot-actions">
+      <button type="button" class="btn-secondary sm-btn" data-action="play:restoreSeeds">Restaurar 12 ejemplos</button>
+    </div>
     <details class="save-play-details">
       <summary>+ Guardar pizarra actual en biblioteca</summary>
       <form id="save-play-form" class="mini-form" novalidate>

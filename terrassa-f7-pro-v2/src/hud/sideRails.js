@@ -9,6 +9,7 @@
 import { icon } from './icons.js';
 
 const LEFT_DRAW_TOOLS = [
+  { id: 'zone',     icon: 'grid',     label: 'Zona' },
   { id: 'freehand', icon: 'freehand', label: 'Libre' },
   { id: 'dashed',   icon: 'dashed',   label: 'Discont.' },
   { id: 'curve',    icon: 'curve',    label: 'Curva' },
@@ -26,6 +27,7 @@ const LEFT_PHASES = [
 ];
 
 const RIGHT_OVERLAYS = [
+  { key: 'roles', label: 'Roles' },
   { key: 'names', label: 'Nombres' },
   { key: 'block', label: 'Red' },
   { key: 'press', label: 'Presión' },
@@ -250,9 +252,17 @@ export function renderRightRail(container, store) {
         </button>
       </div>
 
-      <!-- 4. Ayudas gráficas sobre el campo -->
+      <!-- 4. Ayudas gráficas sobre el campo + Zoom medio campo -->
       <div class="rail-tabs-wrap rail-overlays" role="group" aria-label="Ayudas gráficas">
         ${overlayTabs}
+        <button
+          type="button"
+          class="rail-overlay-tab is-zoom-tab ${state.ui.pitchZoom && state.ui.pitchZoom !== 'full' ? 'is-active' : ''}"
+          data-action="pitch:cycleZoom"
+          title="Zoom medio campo (Completo / ½ Ataque / ½ Defensa)"
+        >
+          <span>${state.ui.pitchZoom === 'attack' ? '½ AT' : state.ui.pitchZoom === 'defense' ? '½ DF' : '½'}</span>
+        </button>
       </div>
     </div>
   `;

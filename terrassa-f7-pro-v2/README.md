@@ -1,32 +1,30 @@
-# Terrassa F7 Pro — Sideline Tablet v2.4 (PWA)
+# Terrassa F7 Pro — Sideline Tablet v2.5 (PWA)
 
-Pizarra táctica y asistente de banquillo para Fútbol 7 (F7), 100 % offline-first (`IndexedDB` + `sw.js`), orientación **vertical permanente**, **rails externos CSS Grid**, notas giradas 180°, Wake Lock, matriz interactiva P1–P4, animación de jugadas, alias de voz, histórico de actas y sync opcional con Supabase.
+Pizarra táctica avanzada y asistente de banquillo para Fútbol 7 (F7), 100 % offline-first (`IndexedDB` + `sw.js`), orientación **vertical permanente**, **rails externos CSS Grid**, **12 jugadas multi-paso editables**, **adaptación automática por habilidades a los 7 titulares**, **zonas sombreadas**, **zoom de medio campo (`½`)**, notas giradas 180°, Wake Lock, matriz interactiva P1–P4, alias de voz, histórico y sync opcional con Supabase.
 
 - **Manual completo y checklist interactivo**: [`manual.html`](./manual.html) *(con casillas guardadas y botón Imprimir/PDF)* · [`MANUAL.md`](./MANUAL.md)
 
-## Novedades de `v2.4`
-- **Wake Lock automático (`src/services/wakeLock.js`)**: mantiene la pantalla encendida mientras el cronómetro corre y se reactiva al volver de segundo plano (`visibilitychange`).
-- **Actualización PWA visible**: cuando hay un nuevo Service Worker en espera, muestra un banner superior (*«Nueva versión lista · Actualizar»*) conectado a `SKIP_WAITING`.
-- **Cronómetro configurable**: toggle `autoPauseOnPeriodEnd` (si se desactiva, muestra aviso con botón rápido `Fin parte`) y pre-aviso único `preEndWarningSec` (por defecto `15 s`, omitido en partes `< 45 s`).
-- **Matriz interactiva P1–P4**: en `Partes 1–4`, tabla jugadores × 4 partes para asignar/quitar titulares en 1 toque y vigilar el mínimo de 2 partes.
-- **Pulido táctico y visual**: anti-colisión de etiquetas contra el balón (`.is-label-above`, sin mutar coordenadas), botón **`▶ Reproducir`** en jugadas multipaso, botón directo **`Explicar`** en la barra inferior y lista táctil de los 7 rivales con toggle `Peligro` y tags en `Estilo rival`.
-- **Voz offline más fiable**: campo **`aliases[]`** en cada jugador (editor en `Jugadores` + JSON), píldora en vivo `#voice-interim-pill` con transcripción parcial STT y frases naturales en `voiceNormalizer.js` (*«entra el diez por el cuatro»*, *«portero el uno»*).
-- **Slices puros + Histórico + Supabase opcional + CI**:
-  - `src/state/slices/`: `clockSlice.js`, `playersSlice.js`, `telemetrySlice.js`, `matchHistorySlice.js`.
-  - **Histórico (`Ajustes → Histórico`)**: botón **Archivar acta** separando `OFICIAL` vs `TEST` sin ensuciar el arranque limpio `0-0`.
-  - **Sync Nube opcional (`Ajustes → Sync Nube`)**: `src/services/supabaseAdapter.js` + `docs/supabase-schema.sql`. Permanece 100 % desactivado/offline salvo que introduzcas tu URL, `anonKey` y `teamId` (nunca guardes claves en el repositorio).
-  - **CI**: `.github/workflows/ci.yml` valida sintaxis ES6 y ejecuta `node --test`.
+## Novedades de `v2.5` (Pizarra Técnica Avanzada)
+- **Biblioteca ampliada (12 ejemplos multi-paso editables)**:
+  - `ABP`: Córner corto 2×1, Córner largo con bloqueo al 2.º palo, Falta frontal con dejada lateral.
+  - `SAL`: Tercer hombre vs presión alta, Salida abierta 3-3 con extremos altos.
+  - `ATA`: Superioridad 2×1 en banda + pase atrás, Cambio de orientación a 1×1 aislado.
+  - `T-OF`: Contraataque rápido 3×2, Robo interior + diagonal a la espalda.
+  - `DEF`: Trampa de presión 2×1 en banda, Bloque medio compacto 3-2-1.
+  - `T-DF`: Reacción tras pérdida + repliegue.
+  - Incluye **filtros por fase**, **Clonar**, edición inline de código/título/fase/notas y **Restaurar 12 ejemplos** (conservando siempre tus jugadas propias).
+- **Adaptación inteligente a los 7 en el campo**: `resolvePlayToLineup()` asigna cada rol según las habilidades reales (`1–5`), posición principal/secundaria y matriz, manteniendo al portero en `POR` (`CIERRE`). Muestra el motivo (`ABP:5 · PAS:4`, `RIT:5 · 1v1:5`) en las tarjetas de `Jugadas`, chips de rol sobre las fichas (`Roles`) y barra flotante con **`↻ Adaptar 7`**.
+- **Editor visual multi-paso (`✎ Editar`)**: mueve fichas, dibuja flechas y zonas sobre el campo y usa la barra superior (`◀/▶`, `Guardar paso`, `+ Paso`, `−`, `▶`, `Listo`) para editar cualquier jugada existente o crear las tuyas.
+- **Zonas tácticas sombreadas (`Zona`)**: arrastra sobre el campo para añadir rectángulos u óvalos (`2×1`, `Espacio`, `Presión`, `ABP`, `Remate`) con soporte en `Deshacer/Rehacer` y guardados en cada paso.
+- **Zoom de medio campo (`½`)**: alterna `Completo` / **`½ AT`** / **`½ DF`** sin mutar las coordenadas normalizadas (`0..1`).
 
 ## Verificación automática (sintaxis y tests)
 ```bash
 node --test terrassa-f7-pro-v2/tests/*.test.mjs
 ```
+Suite actual: **24 tests** (cronómetro/pre-aviso, voz/alias/métricas, regresiones QA D1–D18 y pizarra v2.5).
 
 ## Despliegue local (HTTP / PWA)
 ```bash
-python3 -m http.server 4175
-```
-Para tablet/móvil en la misma Wi-Fi:
-```bash
-python3 -m http.server 4175 --bind 0.0.0.0
+python3 -m http.server 4177
 ```

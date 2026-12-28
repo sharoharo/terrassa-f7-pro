@@ -8,7 +8,7 @@
 
 import { TACTICAL_MOMENTS } from '../data/defaults.js';
 
-export function renderPitchOverlays(canvas, state, board, metrics) {
+export function renderPitchOverlays(canvas, state, board, metrics, zonePreview = null) {
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   const { width, height } = metrics;
   if (canvas.width !== Math.round(width * dpr) || canvas.height !== Math.round(height * dpr)) {
@@ -23,7 +23,8 @@ export function renderPitchOverlays(canvas, state, board, metrics) {
   ctx.clearRect(0, 0, width, height);
 
   const { lanes, press, block, activeMoment } = state.overlays;
-  if (!lanes && !press && !block && !activeMoment) return;
+  const zones = Array.isArray(board.zones) ? board.zones : [];
+  if (!lanes && !press && !block && !activeMoment && !zones.length && !zonePreview) return;
 
   ctx.save();
   ctx.beginPath();
@@ -32,11 +33,54 @@ export function renderPitchOverlays(canvas, state, board, metrics) {
 
   if (lanes) drawLanes(ctx, metrics);
   if (activeMoment) drawMomentZone(ctx, activeMoment, metrics, lanes);
+  if (zones.length || zonePreview) {
+    drawTacticalZones(ctx, zonePreview ? [...zones, zonePreview] : zones, metrics);
+  }
   let pressPill = null;
   if (press) pressPill = drawPressing(ctx, board, metrics);
   if (block) drawBlockNet(ctx, board, metrics, state.match.homeColor, pressPill);
 
   ctx.restore();
+}
+
+function drawTacticalZones(ctx, zones, metrics) {
+  zones.forEach((z) => {
+    const a = metrics.pitchToScreen(z.x0, z.y0);
+    const b = metrics.pitchToScreen(z.x1, z.y1);
+    const rx = Math.min(a.x, b.x);
+    const ry = Math.min(a.y, b.y);
+    const rw = Math.abs(b.x - a.x);
+    const rh = Math.abs(b.y - a.y);
+    if (rw < 6 || rh < 6) return;
+    const color = z.color || '#22c55e';
+
+    ctx.save();
+    ctx.fillStyle = hexRgba(color, 0.16);
+    ctx.strokeStyle = hexRgba(color, 0.78);
+    ctx.lineWidth = 2;
+    ctx.setLineDash([7, 4]);
+    if (z.shape === 'ellipse') {
+      ctx.beginPath();
+      ctx.ellipse(rx + rw / 2, ry + rh / 2, rw / 2, rh / 2, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    } else {
+      roundRect(ctx, rx, ry, rw, rh, 10);
+      ctx.fill();
+      ctx.stroke();
+    }
+    ctx.setLineDash([]);
+    if (z.label) {
+      const labelPad = metrics.isCompact ? 34 : 38;
+      const lx =
+        z.y0 < 0.14 && rw > 54
+          ? Math.min(rx + rw - 24, Math.max(rx + rw * 0.62, metrics.originX + labelPad))
+          : rx + rw / 2;
+      const ly = Math.max(metrics.originY + 12, ry + 11);
+      miniPill(ctx, lx, ly, z.label, 'rgba(10, 16, 24, 0.88)', '#fef08a');
+    }
+    ctx.restore();
+  });
 }
 
 function drawLanes(ctx, metrics) {

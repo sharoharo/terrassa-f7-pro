@@ -21,6 +21,7 @@ export function renderTokensLayer(container, state, board, metrics, options = {}
   container.classList.toggle('is-pass-through', state.tool.active !== 'move' || isLocked);
 
   const showNames = explainMode ? true : state.overlays.names;
+  const showRoles = Boolean(state.overlays.roles);
   const selectedId = explainMode || screenLocked ? null : state.ui.selectedTokenId;
   const swapActive = !explainMode && !screenLocked && Boolean(state.ui.benchSwapPlayerId);
   const homeColor = state.match.homeColor || '#d91b24';
@@ -35,7 +36,13 @@ export function renderTokensLayer(container, state, board, metrics, options = {}
 
   const activeIds = new Set();
 
+  const isInZoomView = (nx) => {
+    if (metrics.pitchZoom === 'full') return true;
+    return nx >= metrics.nxMin - 0.025 && nx <= metrics.nxMax + 0.025;
+  };
+
   const upsert = (id, teamKey, className, nx, ny, buildInner) => {
+    if (!isInZoomView(nx)) return;
     activeIds.add(id);
     let el = container.querySelector(`[data-token-id="${id}"]`);
     if (el && el.dataset.team && el.dataset.team !== teamKey) {
@@ -87,7 +94,10 @@ export function renderTokensLayer(container, state, board, metrics, options = {}
         const dorsalBadge = explainMode && player?.number
           ? `<span class="token-dorsal-tag">${player.dorsal ?? player.number}</span>`
           : '';
-        const key = `home|${t.slot}|${player?.name || ''}|${(player?.dorsal ?? player?.number) || ''}|${showNames}|${status}|${pendingInPlayer?.name || ''}|${homeColor}|${explainMode}`;
+        const roleChip = showRoles && t.playRoleShort
+          ? `<span class="token-role-chip" title="Rol táctico: ${escapeHtml(t.playRole || t.playRoleShort)}">${escapeHtml(t.playRoleShort)}</span>`
+          : '';
+        const key = `home|${t.slot}|${player?.name || ''}|${(player?.dorsal ?? player?.number) || ''}|${showNames}|${showRoles}|${t.playRoleShort || ''}|${status}|${pendingInPlayer?.name || ''}|${homeColor}|${explainMode}`;
         if (el.dataset.renderKey !== key) {
           el.dataset.renderKey = key;
           el.innerHTML = `
@@ -95,6 +105,7 @@ export function renderTokensLayer(container, state, board, metrics, options = {}
               <span class="token-role">${escapeHtml(t.slot || 'J')}</span>
             </div>
             ${dorsalBadge}
+            ${roleChip}
             ${statusBadge}
             ${showNames && player?.name ? `<span class="token-name ${explainMode ? 'is-explain-pill' : ''}">${escapeHtml(player.name)}</span>` : ''}
           `;

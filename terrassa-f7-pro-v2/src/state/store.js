@@ -20,7 +20,7 @@ import {
   generateLineup,
   suggestBlueCardReplacement,
 } from '../engines/lineupEngine.js';
-import { createSeedPlaybook, resolvePlayToLineup } from '../engines/playbookEngine.js';
+import { createSeedPlaybook, mergeMissingSeedPlays, resolvePlayToLineup } from '../engines/playbookEngine.js';
 import {
   adjustClockMinutes as sliceAdjustClockMinutes,
   checkPeriodEndAnnouncement as sliceCheckPeriodEnd,
@@ -217,6 +217,7 @@ export class SidelineStore {
         press: false,
         block: false,
         names: true,
+        roles: false,
         activeMoment: null,
       },
 
@@ -227,7 +228,7 @@ export class SidelineStore {
       },
 
       tool: {
-        active: 'move', // 'move' | 'line' | 'curve' | 'dashed' | 'freehand' | 'ball' | 'rival' | 'cone'
+        active: 'move', // 'move' | 'zone' | 'line' | 'curve' | 'dashed' | 'freehand' | 'ball' | 'rival' | 'cone'
         color: '#facc15',
         width: 3.2,
       },
@@ -251,8 +252,15 @@ export class SidelineStore {
         editingPlayerId: null,
         dismissedSuggestionIds: [],
         keepRivalOnReset: true,
+        pitchZoom: 'full', // 'full' | 'attack' | 'defense'
+        playbookFilter: 'ALL',
+        editingPlayId: null,
+        editingPlayStep: 0,
+        zoneLabel: '2×1',
+        zoneShape: 'rect',
         activePlaybookId: null,
         activeStepIndex: 0,
+        activePlayAssignments: [],
         criticalUndo: null,
       },
     };
@@ -321,7 +329,11 @@ export class SidelineStore {
 
     const savedPlays = await this.storage.loadPlaybook();
     if (savedPlays && savedPlays.length > 0) {
-      this.state.playbook = savedPlays;
+      const merged = mergeMissingSeedPlays(savedPlays, this.state.match.team_id);
+      this.state.playbook = merged;
+      if (merged.length !== savedPlays.length) {
+        await this.storage.savePlaybook(merged);
+      }
     } else {
       await this.storage.savePlaybook(this.state.playbook);
     }
@@ -463,14 +475,16 @@ export class SidelineStore {
       extraItems: board.extraItems || [],
       ball: board.ball,
       vectors: board.vectors || [],
+      zones: board.zones || [],
       pendingSubs: Array.isArray(board.pendingSubs) ? board.pendingSubs : [],
       playerStatuses,
     });
   }
 
   _applySnapshot(board, snap) {
-    const { playerStatuses, pendingSubs, ...boardFields } = snap || {};
+    const { playerStatuses, pendingSubs, zones, ...boardFields } = snap || {};
     Object.assign(board, boardFields);
+    board.zones = Array.isArray(zones) ? zones : [];
     if (Array.isArray(board.pendingSubs) || Array.isArray(pendingSubs)) {
       board.pendingSubs = Array.isArray(pendingSubs) ? pendingSubs : [];
     }
@@ -855,11 +869,60 @@ export class SidelineStore {
     return { index: nextIdx, total: info.total, label: info.play.steps[nextIdx]?.label || `Paso ${nextIdx + 1}` };
   }
 
-  // ---- Overlays & Moments ----
+  // ---- Overlays, Zoom & Moments ----
   toggleOverlay(key) {
-    if (!['lanes', 'press', 'block', 'names'].includes(key)) return;
+    if (!['lanes', 'press', 'block', 'names', 'roles'].includes(key)) return;
     this.state.overlays[key] = !this.state.overlays[key];
     this.notify('overlay', false);
+  }
+
+  cyclePitchZoom() {
+    const order = ['full', 'attack', 'defense'];
+    const cur = this.state.ui.pitchZoom || 'full';
+    this.state.ui.pitchZoom = order[(order.indexOf(cur) + 1) % order.length];
+    this.notify('resize', false);
+    return this.state.ui.pitchZoom;
+  }
+
+  setPitchZoom(zoom) {
+    this.state.ui.pitchZoom = ['attack', 'defense'].includes(zoom) ? zoom : 'full';
+    this.notify('resize', false);
+  }
+
+  addZone(zoneData) {
+    const board = this.getActiveBoard();
+    if (!Array.isArray(board.zones)) board.zones = [];
+    this.pushHistory();
+    const zone = {
+      id: uuidv4(),
+      x0: clamp01(zoneData.x0, 0.01),
+      y0: clamp01(zoneData.y0, 0.01),
+      x1: clamp01(zoneData.x1, 0.01),
+      y1: clamp01(zoneData.y1, 0.01),
+      color: zoneData.color || this.state.tool.color || '#22c55e',
+      label: String(zoneData.label ?? this.state.ui.zoneLabel ?? '').trim().slice(0, 18),
+      shape: zoneData.shape || this.state.ui.zoneShape || 'rect',
+    };
+    board.zones.push(zone);
+    this.notify('zone');
+    return zone;
+  }
+
+  deleteLastZone() {
+    const board = this.getActiveBoard();
+    if (!board.zones?.length) return false;
+    this.pushHistory();
+    board.zones.pop();
+    this.notify('zone');
+    return true;
+  }
+
+  clearZones() {
+    const board = this.getActiveBoard();
+    if (!board.zones?.length) return;
+    this.pushHistory();
+    board.zones = [];
+    this.notify('zone');
   }
 
   setMoment(momentId) {
@@ -871,6 +934,7 @@ export class SidelineStore {
     this.state.overlays.lanes = false;
     this.state.overlays.press = false;
     this.state.overlays.block = false;
+    this.state.overlays.roles = false;
     this.state.overlays.activeMoment = null;
     this.state.ui.selectedTokenId = null;
     this.state.ui.selectedVectorId = null;
@@ -1406,15 +1470,30 @@ export class SidelineStore {
     this.notify('strategy');
   }
 
-  // ---- Playbook Library Engine ----
-  applyPlayToActiveBoard(playId, stepIndex = 0) {
+  // ---- Playbook Library Engine (v2.5 Editable Multi-Step + Adaptation) ----
+  setPlaybookFilter(phase) {
+    this.state.ui.playbookFilter = phase || 'ALL';
+    this.notify('drawer', false);
+  }
+
+  previewPlayAdaptation(playId, stepIndex = 0) {
+    const play = this.state.playbook.find((p) => p.id === playId);
+    if (!play) return null;
+    const board = this.getActiveBoard();
+    const activeStarterIds = board.homeTokens.map((t) => t.playerId).filter(Boolean);
+    const stepPlay = { ...play, steps: [play.steps?.[stepIndex] || play.steps?.[0]] };
+    return resolvePlayToLineup(stepPlay, activeStarterIds, this.state.match.players, this.state.match.matrix);
+  }
+
+  applyPlayToActiveBoard(playId, stepIndex = 0, { showRoles = true } = {}) {
     const play = this.state.playbook.find((p) => p.id === playId);
     if (!play) return null;
     const board = this.getActiveBoard();
     this.pushHistory();
 
     const activeStarterIds = board.homeTokens.map((t) => t.playerId).filter(Boolean);
-    const stepPlay = { ...play, steps: [play.steps?.[stepIndex] || play.steps?.[0]] };
+    const safeIdx = Math.max(0, Math.min(stepIndex, (play.steps?.length || 1) - 1));
+    const stepPlay = { ...play, steps: [play.steps?.[safeIdx] || play.steps?.[0]] };
     const resolved = resolvePlayToLineup(
       stepPlay,
       activeStarterIds,
@@ -1426,9 +1505,12 @@ export class SidelineStore {
     board.awayTokens = resolved.awayTokens;
     board.ball = resolved.ball;
     board.vectors = resolved.drawings;
+    board.zones = resolved.zones || [];
     this.state.overlays.activeMoment = play.phase || null;
+    if (showRoles) this.state.overlays.roles = true;
     this.state.ui.activePlaybookId = play.id;
-    this.state.ui.activeStepIndex = Math.max(0, Math.min(stepIndex, (play.steps?.length || 1) - 1));
+    this.state.ui.activeStepIndex = safeIdx;
+    this.state.ui.activePlayAssignments = resolved.assignments || [];
 
     if (PART_IDS.includes(this.state.mode)) {
       board.briefingPlayId = play.id;
@@ -1439,33 +1521,150 @@ export class SidelineStore {
     return { play, resolved };
   }
 
+  readaptActivePlayToCurrentStarters() {
+    if (!this.state.ui.activePlaybookId) return null;
+    return this.applyPlayToActiveBoard(this.state.ui.activePlaybookId, this.state.ui.activeStepIndex || 0);
+  }
+
+  _boardToStep(board, label = 'Paso') {
+    const roleFallbacks = ['CIERRE', 'COBERTURA', 'APOYO_CORTO', 'SALIDA_BASE', 'REMATE_1P', 'REMATE_2P', 'RUPTURA'];
+    return {
+      label,
+      ball: deepClone(board.ball || { x: 0.5, y: 0.5 }),
+      roles: (board.homeTokens || []).map((t, idx) => ({
+        role: t.playRole || roleFallbacks[idx % roleFallbacks.length],
+        slot: t.slot || 'C',
+        x: t.x,
+        y: t.y,
+      })),
+      awayTokens: (board.awayTokens || []).map((a, idx) => ({
+        slot: a.slot || 'R',
+        number: a.number || idx + 1,
+        x: a.x,
+        y: a.y,
+      })),
+      vectors: deepClone(board.vectors || []),
+      zones: deepClone(board.zones || []),
+    };
+  }
+
+  startEditingPlay(playId, stepIndex = 0) {
+    const play = this.state.playbook.find((p) => p.id === playId);
+    if (!play) return null;
+    const safeIdx = Math.max(0, Math.min(stepIndex, (play.steps?.length || 1) - 1));
+    this.applyPlayToActiveBoard(playId, safeIdx, { showRoles: true });
+    this.state.ui.editingPlayId = playId;
+    this.state.ui.editingPlayStep = safeIdx;
+    this.state.ui.activeDrawer = null;
+    this.notify('playEditor', false);
+    return play;
+  }
+
+  stopEditingPlay() {
+    this.state.ui.editingPlayId = null;
+    this.state.ui.editingPlayStep = 0;
+    this.storage.savePlaybook(this.state.playbook).catch(() => {});
+    this.notify('playEditor', false);
+  }
+
+  captureStepToPlay(playId, stepIndex) {
+    const play = this.state.playbook.find((p) => p.id === playId);
+    if (!play) return null;
+    const board = this.getActiveBoard();
+    const safeIdx = Math.max(0, Math.min(stepIndex, (play.steps?.length || 1) - 1));
+    const prevLabel = play.steps[safeIdx]?.label || `Paso ${safeIdx + 1}`;
+    play.steps[safeIdx] = this._boardToStep(board, prevLabel);
+    play.updated_at = nowIso();
+    this.storage.savePlaybook(this.state.playbook).catch(() => {});
+    this.notify('playEditor', false);
+    return play.steps[safeIdx];
+  }
+
+  addPlayStep(playId) {
+    const play = this.state.playbook.find((p) => p.id === playId);
+    if (!play) return -1;
+    const board = this.getActiveBoard();
+    if (!Array.isArray(play.steps)) play.steps = [];
+    const nextNum = play.steps.length + 1;
+    play.steps.push(this._boardToStep(board, `Paso ${nextNum}`));
+    play.updated_at = nowIso();
+    const nextIdx = play.steps.length - 1;
+    this.state.ui.editingPlayStep = nextIdx;
+    this.state.ui.activeStepIndex = nextIdx;
+    this.storage.savePlaybook(this.state.playbook).catch(() => {});
+    this.notify('playEditor', false);
+    return nextIdx;
+  }
+
+  deletePlayStep(playId, stepIndex) {
+    const play = this.state.playbook.find((p) => p.id === playId);
+    if (!play || (play.steps?.length || 0) <= 1) return false;
+    play.steps.splice(stepIndex, 1);
+    const nextIdx = Math.max(0, Math.min(stepIndex, play.steps.length - 1));
+    this.state.ui.editingPlayStep = nextIdx;
+    this.state.ui.activeStepIndex = nextIdx;
+    play.updated_at = nowIso();
+    this.applyPlayToActiveBoard(playId, nextIdx);
+    this.storage.savePlaybook(this.state.playbook).catch(() => {});
+    return true;
+  }
+
+  updatePlayMeta(playId, { code, title, phase, notes }) {
+    const play = this.state.playbook.find((p) => p.id === playId);
+    if (!play) return null;
+    if (code !== undefined) play.code = String(code).trim().toUpperCase().slice(0, 20) || play.code;
+    if (title !== undefined) play.title = String(title).trim().slice(0, 48) || play.title;
+    if (phase !== undefined) play.phase = phase;
+    if (notes !== undefined) play.notes = String(notes).trim().slice(0, 140);
+    play.updated_at = nowIso();
+    this.storage.savePlaybook(this.state.playbook).catch(() => {});
+    this.notify('playbook', false);
+    return play;
+  }
+
+  clonePlay(playId) {
+    const orig = this.state.playbook.find((p) => p.id === playId);
+    if (!orig) return null;
+    const copy = stampEntity(
+      {
+        ...deepClone(orig),
+        id: uuidv4(),
+        isSeed: false,
+        code: `${orig.code.slice(0, 15)}-COP`,
+        title: `${orig.title} (copia)`,
+        favorite: false,
+      },
+      this.state.match.team_id
+    );
+    this.state.playbook.unshift(copy);
+    this.storage.savePlaybook(this.state.playbook).catch(() => {});
+    this.notify('playbook', false);
+    return copy;
+  }
+
+  restoreSeedPlaybook() {
+    const customs = this.state.playbook.filter((p) => !p.isSeed && !p.id.startsWith('play_'));
+    const seeds = createSeedPlaybook(this.state.match.team_id);
+    this.state.playbook = [...seeds, ...customs];
+    this.storage.savePlaybook(this.state.playbook).catch(() => {});
+    this.notify('playbook', false);
+    return this.state.playbook.length;
+  }
+
   saveCurrentBoardAsPlay({ code, title, phase, sub, notes }) {
     const board = this.getActiveBoard();
-    const roleFallbacks = ['CIERRE', 'COBERTURA', 'APOYO_CORTO', 'SALIDA_BASE', 'REMATE_1P', 'REMATE_2P', 'RUPTURA'];
     const play = stampEntity(
       {
         id: uuidv4(),
+        isSeed: false,
         code: String(code || `${phase}-01-NEW`).toUpperCase().slice(0, 20),
         title: String(title || 'Jugada guardada').trim(),
         phase: phase || 'ATA',
         sub: sub || 'GEN',
         favorite: false,
-        tags: [board.formationId || '3-3', 'PARTIDO'],
+        tags: [board.formationId || '3-3', 'PROPIA'],
         notes: String(notes || '').trim(),
-        steps: [
-          {
-            label: 'Paso 1',
-            ball: deepClone(board.ball),
-            roles: board.homeTokens.map((t, idx) => ({
-              role: t.playRole || roleFallbacks[idx % roleFallbacks.length],
-              slot: t.slot || 'C',
-              x: t.x,
-              y: t.y,
-            })),
-            awayTokens: board.awayTokens.map((a) => ({ slot: a.slot || 'R', x: a.x, y: a.y })),
-            vectors: deepClone(board.vectors || []),
-          },
-        ],
+        steps: [this._boardToStep(board, 'Paso 1')],
       },
       this.state.match.team_id
     );
@@ -1489,6 +1688,11 @@ export class SidelineStore {
     if (this.state.ui.activePlaybookId === playId) {
       this.state.ui.activePlaybookId = null;
       this.state.ui.activeStepIndex = 0;
+      this.state.ui.activePlayAssignments = [];
+    }
+    if (this.state.ui.editingPlayId === playId) {
+      this.state.ui.editingPlayId = null;
+      this.state.ui.editingPlayStep = 0;
     }
     this.storage.savePlaybook(this.state.playbook).catch(() => {});
     this.notify('playbook');
@@ -1879,8 +2083,11 @@ export class SidelineStore {
     this.state.ui.activeDrawer = null;
     this.state.ui.editingPlayerId = null;
     this.state.ui.notesOpen = false;
-    this.state.ui.activePlayId = null;
-    this.state.ui.activePlayStep = 0;
+    this.state.ui.activePlaybookId = null;
+    this.state.ui.activeStepIndex = 0;
+    this.state.ui.editingPlayId = null;
+    this.state.ui.editingPlayStep = 0;
+    this.state.ui.activePlayAssignments = [];
     this.state.overlays.activeMoment = null;
 
     this.state.match = createInitialMatchDoc(this.state.match.team_id, cleanPlayers, prevRival);

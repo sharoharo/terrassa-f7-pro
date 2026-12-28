@@ -19,6 +19,7 @@ import { renderPitchOverlays } from './overlays/pitchOverlay.js';
 import { renderVectorLayer, isDrawTool, getDefaultControl } from './drawings/vectorLayer.js';
 import { renderTokensLayer } from './layers/tokensLayer.js';
 import { renderPopovers } from './hud/popovers.js';
+import { renderPlayEditorBar } from './hud/playEditorBar.js';
 import { renderTopBar, updateClockOnly } from './hud/topBar.js';
 import { renderLeftRail, renderRightRail } from './hud/sideRails.js';
 import { renderBottomDocks } from './hud/bottomDocks.js';
@@ -40,6 +41,7 @@ const dom = {
   vector: document.getElementById('vector-layer'),
   tokens: document.getElementById('tokens-layer'),
   popover: document.getElementById('popover-layer'),
+  playEditor: document.getElementById('play-editor-bar'),
   hudTop: document.getElementById('hud-top'),
   railLeft: document.getElementById('rail-left'),
   railRight: document.getElementById('rail-right'),
@@ -56,6 +58,7 @@ let metrics = createPitchMetrics(dom.stage.clientWidth || window.innerWidth, dom
 let dragToken = null;
 let dragVector = null;
 let drawPreview = null;
+let zonePreview = null;
 let micSwipeState = null;
 let playAnimTimer = null;
 let waitingSwWorker = null;
@@ -253,7 +256,12 @@ function render(reason = 'update') {
   const stageW = Math.max(180, dom.stage.clientWidth || window.innerWidth - 96);
   const stageH = Math.max(240, dom.stage.clientHeight || window.innerHeight - 104);
 
-  metrics = createPitchMetrics(stageW, stageH, { explainMode });
+  const editingPlay = Boolean(store.state.ui.editingPlayId || store.state.ui.activePlaybookId || store.state.tool.active === 'zone');
+  metrics = createPitchMetrics(stageW, stageH, {
+    explainMode,
+    pitchZoom: store.state.ui.pitchZoom || 'full',
+    editingPlay,
+  });
   store.state.orientation = 'portrait';
 
   const board = store.getActiveBoard();
@@ -263,11 +271,11 @@ function render(reason = 'update') {
     return;
   }
 
-  if (['init', 'hydrate', 'resize', 'explain', 'reset', 'import'].includes(reason)) {
+  if (['init', 'hydrate', 'resize', 'explain', 'reset', 'import', 'playEditor', 'tool', 'playbookApply'].includes(reason)) {
     renderPitchSVG(dom.pitch, metrics);
   }
 
-  renderPitchOverlays(dom.overlay, store.state, board, metrics);
+  renderPitchOverlays(dom.overlay, store.state, board, metrics, zonePreview?.zone || null);
   renderVectorLayer(dom.vector, board, metrics, store.state.ui.selectedVectorId, drawPreview?.vector || null, store.state.tool.active, {
     explainMode,
     explainLocked,
@@ -277,6 +285,7 @@ function render(reason = 'update') {
     animate: reason === 'formation' || reason === 'playbookApply',
   });
   renderPopovers(dom.popover, store, metrics);
+  renderPlayEditorBar(dom.playEditor, store);
 
   if (!['tokenMove', 'vectorDrag'].includes(reason)) {
     wakeLock.setActive(Boolean(store.state.match.clock?.running));
@@ -742,6 +751,110 @@ document.addEventListener('click', async (e) => {
     return;
   }
 
+  // Half-pitch zoom & tactical zones (v2.5)
+  if (act === 'pitch:cycleZoom') {
+    const z = store.cyclePitchZoom();
+    toast(z === 'attack' ? 'Zoom: ½ Ataque' : z === 'defense' ? 'Zoom: ½ Defensa' : 'Vista: Campo completo');
+    return;
+  }
+  if (act.startsWith('zone:label:')) {
+    store.state.ui.zoneLabel = act.slice(11);
+    store.notify('playEditor', false);
+    return;
+  }
+  if (act === 'zone:toggleShape') {
+    store.state.ui.zoneShape = store.state.ui.zoneShape === 'ellipse' ? 'rect' : 'ellipse';
+    store.notify('playEditor', false);
+    return;
+  }
+  if (act === 'zone:clear') {
+    store.clearZones();
+    toast('Zonas limpiadas');
+    return;
+  }
+
+  // Playbook filters, editor, adaptation, clone & seed restore (v2.5)
+  if (act.startsWith('play:filter:')) { store.setPlaybookFilter(act.slice(12)); return; }
+  if (act === 'play:restoreSeeds') {
+    const count = store.restoreSeedPlaybook();
+    toast(`12 ejemplos restaurados (${count} jugadas en biblioteca)`);
+    return;
+  }
+  if (act === 'play:readapt') {
+    const res = store.readaptActivePlayToCurrentStarters();
+    if (res) toast(`${res.play.code}: roles re-adaptados a los 7`);
+    return;
+  }
+  if (act === 'play:clearActive') {
+    store.state.ui.activePlaybookId = null;
+    store.state.ui.activeStepIndex = 0;
+    store.state.ui.activePlayAssignments = [];
+    store.notify('playEditor', false);
+    return;
+  }
+  if (act.startsWith('play:edit:')) {
+    const play = store.startEditingPlay(act.slice(10), 0);
+    if (play) toast(`Editando ${play.code} · mueve fichas/trazos y pulsa Guardar paso`);
+    return;
+  }
+  if (act.startsWith('play:clone:')) {
+    const copy = store.clonePlay(act.slice(11));
+    if (copy) toast(`Clonada: ${copy.code}`);
+    return;
+  }
+  if (act === 'pe:prevStep' || act === 'pe:nextStep') {
+    const play = store.state.playbook.find((p) => p.id === store.state.ui.editingPlayId);
+    if (!play) return;
+    const total = play.steps.length;
+    const cur = store.state.ui.editingPlayStep || 0;
+    const next = act === 'pe:prevStep' ? (cur - 1 + total) % total : (cur + 1) % total;
+    store.state.ui.editingPlayStep = next;
+    store.applyPlayToActiveBoard(play.id, next);
+    store.notify('playEditor', false);
+    return;
+  }
+  if (act === 'pe:saveStep') {
+    const pid = store.state.ui.editingPlayId;
+    const idx = store.state.ui.editingPlayStep || 0;
+    if (store.captureStepToPlay(pid, idx)) toast(`Paso ${idx + 1} guardado`);
+    return;
+  }
+  if (act === 'pe:addStep') {
+    const pid = store.state.ui.editingPlayId;
+    const nextIdx = store.addPlayStep(pid);
+    if (nextIdx >= 0) toast(`Paso ${nextIdx + 1} creado desde la pizarra`);
+    return;
+  }
+  if (act === 'pe:delStep') {
+    const pid = store.state.ui.editingPlayId;
+    const idx = store.state.ui.editingPlayStep || 0;
+    if (store.deletePlayStep(pid, idx)) toast('Paso eliminado');
+    return;
+  }
+  if (act === 'pe:testAnim') {
+    const play = store.state.playbook.find((p) => p.id === store.state.ui.editingPlayId);
+    if (!play || !play.steps?.length) return;
+    stopPlayAnim();
+    let idx = 0;
+    store.applyPlayToActiveBoard(play.id, idx);
+    toast(`Probando ${play.code} (1/${play.steps.length})`, { durationMs: 1300 });
+    playAnimTimer = window.setInterval(() => {
+      idx += 1;
+      if (idx >= play.steps.length) {
+        stopPlayAnim();
+        toast(`${play.code}: fin de prueba`, { durationMs: 1600 });
+        return;
+      }
+      store.applyPlayToActiveBoard(play.id, idx);
+    }, 1400);
+    return;
+  }
+  if (act === 'pe:done') {
+    store.stopEditingPlay();
+    toast('Jugada guardada en IndexedDB');
+    return;
+  }
+
   // Playbook
   if (act.startsWith('play:animate:')) {
     const playId = act.slice(13);
@@ -769,7 +882,7 @@ document.addEventListener('click', async (e) => {
     const res = store.applyPlayToActiveBoard(playId, Number(idx));
     if (res) {
       store.setDrawer(null);
-      toast(`${res.play.code} resuelto a los 7`);
+      toast(`${res.play.code} adaptado a los 7`);
     }
     return;
   }
@@ -971,6 +1084,29 @@ document.addEventListener('change', async (e) => {
 });
 
 document.addEventListener('submit', (e) => {
+  if (e.target.dataset.playMetaForm) {
+    e.preventDefault();
+    const pid = e.target.dataset.playMetaForm;
+    const fd = new FormData(e.target);
+    const code = String(fd.get('code') || '').trim().toUpperCase();
+    const title = String(fd.get('title') || '').trim();
+    if (code.length < 2) {
+      toast('Código demasiado corto (mín. 2 caracteres)');
+      return;
+    }
+    if (!title) {
+      toast('El nombre de la jugada es obligatorio');
+      return;
+    }
+    store.updatePlayMeta(pid, {
+      code,
+      title,
+      phase: fd.get('phase'),
+      notes: String(fd.get('notes') || '').trim(),
+    });
+    toast(`Datos actualizados: ${code}`);
+    return;
+  }
   if (e.target.id === 'save-play-form') {
     e.preventDefault();
     const fd = new FormData(e.target);
@@ -1127,6 +1263,24 @@ dom.vector.addEventListener('pointerdown', (e) => {
     return;
   }
 
+  if (activeTool === 'zone') {
+    dom.vector.setPointerCapture(e.pointerId);
+    zonePreview = {
+      pointerId: e.pointerId,
+      rect,
+      zone: {
+        x0: pt.x,
+        y0: pt.y,
+        x1: pt.x,
+        y1: pt.y,
+        color: store.state.tool.color || '#22c55e',
+        label: store.state.ui.zoneLabel ?? '2×1',
+        shape: store.state.ui.zoneShape || 'rect',
+      },
+    };
+    return;
+  }
+
   if (isDrawTool(activeTool)) {
     dom.vector.setPointerCapture(e.pointerId);
     drawPreview = {
@@ -1154,6 +1308,14 @@ dom.vector.addEventListener('pointerdown', (e) => {
 });
 
 dom.vector.addEventListener('pointermove', (e) => {
+  if (zonePreview && e.pointerId === zonePreview.pointerId) {
+    const pt = metrics.screenToPitch(e.clientX - zonePreview.rect.left, e.clientY - zonePreview.rect.top);
+    zonePreview.zone.x1 = pt.x;
+    zonePreview.zone.y1 = pt.y;
+    renderPitchOverlays(dom.overlay, store.state, store.getActiveBoard(), metrics, zonePreview.zone);
+    return;
+  }
+
   if (dragVector && e.pointerId === dragVector.pointerId) {
     const pt = metrics.screenToPitch(e.clientX - dragVector.rect.left, e.clientY - dragVector.rect.top);
     if (!dragVector.pushed) {
@@ -1184,6 +1346,17 @@ dom.vector.addEventListener('pointermove', (e) => {
 });
 
 const stopVectorPointer = (e) => {
+  if (zonePreview && e.pointerId === zonePreview.pointerId) {
+    const z = zonePreview.zone;
+    zonePreview = null;
+    if (Math.abs(z.x1 - z.x0) > 0.04 && Math.abs(z.y1 - z.y0) > 0.05) {
+      store.addZone(z);
+      toast(z.label ? `Zona «${z.label}» añadida` : 'Zona añadida');
+    } else {
+      renderPitchOverlays(dom.overlay, store.state, store.getActiveBoard(), metrics, null);
+    }
+    return;
+  }
   if (dragVector && e.pointerId === dragVector.pointerId) {
     dragVector = null;
     store.notify('vector');

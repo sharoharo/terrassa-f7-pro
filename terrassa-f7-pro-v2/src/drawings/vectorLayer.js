@@ -50,7 +50,7 @@ export function renderVectorLayer(svg, board, metrics, selectedVectorId = null, 
   svg.setAttribute('width', width);
   svg.setAttribute('height', height);
   svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
-  svg.classList.toggle('is-drawing', !locked && (isDrawTool(activeTool) || ['ball', 'rival', 'cone'].includes(activeTool)));
+  svg.classList.toggle('is-drawing', !locked && (isDrawTool(activeTool) || ['ball', 'rival', 'cone', 'zone'].includes(activeTool)));
 
   const vectors = [...(board.vectors || [])];
   if (preview) vectors.push(preview);
@@ -117,7 +117,12 @@ export function renderVectorLayer(svg, board, metrics, selectedVectorId = null, 
     }
   });
 
-  svg.innerHTML = `<defs>${defs}</defs><g>${shapes}</g><g class="vec-handles">${handles}</g>`;
+  const zoomClipDef =
+    metrics.pitchZoom !== 'full'
+      ? `<clipPath id="vec-pitch-clip"><rect x="${metrics.originX - 10}" y="${metrics.originY - 12}" width="${metrics.drawW + 20}" height="${metrics.drawH + 24}" /></clipPath>`
+      : '';
+  const clipAttr = metrics.pitchZoom !== 'full' ? ' clip-path="url(#vec-pitch-clip)"' : '';
+  svg.innerHTML = `<defs>${defs}${zoomClipDef}</defs><g${clipAttr}>${shapes}</g><g class="vec-handles">${handles}</g>`;
 }
 
 function buildPathD(v, metrics) {
