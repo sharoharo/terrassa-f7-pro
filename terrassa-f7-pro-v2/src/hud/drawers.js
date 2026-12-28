@@ -19,6 +19,7 @@ import {
   F7_POSITIONS,
   PLAYER_STATUS_META,
   RIVAL_FORMATION_IDS,
+  RIVAL_THREAT_TAGS,
   SKILL_META,
   TACTICAL_MOMENTS,
 } from '../data/defaults.js';
@@ -300,6 +301,10 @@ function buildPlayersDrawer(store) {
                 </select>
               </label>
             </div>
+            <label class="cfg-field">
+              <span>Alias de voz (separados por comas, ej: «miel, mayel»)</span>
+              <input type="text" data-pedit-id="${p.id}" data-pedit-field="aliases" value="${escapeHtml((p.aliases || []).join(', '))}" placeholder="alias1, alias2" />
+            </label>
             <div class="pedit-sec">
               <span class="pill-tag">POSICIONES SECUNDARIAS</span>
               <div class="chip-row">
@@ -407,6 +412,7 @@ function buildPlayersDrawer(store) {
 function buildLineupDrawer(store) {
   const { state } = store;
   const warnings = store.getWarnings();
+  const minReq = Number(state.match.competitionRules?.minPeriodsPerPlayer ?? 2);
 
   const cards = PART_IDS.map((pid, i) => {
     const part = state.match.parts[pid];
@@ -426,6 +432,28 @@ function buildLineupDrawer(store) {
     `;
   }).join('');
 
+  // Compact visual P1–P4 matrix (players × 4 periods, tap cell to toggle)
+  const matrixRows = state.match.players
+    .map((p) => {
+      const stats = store.getPlayerMatchStats(p.id);
+      const blocked = p.available === false || p.status === 'injured' || p.status === 'red_card';
+      const cells = [1, 2, 3, 4]
+        .map((n) => {
+          const on = stats.partsPlayed.includes(n);
+          return `<td><button type="button" class="p4-cell ${on ? 'is-on' : ''}" data-action="matrix:togglePart:${p.id}:${n}" title="Asignar/quitar ${escapeHtml(p.name)} en Parte ${n}">${on ? '✓' : '·'}</button></td>`;
+        })
+        .join('');
+      const okMin = blocked || stats.partsCount >= minReq;
+      return `
+        <tr class="${!okMin ? 'is-under-min-row' : ''}">
+          <td class="td-player"><strong>#${p.dorsal ?? p.number}</strong> ${escapeHtml(p.name)}</td>
+          ${cells}
+          <td class="p4-sum ${okMin ? 'is-ok' : 'is-warn'}">${stats.partsCount}/${minReq}</td>
+        </tr>
+      `;
+    })
+    .join('');
+
   const warnsHtml = warnings.length
     ? `
       <div class="warn-box">
@@ -433,14 +461,20 @@ function buildLineupDrawer(store) {
         <ul>${warnings.slice(0, 5).map((w) => `<li>${escapeHtml(w)}</li>`).join('')}</ul>
       </div>
     `
-    : `<div class="ok-box">Normativa cumplida (${escapeHtml(state.match.competitionRules.name)} · mín. ${state.match.competitionRules.minPeriodsPerPlayer} partes).</div>`;
+    : `<div class="ok-box">Normativa cumplida (${escapeHtml(state.match.competitionRules.name)} · mín. ${minReq} partes).</div>`;
 
   return `
     <header class="drawer-head">
-      <h3>Partes 1–4 y Normativa</h3>
+      <h3>Partes 1–4 y Matriz visual</h3>
       <button type="button" class="icon-btn-sm" data-action="drawer:close">${icon('close', 'hud-ico-sm')}</button>
     </header>
     <div class="part-grid">${cards}</div>
+    <div class="p4-matrix-wrap">
+      <table class="p4-matrix">
+        <thead><tr><th>Jugador</th><th>P1</th><th>P2</th><th>P3</th><th>P4</th><th>Mín.</th></tr></thead>
+        <tbody>${matrixRows}</tbody>
+      </table>
+    </div>
     ${warnsHtml}
     <footer class="drawer-foot">
       <button type="button" class="btn-primary full-w" data-action="lineup:autoAll">
@@ -458,6 +492,7 @@ function buildPlaybookDrawer(store) {
     .map((play) => {
       const moment = TACTICAL_MOMENTS.find((m) => m.id === play.phase);
       const color = moment?.color || '#38bdf8';
+      const hasMulti = (play.steps || []).length > 1;
       const stepBtns = (play.steps || [])
         .map(
           (st, idx) => `
@@ -467,6 +502,9 @@ function buildPlaybookDrawer(store) {
         `
         )
         .join('');
+      const animBtn = hasMulti
+        ? `<button type="button" class="chip-btn is-active" data-action="play:animate:${play.id}">▶ Reproducir</button>`
+        : '';
 
       return `
         <article class="play-card" style="--pc:${color}">
@@ -478,7 +516,7 @@ function buildPlaybookDrawer(store) {
           </div>
           <p class="play-title">${escapeHtml(play.title)}</p>
           ${play.notes ? `<p class="play-note">${escapeHtml(play.notes)}</p>` : ''}
-          <div class="play-actions">${stepBtns}</div>
+          <div class="play-actions">${animBtn}${stepBtns}</div>
         </article>
       `;
     })
@@ -489,7 +527,7 @@ function buildPlaybookDrawer(store) {
       <h3>Biblioteca Conceptual (${state.playbook.length})</h3>
       <button type="button" class="icon-btn-sm" data-action="drawer:close">${icon('close', 'hud-ico-sm')}</button>
     </header>
-    <p class="muted-xs">Las jugadas usan posiciones normalizadas y roles de rasgo: al cargarlas se adaptan al instante a los 7 titulares en el campo.</p>
+    <p class="muted-xs">Pulsa <strong>▶ Reproducir</strong> para animar jugadas multi-paso sobre el campo o carga cualquier paso adaptado a los 7 titulares activos.</p>
     <div class="play-list">${cards}</div>
     <details class="save-play-details">
       <summary>+ Guardar pizarra actual en biblioteca</summary>
@@ -508,6 +546,9 @@ function buildPlaybookDrawer(store) {
 
 function buildRivalStyleDrawer(store) {
   const { rival } = store.state.match;
+  const awayTokens = store.getActiveBoard().awayTokens || [];
+  const threats = rival.threats || [];
+
   const chip = (group, val, label) => `
     <button type="button" class="chip-btn ${rival.style[group] === val ? 'is-active' : ''}" data-action="rival:style:${group}:${val}">
       ${label}
@@ -516,6 +557,26 @@ function buildRivalStyleDrawer(store) {
   const formBtns = RIVAL_FORMATION_IDS.map(
     (fid) => `<button type="button" class="chip-btn ${rival.formation === fid ? 'is-active' : ''}" data-action="rival:formation:${fid}">${fid === 'free' ? 'Libre' : fid}</button>`
   ).join('');
+
+  const rivalListHtml = awayTokens
+    .map((t, idx) => {
+      const th = threats.find((x) => x.pieceId === t.id);
+      const isThreat = Boolean(th);
+      const num = t.number || idx + 1;
+      const tagBtns = RIVAL_THREAT_TAGS.map(
+        (tag) => `<button type="button" class="chip-btn sm-chip ${th?.tags?.includes(tag) ? 'is-danger-tag' : ''}" data-action="rival:threatTag:${t.id}:${tag}">${tag}</button>`
+      ).join('');
+      return `
+        <div class="rival-quick-row ${isThreat ? 'is-threat-row' : ''}">
+          <div class="rq-head">
+            <span class="rq-dorsal">#${num} ${escapeHtml(t.slot || 'R')}</span>
+            <button type="button" class="chip-btn sm-chip ${isThreat ? 'is-danger-tag' : ''}" data-action="rival:toggleThreat:${t.id}">${isThreat ? '● Peligro ON' : 'Marcar Peligro'}</button>
+          </div>
+          ${isThreat ? `<div class="chip-row">${tagBtns}</div>` : ''}
+        </div>
+      `;
+    })
+    .join('');
 
   return `
     <header class="drawer-head">
@@ -535,25 +596,23 @@ function buildRivalStyleDrawer(store) {
       </div>
     </div>
     <div class="style-group">
-      <span class="pill-tag">SALIDA DE BALÓN</span>
+      <span class="pill-tag">SALIDA / TRANSICIONES</span>
       <div class="chip-row">
         ${chip('buildUp', 'short', 'En corto')}
         ${chip('buildUp', 'direct', 'Directa')}
         ${chip('buildUp', 'wide', 'Por fuera')}
-      </div>
-    </div>
-    <div class="style-group">
-      <span class="pill-tag">TRANSICIONES</span>
-      <div class="chip-row">
         ${chip('transitions', 'fast', 'Rápidas')}
         ${chip('transitions', 'controlled', 'Pausadas')}
       </div>
+    </div>
+    <div class="style-group">
+      <span class="pill-tag">LISTA RÁPIDA DE RIVALES (TAGS PELIGRO)</span>
+      <div class="rival-quick-list">${rivalListHtml}</div>
     </div>
     <footer class="drawer-foot">
       <button type="button" class="btn-secondary full-w" data-action="rival:flip">
         ${icon('flip', 'hud-ico-sm')}<span>Voltear orientación rival</span>
       </button>
-      <p class="muted-xs">Toca cualquier ficha rival sobre el campo para marcar tags (<strong>Velocidad, Gol, 1v1, ABP, Peligro</strong>).</p>
     </footer>
   `;
 }

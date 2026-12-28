@@ -1,7 +1,7 @@
 /**
- * Normalizador puro de transcripciones STT en español (`es-ES`).
- * Convierte números hablados, esquemas dictados ("dos dos dos" → "2-2-2") y
- * errores frecuentes de reconocimiento de voz antes de pasar al router de intenciones.
+ * Normalizador puro de transcripciones STT en español (`es-ES`) — v2.4.
+ * Soporta números hablados ("entra el diez por el cuatro" → "entra 10 por 4"),
+ * esquemas dictados ("dos dos dos" → "2-2-2") y alias frecuentes de STT.
  */
 
 const NUMBER_WORDS = {
@@ -12,7 +12,8 @@ const NUMBER_WORDS = {
   cuatro: '4', cuarta: '4', cuarto: '4',
   cinco: '5', seis: '6', siete: '7', ocho: '8', nueve: '9',
   diez: '10', once: '11', doce: '12', trece: '13', catorce: '14',
-  quince: '15', veinte: '20', treinta: '30', noventa: '90',
+  quince: '15', dieciseis: '16', dieciséis: '16', diecisiete: '17',
+  dieciocho: '18', diecinueve: '19', veinte: '20', treinta: '30', noventa: '90',
 };
 
 const SPOKEN_FORMATIONS = [
@@ -31,7 +32,6 @@ export function normalizeVoiceText(rawText) {
   let text = String(rawText || '').trim().toLowerCase();
   if (!text) return '';
 
-  // Remove polite filler punctuation while keeping colons for "nota: ..."
   text = text.replace(/[¿?¡!.;,]+/g, ' ').replace(/\s+/g, ' ').trim();
 
   // Common STT aliases
@@ -46,13 +46,23 @@ export function normalizeVoiceText(rawText) {
     text = text.replace(rx, rep);
   });
 
-  // Replace standalone number words (only when used after dorsal/minuto/prueba/parte context)
+  // Natural dorsal phrasing in substitutions / GK commands:
+  // "entra el diez por el cuatro" -> "entra 10 por 4"
+  // "portero el uno" -> "portero 1"
+  const numPattern = Object.keys(NUMBER_WORDS).join('|');
   text = text.replace(
-    /\b(dorsal|minuto|añade|anade|suma|prueba|parte|la)\s+(cero|uno|una|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce|trece|catorce|quince|veinte|treinta|noventa)\b/g,
+    new RegExp(`\\b(entra|por|portero)\\s+(?:el\\s+|la\\s+|dorsal\\s+)?(${numPattern})\\b`, 'g'),
+    (_, lead, numWord) => `${lead} ${NUMBER_WORDS[numWord] || numWord}`
+  );
+  text = text.replace(/\b(entra|por|portero)\s+(?:el\s+|la\s+|dorsal\s+)(\d+)\b/g, '$1 $2');
+
+  // Context-bound number words (dorsal, minuto, añade, prueba, parte, la)
+  text = text.replace(
+    new RegExp(`\\b(dorsal|minuto|añade|anade|suma|prueba|parte|la)\\s+(${numPattern})\\b`, 'g'),
     (_, lead, numWord) => `${lead} ${NUMBER_WORDS[numWord] || numWord}`
   );
 
-  // Normalize bare "uno dos tres" style leftovers with hyphens like "2 - 3 - 1"
+  // Normalize "2 - 3 - 1" -> "2-3-1"
   text = text.replace(/(\d)\s*-\s*(\d)(?:\s*-\s*(\d))?/g, (_, a, b, c) => (c ? `${a}-${b}-${c}` : `${a}-${b}`));
 
   return text.replace(/\s+/g, ' ').trim();

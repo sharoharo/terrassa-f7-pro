@@ -1,23 +1,23 @@
-# Terrassa F7 Pro — Sideline Tablet v2.3 (PWA)
+# Terrassa F7 Pro — Sideline Tablet v2.4 (PWA)
 
 Pizarra táctica y asistente de banquillo **100 % offline-first** para Fútbol 7 (F7), diseñada para tablet y móvil en **orientación vertical permanente** (`100dvh`, sin scroll) con **rails externos CSS Grid** que nunca tapan las líneas ni las fichas del campo.
 
 - **Abrir en tablet / móvil (GitHub Pages)**: https://sharoharo.github.io/terrassa-f7-pro/terrassa-f7-pro-v2/
-- **Documentación detallada y checklist Test 4×90 s**: [`terrassa-f7-pro-v2/README.md`](./terrassa-f7-pro-v2/README.md)
+- **Documentación detallada y tests**: [`terrassa-f7-pro-v2/README.md`](./terrassa-f7-pro-v2/README.md)
 
 ## Evolución de versiones
 
-### `v2.3` (actual)
-- **Plantilla persistente (`IndexedDB → players`, DB v2)**: `id`, `name`, `dorsal`, `available`, `primaryPos`, `secondaryPos[]`, `skills` (`ritmo`, `gol`, `defensa`, `pase`, `unoVsUno`, `balonParado` 1–5). No se borra al resetear partidos. Incluye editor inline y **Exportar / Copiar / Importar JSON** en **Jugadores**.
-- **Prioridad estricta en `lineupEngine.js` y relevos**: 1) mínimo 2 partes, 2) `primaryPos`, 3) `secondaryPos`, 4) habilidad clave de la posición.
-- **Arranque limpio sin ruido histórico**: `0-0`, `00:00`, cero flechas/goles/amenazas/telemetría demo al iniciar.
-- **Rival flexible (`Ajustes → Rival y JSON`)**: nombre, esquema, `rivalVisible`, tags (`Velocidad`, `Gol`, `1v1`, `ABP`, `Peligro`) e **Importar / Exportar / Copiar JSON ligero**.
-- **Reset limpio y Simulación Test 4 × 90 s**: botón **Nuevo Partido (Reset limpio)** preservando `players` y audio, y botón **Cargar Simulación (Test 4 × 90 s)** (`testMode = true`, `periodDurationSec = 90`, aviso único `!periodEndAnnounced`).
-- **Automatizaciones (`matchAutomations.js`) y Telemetría (`tacticalMetrics.js` → `matchTelemetry`)**: `TRR`, `TAR`, `TTD`, `NCR`, `VSR`, `IIT` (0–100) y cooldown adaptativo **+50 %** en alertas suaves si `>= 60 %` son descartadas en la parte.
-- **Voz offline *tap-to-talk*** (`voiceNormalizer.js`, `speechTemplates.js`, `voiceCoach.js`, `voiceCommands.js`): botón `Mic` en barra inferior (1 toque abre, otro cierra, *auto-stop* ~1,3 s, *swipe* cancela, `vibrate(20)`, margen anti-eco +300 ms, chip `Deshacer` 4 s con registro `undone_4s` y comandos `aplica sugerencia`, `descarta`, `calla`, `modo prueba 90 segundos`).
+### `v2.4` (actual)
+- **Alto impacto en banquillo**: Wake Lock automático (`wakeLock.js`) mientras corre el cronómetro, banner de actualización PWA (`SKIP_WAITING` → *«Nueva versión lista · Actualizar»*), `autoPauseOnPeriodEnd` configurable, pre-aviso único `preEndWarningSec` (15 s por defecto) y **Matriz interactiva P1–P4** dentro del cajón `Partes 1–4`.
+- **Pulido táctico y visual**: anti-colisión automática de etiquetas frente al balón (`.is-label-above`, sin mutar coordenadas), animación suave **`▶ Reproducir`** en jugadas multipaso, botón directo **`Explicar`** en la barra inferior y lista táctil de los 7 rivales con `Peligro`/tags dentro de `Estilo rival`.
+- **Voz offline más fiable**: campo **`aliases[]`** por jugador (persistido en `IndexedDB → players` + JSON), píldora de transcripción parcial en vivo (`#voice-interim-pill`) y normalización de dorsales naturales (*«entra el diez por el cuatro»* → `entra 10 por 4`).
+- **Arquitectura Fase 2**: `store.js` dividido en slices puros (`src/state/slices/`), archivo histórico de actas (`OFICIAL` vs `TEST`), adaptador opcional **Supabase REST** (`src/services/supabaseAdapter.js` + `docs/supabase-schema.sql`, dormido por defecto), CI en GitHub Actions y suite `node --test`.
+
+### `v2.3`
+- Plantilla persistente (`IndexedDB → players`, DB v2), prioridad estricta en `lineupEngine.js`, arranque limpio sin ruido histórico, rival flexible JSON, Reset limpio, simulación Test 4 × 90 s, automatizaciones, telemetría (`TRR/TAR/TTD/NCR/VSR/IIT` + cooldown `+50 %`) y voz *tap-to-talk*.
 
 ### `v2.2`
-- **Layout CSS Grid con rails externos**, notas giradas 180°, barra superior de 3 bloques, `ASSISTANT` / `Jugadas` / `Jugadores`, ojos de visibilidad independientes, candado rojo de pantalla y `BANQUILLO` compacto.
+- Layout CSS Grid con rails externos, notas giradas 180°, barra superior de 3 bloques, `ASSISTANT` / `Jugadas` / `Jugadores`, ojos de visibilidad independientes, candado rojo de pantalla y `BANQUILLO` compacto.
 
 ### `v2.1`
 - Orientación vertical permanente, Modo Explicación con candado táctil, `score` y `clock` en tiempo real y voz offline `es-ES` con guía interactiva `?`.

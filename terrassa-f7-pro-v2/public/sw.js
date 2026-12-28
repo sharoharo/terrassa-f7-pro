@@ -3,7 +3,7 @@
  * Estrategia cache-first del app shell para funcionamiento 100% offline a pie de campo.
  */
 
-const CACHE_NAME = 'terrassa-f7-pro-v2.3-shell-v1';
+const CACHE_NAME = 'terrassa-f7-pro-v2.4-shell-v1';
 
 const APP_SHELL = [
   '../',
@@ -16,6 +16,8 @@ const APP_SHELL = [
   '../src/utils/exportPng.js',
   '../src/data/defaults.js',
   '../src/services/storageAdapter.js',
+  '../src/services/wakeLock.js',
+  '../src/services/supabaseAdapter.js',
   '../src/services/matchAutomations.js',
   '../src/services/tacticalMetrics.js',
   '../src/services/voiceNormalizer.js',
@@ -25,6 +27,10 @@ const APP_SHELL = [
   '../src/engines/lineupEngine.js',
   '../src/engines/strategyEngine.js',
   '../src/engines/playbookEngine.js',
+  '../src/state/slices/clockSlice.js',
+  '../src/state/slices/playersSlice.js',
+  '../src/state/slices/telemetrySlice.js',
+  '../src/state/slices/matchHistorySlice.js',
   '../src/state/store.js',
   '../src/pitch/renderer.js',
   '../src/overlays/pitchOverlay.js',
@@ -40,6 +46,12 @@ const APP_SHELL = [
   '../src/modes/partNotes.js',
   '../src/modes/configView.js',
 ];
+
+self.addEventListener('message', (event) => {
+  if (event.data?.type === 'SKIP_WAITING') {
+    self.skipWaiting();
+  }
+});
 
 self.addEventListener('install', (event) => {
   event.waitUntil(

@@ -1,13 +1,15 @@
 /**
- * Terrassa F7 Pro (Sideline Tablet v2.3) — Bootstrap principal PWA.
+ * Terrassa F7 Pro (Sideline Tablet v2.4) — Bootstrap principal PWA.
  * - Layout CSS Grid con rails externos permanentes en vertical (100dvh, sin scroll)
- * - Plantilla persistente en IndexedDB (`players`) con posiciones y habilidades 1–5 + JSON I/O
- * - Cero datos demo de partido al iniciar; Reset limpio conservando plantilla y audio
- * - Simulación explícita Test 4 × 90 s + aviso único de fin de parte (`periodEndAnnounced`)
- * - Automatizaciones (`matchAutomations`), telemetría (`tacticalMetrics`) y voz tap-to-talk
+ * - Wake Lock automático mientras el reloj corre + banner de actualización PWA (SKIP_WAITING)
+ * - Pre-aviso configurable (≤15 s), auto-pausa opcional, matriz interactiva P1–P4
+ * - Anti-colisión etiqueta/balón, animación ▶ Reproducir en jugadas, lista rápida rival
+ * - Alias de pronunciación, transcripción parcial STT, histórico oficial/test y sync Supabase opcional
  */
 
 import { StorageAdapter } from './services/storageAdapter.js';
+import { WakeLockService } from './services/wakeLock.js';
+import { SupabaseSyncAdapter } from './services/supabaseAdapter.js';
 import { VoiceCoach, evaluateVoiceAlerts } from './services/voiceCoach.js';
 import { VoiceCommands } from './services/voiceCommands.js';
 import { speechTemplates } from './services/speechTemplates.js';
@@ -27,6 +29,8 @@ import { exportBoardToPNG } from './utils/exportPng.js';
 
 const storage = new StorageAdapter();
 const store = new SidelineStore(storage);
+const wakeLock = new WakeLockService();
+const supabaseAdapter = new SupabaseSyncAdapter();
 
 const dom = {
   app: document.getElementById('app'),
@@ -43,6 +47,8 @@ const dom = {
   notes: document.getElementById('part-notes-layer'),
   drawer: document.getElementById('drawer-layer'),
   config: document.getElementById('config-layer'),
+  voiceInterim: document.getElementById('voice-interim-pill'),
+  swBanner: document.getElementById('sw-update-banner'),
   toast: document.getElementById('toast-layer'),
 };
 
@@ -51,8 +57,28 @@ let dragToken = null;
 let dragVector = null;
 let drawPreview = null;
 let micSwipeState = null;
+let playAnimTimer = null;
+let waitingSwWorker = null;
+let reloadingForSw = false;
 
-function toast(msg, { undoAction = null, durationMs = null } = {}) {
+function stopPlayAnim() {
+  if (playAnimTimer) {
+    window.clearInterval(playAnimTimer);
+    playAnimTimer = null;
+  }
+}
+
+function showSwUpdateBanner(worker) {
+  waitingSwWorker = worker;
+  if (!dom.swBanner) return;
+  dom.swBanner.innerHTML = `
+    <span>Nueva versión lista</span>
+    <button type="button" class="sw-update-btn" data-action="sw:update">Actualizar</button>
+  `;
+  dom.swBanner.hidden = false;
+}
+
+function toast(msg, { undoAction = null, actionLabel = 'Deshacer', durationMs = null } = {}) {
   const el = document.createElement('div');
   el.className = `toast-item ${undoAction ? 'has-undo' : ''}`;
   const span = document.createElement('span');
@@ -63,7 +89,7 @@ function toast(msg, { undoAction = null, durationMs = null } = {}) {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'toast-undo-btn';
-    btn.textContent = 'Deshacer';
+    btn.textContent = actionLabel;
     btn.addEventListener('click', () => {
       undoAction();
       el.remove();
@@ -116,6 +142,16 @@ voiceCommands = new VoiceCommands({
   store,
   coach: voiceCoach,
   onToast: (msg) => toast(msg),
+  onInterim: (text) => {
+    if (!dom.voiceInterim) return;
+    if (text) {
+      dom.voiceInterim.textContent = text === 'Escuchando...' ? text : `Oído: ${text}`;
+      dom.voiceInterim.hidden = false;
+    } else {
+      dom.voiceInterim.textContent = '';
+      dom.voiceInterim.hidden = true;
+    }
+  },
   onApplySuggestion: () => {
     const sug = store.getActiveAutomations()[0];
     return sug ? store.applySuggestion(sug) : false;
@@ -157,12 +193,30 @@ function isTouchLocked() {
 }
 
 function handlePeriodEndCheck() {
+  const pre = store.checkPreEndWarning();
+  if (pre) {
+    const preMsg = `Quedan ${pre.remainingSec} s de Parte ${pre.period}`;
+    toast(preMsg, { durationMs: 3200 });
+    voiceCoach.say(`${preMsg}.`, { priority: 'high', key: `pre_${pre.period}` });
+  }
+
   const ended = store.checkPeriodEndAnnouncement();
   if (!ended) return;
   const msg = ended.isFinal
     ? speechTemplates.periodEndFinal(ended.score.team, ended.score.rival)
     : speechTemplates.periodEndBreak(ended.period, ended.pendingSubsCount);
-  toast(msg, { durationMs: 4500 });
+  if (ended.autoPaused === false) {
+    toast(msg, {
+      durationMs: 8000,
+      actionLabel: ended.isFinal ? 'Cerrar' : 'Fin parte',
+      undoAction: () => {
+        store.endCurrentPeriod();
+        toast(ended.isFinal ? 'Partido finalizado' : `Parte ${ended.period} cerrada`);
+      },
+    });
+  } else {
+    toast(msg, { durationMs: 4500 });
+  }
   voiceCoach.say(msg, { priority: 'critical', key: `pend_${ended.period}` });
 }
 
@@ -205,6 +259,7 @@ function render(reason = 'update') {
   renderPopovers(dom.popover, store, metrics);
 
   if (!['tokenMove', 'vectorDrag'].includes(reason)) {
+    wakeLock.setActive(Boolean(store.state.match.clock?.running));
     renderTopBar(dom.hudTop, store);
     renderLeftRail(dom.railLeft, store);
     renderRightRail(dom.railRight, store);
@@ -249,19 +304,89 @@ document.addEventListener('click', async (e) => {
   const act = el.dataset.action;
 
   // Navigation / Mode Badge
+  if (act === 'sw:update') {
+    if (waitingSwWorker) {
+      waitingSwWorker.postMessage({ type: 'SKIP_WAITING' });
+    } else {
+      window.location.reload();
+    }
+    return;
+  }
   if (act.startsWith('mode:badge:')) {
+    stopPlayAnim();
     const b = act.slice(11);
     store.setModeByBadge(b);
     toast(b === 'P' ? 'Modo Pizarra (P)' : `Parte ${b}`);
     return;
   }
-  if (act === 'mode:config') { store.setMode('config'); return; }
+  if (act === 'mode:config') { stopPlayAnim(); store.setMode('config'); return; }
   if (act === 'config:close') { store.closeConfig(); return; }
   if (act.startsWith('config:tab:')) { store.setConfigTab(act.slice(11)); return; }
-  if (act.startsWith('mode:')) { store.state.ui.activeDrawer = null; store.setMode(act.slice(5)); return; }
+  if (act.startsWith('mode:')) { stopPlayAnim(); store.state.ui.activeDrawer = null; store.setMode(act.slice(5)); return; }
+
+  // Match Archive & History
+  if (act === 'match:archive') {
+    const report = await store.archiveCurrentMatch();
+    store.setConfigTab('history');
+    toast(`Acta archivada (${report.isTestMatch ? 'TEST' : 'OFICIAL'})`);
+    return;
+  }
+  if (act.startsWith('history:delete:')) {
+    await store.deleteArchivedMatch(act.slice(15));
+    toast('Acta eliminada');
+    return;
+  }
+
+  // Interactive P1-P4 Matrix
+  if (act.startsWith('matrix:togglePart:')) {
+    const parts = act.split(':');
+    const res = store.togglePlayerInPart(parts[2], Number(parts[3]));
+    if (res === 'full') toast('Parte completa (7 titulares)');
+    return;
+  }
+
+  // Opt-in Supabase Sync
+  if (act === 'sync:pushAll') {
+    supabaseAdapter.updateConfig(store.state.syncConfig);
+    if (!supabaseAdapter.enabled) {
+      toast('Activa Sync Nube y rellena URL, Anon Key y Team ID');
+      return;
+    }
+    try {
+      const [plRes, , pbRes] = await Promise.all([
+        supabaseAdapter.pushPlayers(store.state.match.players),
+        supabaseAdapter.pushMatch(store.state.match),
+        supabaseAdapter.pushPlaybook(store.state.playbook),
+      ]);
+      toast(`Sync OK (${plRes.count} jug. · ${pbRes.count} jugadas)`);
+    } catch (err) {
+      toast(err.message || 'Error al subir a Supabase');
+    }
+    return;
+  }
+  if (act === 'sync:pullPlayers') {
+    supabaseAdapter.updateConfig(store.state.syncConfig);
+    if (!supabaseAdapter.enabled) {
+      toast('Activa Sync Nube y rellena URL, Anon Key y Team ID');
+      return;
+    }
+    try {
+      const remotePlayers = await supabaseAdapter.pullPlayers();
+      if (!remotePlayers.length) {
+        toast('Sin jugadores remotos para este equipo');
+        return;
+      }
+      const count = await store.importPlayersJSON(JSON.stringify({ players: remotePlayers }));
+      toast(`Plantilla descargada (${count} jugadores)`);
+    } catch (err) {
+      toast(err.message || 'Error al bajar plantilla');
+    }
+    return;
+  }
 
   // Reset & Test 90s Simulation
   if (act === 'match:newReset') {
+    stopPlayAnim();
     const keepRival = store.state.ui.keepRivalOnReset !== false;
     await store.resetMatch({ keepRival });
     store.closeConfig();
@@ -269,6 +394,7 @@ document.addEventListener('click', async (e) => {
     return;
   }
   if (act === 'match:loadTest90') {
+    stopPlayAnim();
     await store.loadTestSimulation90();
     store.closeConfig();
     toast('Simulación 4 × 90 s cargada en Parte 1');
@@ -388,8 +514,8 @@ document.addEventListener('click', async (e) => {
   if (act === 'explain:toggleNotes') { store.toggleExplainNotes(); return; }
 
   // Playbook steps
-  if (act === 'step:prev') { store.prevPlayStep(); return; }
-  if (act === 'step:next') { store.nextPlayStep(); return; }
+  if (act === 'step:prev') { stopPlayAnim(); store.prevPlayStep(); return; }
+  if (act === 'step:next') { stopPlayAnim(); store.nextPlayStep(); return; }
 
   // Voice controls
   if (act === 'voice:cycle') {
@@ -558,7 +684,28 @@ document.addEventListener('click', async (e) => {
   }
 
   // Playbook
+  if (act.startsWith('play:animate:')) {
+    const playId = act.slice(13);
+    const play = store.state.playbook.find((p) => p.id === playId);
+    if (!play || !play.steps?.length) return;
+    stopPlayAnim();
+    store.setDrawer(null);
+    let idx = 0;
+    store.applyPlayToActiveBoard(playId, idx);
+    toast(`Reproduciendo ${play.code} (1/${play.steps.length})`, { durationMs: 1300 });
+    playAnimTimer = window.setInterval(() => {
+      idx += 1;
+      if (idx >= play.steps.length) {
+        stopPlayAnim();
+        toast(`${play.code}: secuencia completada`, { durationMs: 1800 });
+        return;
+      }
+      store.applyPlayToActiveBoard(playId, idx);
+    }, 1400);
+    return;
+  }
   if (act.startsWith('play:apply:')) {
+    stopPlayAnim();
     const [, , playId, idx] = act.split(':');
     const res = store.applyPlayToActiveBoard(playId, Number(idx));
     if (res) {
@@ -627,15 +774,53 @@ document.addEventListener('input', (e) => {
   }
   if (e.target.dataset.rivalMeta) {
     store.updateRivalMeta({ [e.target.dataset.rivalMeta]: e.target.value });
+    return;
+  }
+  if (e.target.dataset.clockPrewarn !== undefined) {
+    store.state.match.preEndWarningSec = Math.max(0, Math.min(60, Math.round(Number(e.target.value) || 0)));
+    store.state.match.preEndAnnounced = false;
+    return;
+  }
+  if (e.target.dataset.syncField) {
+    store.state.syncConfig = { ...(store.state.syncConfig || {}), [e.target.dataset.syncField]: e.target.value };
+    supabaseAdapter.updateConfig(store.state.syncConfig);
   }
 });
 
 document.addEventListener('change', async (e) => {
+  if (e.target.dataset.clockPrewarn !== undefined) {
+    store.setPreEndWarningSec(e.target.value);
+    return;
+  }
+  if (e.target.dataset.syncField) {
+    await store.setSupabaseConfig({ [e.target.dataset.syncField]: e.target.value });
+    supabaseAdapter.updateConfig(store.state.syncConfig);
+    return;
+  }
   if (e.target.dataset.peditId) {
     const pid = e.target.dataset.peditId;
     const f = e.target.dataset.peditField;
-    const val = f === 'dorsal' ? Number(e.target.value) || 1 : e.target.value;
+    const val = f === 'dorsal'
+      ? Number(e.target.value) || 1
+      : f === 'aliases'
+        ? e.target.value.split(',').map((a) => a.trim()).filter(Boolean)
+        : e.target.value;
     store.updatePlayer(pid, { [f]: val });
+    return;
+  }
+  if (e.target.matches('[data-clock-autopaused]')) {
+    store.setAutoPauseOnPeriodEnd(e.target.checked);
+    toast(e.target.checked ? 'Auto-pausa al fin de parte: ON' : 'Auto-pausa: OFF (aviso con botón Fin parte)');
+    return;
+  }
+  if (e.target.matches('[data-history-include-tests]')) {
+    store.setHistoryIncludeTests(e.target.checked);
+    return;
+  }
+  if (e.target.matches('[data-sync-enabled]')) {
+    await store.setSupabaseConfig({ enabled: e.target.checked });
+    supabaseAdapter.updateConfig(store.state.syncConfig);
+    toast(e.target.checked ? 'Sync Nube activada' : 'Sync Nube desactivada (solo local)');
     return;
   }
   if (e.target.dataset.pavailId) {
@@ -941,6 +1126,7 @@ dom.vector.addEventListener('pointerup', stopVectorPointer);
 dom.vector.addEventListener('pointercancel', stopVectorPointer);
 
 dom.stage.addEventListener('pointerdown', (e) => {
+  if (playAnimTimer) stopPlayAnim();
   if (e.target === dom.stage || e.target.closest('#pitch-layer')) {
     store.clearSelection();
   }
@@ -952,6 +1138,7 @@ document.addEventListener('keydown', (e) => {
     e.preventDefault();
     if (e.shiftKey) store.redo(); else store.undo();
   } else if (e.key === 'Escape') {
+    if (playAnimTimer) { stopPlayAnim(); return; }
     if (store.state.ui.explainMode) store.setExplainMode(false);
     else if (store.state.mode === 'config') store.closeConfig();
     else if (store.state.ui.activeDrawer) store.setDrawer(null);
@@ -967,6 +1154,7 @@ new ResizeObserver(() => render('resize')).observe(dom.stage);
 
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden) {
+    wakeLock.handleVisibilityChange();
     updateClockOnly(store.getLiveElapsedSec());
     handlePeriodEndCheck();
   }
@@ -980,8 +1168,31 @@ window.setInterval(() => {
 }, 250);
 
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
-  navigator.serviceWorker.register('./public/sw.js').catch(() => {});
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (reloadingForSw) return;
+    reloadingForSw = true;
+    window.location.reload();
+  });
+  navigator.serviceWorker
+    .register('./public/sw.js')
+    .then((reg) => {
+      if (reg.waiting && navigator.serviceWorker.controller) {
+        showSwUpdateBanner(reg.waiting);
+      }
+      reg.addEventListener('updatefound', () => {
+        const next = reg.installing;
+        if (!next) return;
+        next.addEventListener('statechange', () => {
+          if (next.state === 'installed' && navigator.serviceWorker.controller) {
+            showSwUpdateBanner(next);
+          }
+        });
+      });
+    })
+    .catch(() => {});
 }
 
 render('init');
-store.hydrate();
+store.hydrate().then(() => {
+  supabaseAdapter.updateConfig(store.state.syncConfig);
+});

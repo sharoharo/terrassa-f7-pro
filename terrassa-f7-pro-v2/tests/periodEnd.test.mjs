@@ -75,3 +75,42 @@ test('prioridad estricta de relevos y cooldown adaptativo +50%', async () => {
   assert.equal(getSoftCooldownMultiplier(store.state.telemetry, 1), 1.5);
   if (store.persistTimer) clearTimeout(store.persistTimer);
 });
+
+test('pre-aviso único (preEndWarningSec) y autoPauseOnPeriodEnd=false', async () => {
+  const store = new SidelineStore(createMemoryStorage());
+  await store.loadTestSimulation90();
+  store.setPreEndWarningSec(15);
+  store.setAutoPauseOnPeriodEnd(false);
+
+  store.startPeriod(1);
+  // 70s elapsed -> 20s remaining (>15s) -> no pre-warning yet
+  store.state.match.clock.elapsedSec = 70;
+  store.state.match.clock.lastTickAt = Date.now();
+  assert.equal(store.checkPreEndWarning(), null);
+
+  // 78s elapsed -> 12s remaining (<=15s) -> fires ONCE
+  store.state.match.clock.elapsedSec = 78;
+  store.state.match.clock.lastTickAt = Date.now();
+  const pre1 = store.checkPreEndWarning();
+  const pre2 = store.checkPreEndWarning();
+  assert.ok(pre1 && pre1.period === 1 && pre1.remainingSec <= 15);
+  assert.equal(pre2, null);
+
+  // At 91s with autoPauseOnPeriodEnd=false: fires once, clock keeps running
+  store.state.match.clock.elapsedSec = 91;
+  store.state.match.clock.lastTickAt = Date.now();
+  const ended = store.checkPeriodEndAnnouncement();
+  assert.ok(ended && ended.autoPaused === false);
+  assert.equal(store.state.match.clock.running, true);
+  assert.equal(store.checkPeriodEndAnnouncement(), null);
+
+  // Short period (<45s) skips pre-end warning
+  store.setPeriodDuration(30, { testMode: true });
+  store.startPeriod(2);
+  store.state.match.clock.elapsedSec = 20;
+  store.state.match.clock.lastTickAt = Date.now();
+  assert.equal(store.checkPreEndWarning(), null);
+
+  if (store.persistTimer) clearTimeout(store.persistTimer);
+});
+

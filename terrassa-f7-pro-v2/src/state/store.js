@@ -21,9 +21,35 @@ import {
   suggestBlueCardReplacement,
 } from '../engines/lineupEngine.js';
 import { createSeedPlaybook, resolvePlayToLineup } from '../engines/playbookEngine.js';
-import { evaluateMatchAutomations } from '../services/matchAutomations.js';
-import { computeTacticalMetrics, createTelemetryEvent } from '../services/tacticalMetrics.js';
+import {
+  adjustClockMinutes as sliceAdjustClockMinutes,
+  checkPeriodEndAnnouncement as sliceCheckPeriodEnd,
+  checkPreEndWarning as sliceCheckPreEnd,
+  formatDurationShort,
+  getLiveElapsedSec as sliceGetLiveElapsedSec,
+  getPeriodDurationSec as sliceGetPeriodDurationSec,
+  pauseClock as slicePauseClock,
+  resetClock as sliceResetClock,
+  resumeClock as sliceResumeClock,
+  setClockMinute as sliceSetClockMinute,
+  setPeriodDuration as sliceSetPeriodDuration,
+} from './slices/clockSlice.js';
+import {
+  addPlayerToMatch,
+  deletePlayerFromMatch,
+  findHomePlayerByDorsal as sliceFindHomeByDorsal,
+  findPlayerByNameOrDorsal as sliceFindByNameOrDorsal,
+  getPlayerMatchStats as sliceGetPlayerStats,
+  updatePlayerInMatch,
+} from './slices/playersSlice.js';
+import {
+  getAutomationsList,
+  getMetricsSummary,
+  recordTelemetryEntry,
+} from './slices/telemetrySlice.js';
+import { buildMatchArchiveReport, filterMatchHistory } from './slices/matchHistorySlice.js';
 
+export { formatDurationShort };
 export const MODES = ['tactic', 'part1', 'part2', 'part3', 'part4', 'config'];
 export const PART_IDS = ['part1', 'part2', 'part3', 'part4'];
 
@@ -128,6 +154,9 @@ export function createInitialMatchDoc(teamId = DEFAULT_TEAM_ID, customPlayers = 
       partDurationMin: 15,
       periodDurationSec: 900,
       periodEndAnnounced: false,
+      preEndWarningSec: 15,
+      preEndAnnounced: false,
+      autoPauseOnPeriodEnd: true,
       testMode: false,
       objective: 'win',
       status: '1',
@@ -179,6 +208,9 @@ export class SidelineStore {
       match: createInitialMatchDoc(),
       playbook: createSeedPlaybook(),
       telemetry: [],
+      matchHistory: [],
+      historyIncludeTests: false,
+      syncConfig: { enabled: false, url: '', anonKey: '', teamId: DEFAULT_TEAM_ID, accessToken: '' },
 
       overlays: {
         lanes: false,
@@ -206,14 +238,14 @@ export class SidelineStore {
         benchSwapPlayerId: null,
         activeDrawer: null, // null | 'lineup' | 'playbook' | 'players' | 'assistant' | 'rivalStyle' | 'score' | 'goal' | 'modePicker' | 'voiceHelp'
         strategyExpanded: false,
-        configTab: 'rules', // 'rules' | 'squad' | 'scouting' | 'data'
-        blueCardPrompt: null, // { playerId, slot, tokenId, partId }
+        configTab: 'data', // 'data' | 'history' | 'scouting' | 'rules' | 'squad' | 'sync'
+        blueCardPrompt: null,
         explainMode: false,
-        explainLocked: true, // candado táctil activo por defecto en Modo Explicación
+        explainLocked: true,
         explainNotesOpen: false,
         teamVisible: true,
         rivalVisible: true,
-        rivalHidden: false, // alias legacy sincronizado con !rivalVisible
+        rivalHidden: false,
         screenLocked: false,
         notesOpen: false,
         editingPlayerId: null,
@@ -221,7 +253,7 @@ export class SidelineStore {
         keepRivalOnReset: true,
         activePlaybookId: null,
         activeStepIndex: 0,
-        criticalUndo: null, // { label, kind }
+        criticalUndo: null,
       },
     };
   }
@@ -230,13 +262,21 @@ export class SidelineStore {
     const driver = await this.storage.init();
     this.state.storageDriver = driver;
 
-    // Audio settings persist independently of match reset
     const savedVoice = await this.storage.getMeta?.('voicePrefs');
     if (savedVoice && typeof savedVoice === 'object') {
       this.state.voice = { ...this.state.voice, ...savedVoice, listening: false };
     }
 
-    // Load persistent players store first (never wiped on match reset)
+    const savedSync = await this.storage.getMeta?.('supabaseConfig');
+    if (savedSync && typeof savedSync === 'object') {
+      this.state.syncConfig = { ...this.state.syncConfig, ...savedSync };
+    }
+
+    const savedHistory = await this.storage.getMeta?.('matchHistory');
+    if (Array.isArray(savedHistory)) {
+      this.state.matchHistory = savedHistory;
+    }
+
     let savedPlayers = (await this.storage.loadPlayers?.()) || [];
     if (savedPlayers.length > 0) {
       savedPlayers = savedPlayers.map((p) => normalizePlayer(p, this.state.match.team_id));
@@ -257,6 +297,9 @@ export class SidelineStore {
       };
       savedMatch.periodDurationSec = Number(savedMatch.periodDurationSec) || (savedMatch.testMode ? 90 : 900);
       savedMatch.periodEndAnnounced = Boolean(savedMatch.periodEndAnnounced);
+      savedMatch.preEndWarningSec = savedMatch.preEndWarningSec === undefined ? 15 : Number(savedMatch.preEndWarningSec) || 0;
+      savedMatch.preEndAnnounced = Boolean(savedMatch.preEndAnnounced);
+      savedMatch.autoPauseOnPeriodEnd = savedMatch.autoPauseOnPeriodEnd !== false;
       savedMatch.testMode = Boolean(savedMatch.testMode);
       savedMatch.players = savedPlayers.map((sp) => {
         const prev = (savedMatch.players || []).find((mp) => mp.id === sp.id);
@@ -378,14 +421,11 @@ export class SidelineStore {
   }
 
   getLiveElapsedSec() {
-    const c = this.state.match.clock || { elapsedSec: 0, running: false, lastTickAt: null };
-    return (Number(c.elapsedSec) || 0) + (c.running && c.lastTickAt ? Math.max(0, (Date.now() - c.lastTickAt) / 1000) : 0);
+    return sliceGetLiveElapsedSec(this.state.match);
   }
 
   findHomePlayerByDorsal(num) {
-    const n = Number(num);
-    if (!Number.isFinite(n)) return null;
-    return this.state.match.players.find((p) => Number(p.number) === n) || null;
+    return sliceFindHomeByDorsal(this.state.match, num);
   }
 
   findRivalTokenByDorsal(num) {
@@ -656,15 +696,7 @@ export class SidelineStore {
   }
 
   findPlayerByNameOrDorsal(query) {
-    const q = String(query || '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-    if (!q) return null;
-    if (/^\d+$/.test(q)) return this.findHomePlayerByDorsal(Number(q));
-    return (
-      this.state.match.players.find((p) => {
-        const n = p.name.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-        return n === q || n.startsWith(q) || n.includes(q);
-      }) || null
-    );
+    return sliceFindByNameOrDorsal(this.state.match, query);
   }
 
   swapPlayersByName(inQuery, outQuery) {
@@ -673,7 +705,7 @@ export class SidelineStore {
     if (!pIn) return { ok: false, reason: `No encuentro a ${inQuery}.` };
     if (!pOut) return { ok: false, reason: `No encuentro a ${outQuery}.` };
     const rules = this.state.match.competitionRules;
-    if (pIn.status === 'injured' || pIn.status === 'red_card') {
+    if (pIn.available === false || pIn.status === 'injured' || pIn.status === 'red_card') {
       return { ok: false, reason: `${pIn.name} no está disponible.` };
     }
     if (pIn.status === 'blue_card' && rules?.blueCard?.locksRestOfMatch !== false) {
@@ -697,7 +729,7 @@ export class SidelineStore {
     const player = this.findPlayerByNameOrDorsal(query);
     if (!player) return { ok: false, reason: `No encuentro a ${query}.` };
     const rules = this.state.match.competitionRules;
-    if (player.status === 'injured' || player.status === 'red_card' || (player.status === 'blue_card' && rules?.blueCard?.locksRestOfMatch !== false)) {
+    if (player.available === false || player.status === 'injured' || player.status === 'red_card' || (player.status === 'blue_card' && rules?.blueCard?.locksRestOfMatch !== false)) {
       return { ok: false, reason: `${player.name} no puede entrar.` };
     }
     const board = this.getActiveBoard();
@@ -713,34 +745,7 @@ export class SidelineStore {
   }
 
   getPlayerMatchStats(playerId) {
-    const parts = [];
-    const partDur = Number(this.state.match.partDurationMin) || 15;
-    let goals = 0;
-    PART_IDS.forEach((pid, idx) => {
-      const part = this.state.match.parts[pid];
-      if (!part) return;
-      const played = (part.homeTokens || []).some((t) => t.playerId === playerId);
-      if (played) parts.push(idx + 1);
-      (part.goals || []).forEach((g) => {
-        if (g.playerId === playerId) goals += 1;
-      });
-    });
-    const minReq = Number(this.state.match.competitionRules?.minPeriodsPerPlayer || 2);
-    const liveMin = Math.floor(this.getLiveElapsedSec() / 60);
-    const currentPeriod = this.state.match.clock?.period || 1;
-    const estMinutes = parts.reduce((acc, pNum) => {
-      if (pNum < currentPeriod) return acc + partDur;
-      if (pNum === currentPeriod) return acc + Math.min(partDur, liveMin);
-      return acc;
-    }, 0);
-    return {
-      partsPlayed: parts,
-      partsCount: parts.length,
-      goals,
-      estMinutes,
-      meetsMin: parts.length >= minReq,
-      minReq,
-    };
+    return sliceGetPlayerStats(this.state.match, this.getLiveElapsedSec(), playerId, PART_IDS);
   }
 
   // ---- Voz (persistida en meta; no se borra al resetear partido) ----
@@ -1502,20 +1507,11 @@ export class SidelineStore {
   }
 
   pauseClock() {
-    const c = this.state.match.clock;
-    if (!c.running) return;
-    c.elapsedSec = this.getLiveElapsedSec();
-    c.running = false;
-    c.lastTickAt = null;
-    this.notify('timer');
+    if (slicePauseClock(this.state.match)) this.notify('timer');
   }
 
   resumeClock() {
-    const c = this.state.match.clock;
-    if (c.running) return;
-    c.running = true;
-    c.lastTickAt = Date.now();
-    this.notify('timer');
+    if (sliceResumeClock(this.state.match)) this.notify('timer');
   }
 
   toggleTimer() {
@@ -1526,12 +1522,14 @@ export class SidelineStore {
   startPeriod(periodNum) {
     const p = Math.max(1, Math.min(4, Number(periodNum) || 1));
     this.state.match.clock = {
+      ...(this.state.match.clock || {}),
       period: p,
       elapsedSec: 0,
       running: true,
       lastTickAt: Date.now(),
     };
     this.state.match.periodEndAnnounced = false;
+    this.state.match.preEndAnnounced = false;
     this.state.match.status = String(p);
     this.state.mode = `part${p}`;
     this.state.ui.activeDrawer = null;
@@ -1539,8 +1537,7 @@ export class SidelineStore {
     const part = this.state.match.parts[`part${p}`];
     const warnings = [];
     const tokens = part?.homeTokens || [];
-    const gk = tokens.find((t) => t.slot === 'P' && t.playerId);
-    if (!gk) warnings.push('falta portero');
+    if (!tokens.find((t) => t.slot === 'P' && t.playerId)) warnings.push('falta portero');
     const emptyCount = tokens.filter((t) => !t.playerId).length;
     if (emptyCount > 0) warnings.push(`hay ${emptyCount} hueco${emptyCount > 1 ? 's' : ''} sin cubrir`);
 
@@ -1555,6 +1552,7 @@ export class SidelineStore {
     c.running = false;
     c.lastTickAt = null;
     this.state.match.periodEndAnnounced = true;
+    this.state.match.preEndAnnounced = true;
 
     const currentP = c.period || 1;
     const curPart = this.state.match.parts[`part${currentP}`];
@@ -1568,43 +1566,33 @@ export class SidelineStore {
     }
 
     const nextP = currentP + 1;
-    this.state.match.clock = { period: nextP, elapsedSec: 0, running: false, lastTickAt: null };
+    this.state.match.clock = { ...(c || {}), period: nextP, elapsedSec: 0, running: false, lastTickAt: null };
     this.state.match.periodEndAnnounced = false;
+    this.state.match.preEndAnnounced = false;
     this.state.match.status = String(nextP);
     this.state.mode = `part${nextP}`;
     this.notify('periodEnd');
     return { period: currentP, isFinal: false, nextPeriod: nextP, score, pendingSubsCount };
   }
 
+  checkPreEndWarning() {
+    const res = sliceCheckPreEnd(this.state.match);
+    if (!res) return null;
+    this.notify('preEndWarning');
+    return res;
+  }
+
   checkPeriodEndAnnouncement() {
-    const m = this.state.match;
-    const c = m.clock || { period: 1, elapsedSec: 0, running: false };
-    const duration = Number(m.periodDurationSec) || (m.testMode ? 90 : 900);
-    if (!c.running || m.periodEndAnnounced) return null;
-    const live = this.getLiveElapsedSec();
-    if (live < duration) return null;
-
-    m.periodEndAnnounced = true;
-    c.elapsedSec = duration;
-    c.running = false;
-    c.lastTickAt = null;
-
-    const currentP = c.period || 1;
-    const curPart = m.parts[`part${currentP}`];
-    const pendingSubsCount = curPart?.pendingSubs?.length || 0;
-    const score = this.syncScoreFromParts();
-    const isFinal = currentP >= 4;
-    if (isFinal) m.status = 'FIN';
-
+    const res = sliceCheckPeriodEnd(this.state.match, () => this.syncScoreFromParts());
+    if (!res) return null;
     this.recordTelemetry({
       trigger: 'period_end',
-      suggestionId: `period_end_${currentP}`,
+      suggestionId: `period_end_${res.period}`,
       priority: 'critical',
       outcome: 'applied',
     });
-
     this.notify('periodEndReached');
-    return { period: currentP, isFinal, score, pendingSubsCount, duration };
+    return res;
   }
 
   tickTimer() {
@@ -1613,86 +1601,111 @@ export class SidelineStore {
   }
 
   resetTimer() {
-    const p = this.state.match.clock?.period || 1;
-    this.state.match.clock = {
-      period: p,
-      elapsedSec: 0,
-      running: false,
-      lastTickAt: null,
-    };
-    this.state.match.periodEndAnnounced = false;
+    sliceResetClock(this.state.match);
     this.notify('timer');
   }
 
   adjustClockMinutes(deltaMin) {
-    const c = this.state.match.clock || { period: 1, elapsedSec: 0, running: false, lastTickAt: null };
-    const nextSec = Math.max(0, this.getLiveElapsedSec() + Number(deltaMin || 0) * 60);
-    c.elapsedSec = nextSec;
-    c.lastTickAt = c.running ? Date.now() : null;
-    const dur = Number(this.state.match.periodDurationSec) || 900;
-    if (nextSec < dur) this.state.match.periodEndAnnounced = false;
-    this.state.match.clock = c;
+    const nextSec = sliceAdjustClockMinutes(this.state.match, deltaMin);
     this.notify('timer');
     return nextSec;
   }
 
   setClockMinute(targetMin) {
-    const c = this.state.match.clock || { period: 1, elapsedSec: 0, running: false, lastTickAt: null };
-    const nextSec = Math.max(0, Number(targetMin || 0) * 60);
-    c.elapsedSec = nextSec;
-    c.lastTickAt = c.running ? Date.now() : null;
-    const dur = Number(this.state.match.periodDurationSec) || 900;
-    if (nextSec < dur) this.state.match.periodEndAnnounced = false;
-    this.state.match.clock = c;
+    const nextSec = sliceSetClockMinute(this.state.match, targetMin);
     this.notify('timer');
     return nextSec;
   }
 
-  setPeriodDuration(seconds, { testMode = undefined } = {}) {
-    const nextSec = Math.max(10, Math.min(3600, Math.round(Number(seconds) || 900)));
-    this.state.match.periodDurationSec = nextSec;
-    this.state.match.partDurationMin = Math.round((nextSec / 60) * 100) / 100;
-    if (typeof testMode === 'boolean') {
-      this.state.match.testMode = testMode;
-      if (this.state.match.clock) this.state.match.clock.testMode = testMode;
-    }
-    if (this.getLiveElapsedSec() < nextSec) {
-      this.state.match.periodEndAnnounced = false;
-    }
+  setPeriodDuration(seconds, opts = {}) {
+    const res = sliceSetPeriodDuration(this.state.match, seconds, opts);
     this.notify('timer');
-    return { periodDurationSec: nextSec, testMode: Boolean(this.state.match.testMode) };
+    return res;
   }
 
   getPeriodDurationSec() {
-    return Math.max(10, Number(this.state.match.periodDurationSec) || 900);
+    return sliceGetPeriodDurationSec(this.state.match);
+  }
+
+  setAutoPauseOnPeriodEnd(active) {
+    this.state.match.autoPauseOnPeriodEnd = Boolean(active);
+    this.notify('config');
+  }
+
+  setPreEndWarningSec(seconds) {
+    this.state.match.preEndWarningSec = Math.max(0, Math.min(60, Math.round(Number(seconds) || 0)));
+    this.state.match.preEndAnnounced = false;
+    this.notify('config');
   }
 
   // ---- Telemetry & Match Automations ----
   recordTelemetry(payload = {}) {
-    const ev = createTelemetryEvent({
-      matchId: this.state.match.id,
-      teamId: this.state.match.team_id,
-      period: this.state.match.clock?.period || 1,
-      ...payload,
-    });
-    if (!Array.isArray(this.state.telemetry)) this.state.telemetry = [];
-    this.state.telemetry.push(ev);
-    this.storage.addTelemetryEvent?.(ev).catch(() => {});
-    return ev;
+    return recordTelemetryEntry(this.state, this.storage, payload);
   }
 
   getTacticalMetrics() {
-    return computeTacticalMetrics(this.state.telemetry || []);
+    return getMetricsSummary(this.state);
   }
 
   getActiveAutomations() {
-    const dismissed = new Set(this.state.ui.dismissedSuggestionIds || []);
-    return evaluateMatchAutomations({
-      match: this.state.match,
-      mode: this.state.mode,
-      liveElapsedSec: this.getLiveElapsedSec(),
-      dismissedIds: dismissed,
-    });
+    return getAutomationsList(this.state, this.getLiveElapsedSec());
+  }
+
+  // ---- Match History & Archive (separates official vs test) ----
+  async archiveCurrentMatch() {
+    this.syncScoreFromParts();
+    const report = buildMatchArchiveReport(this.state.match, this.state.telemetry || [], PART_IDS);
+    const next = [report, ...(this.state.matchHistory || []).filter((r) => r.matchId !== report.matchId)];
+    this.state.matchHistory = next;
+    await this.storage.setMeta?.('matchHistory', next);
+    this.notify('history', false);
+    return report;
+  }
+
+  getArchivedMatches({ includeTests = undefined } = {}) {
+    const flag = includeTests !== undefined ? includeTests : Boolean(this.state.historyIncludeTests);
+    return filterMatchHistory(this.state.matchHistory || [], { includeTests: flag });
+  }
+
+  async deleteArchivedMatch(archiveId) {
+    const next = (this.state.matchHistory || []).filter((r) => r.id !== archiveId);
+    this.state.matchHistory = next;
+    await this.storage.setMeta?.('matchHistory', next);
+    this.notify('history', false);
+  }
+
+  setHistoryIncludeTests(flag) {
+    this.state.historyIncludeTests = Boolean(flag);
+    this.notify('config', false);
+  }
+
+  // ---- Opt-in Supabase Config ----
+  async setSupabaseConfig(patch) {
+    this.state.syncConfig = { ...(this.state.syncConfig || {}), ...patch };
+    await this.storage.setMeta?.('supabaseConfig', this.state.syncConfig);
+    this.notify('config', false);
+  }
+
+  // ---- Interactive P1–P4 Matrix Toggle ----
+  togglePlayerInPart(playerId, partNum) {
+    const pid = `part${Math.max(1, Math.min(4, Number(partNum) || 1))}`;
+    const part = this.state.match.parts?.[pid];
+    if (!part) return null;
+    const tokens = part.homeTokens || [];
+    const existing = tokens.find((t) => t.playerId === playerId);
+    this.pushHistory();
+    if (existing) {
+      existing.playerId = null;
+      this.notify('roster');
+      return 'removed';
+    }
+    const empty = tokens.find((t) => !t.playerId);
+    if (empty) {
+      empty.playerId = playerId;
+      this.notify('roster');
+      return 'added';
+    }
+    return 'full';
   }
 
   applySuggestion(suggestion) {
@@ -1863,19 +1876,7 @@ export class SidelineStore {
   }
 
   updatePlayer(playerId, patch) {
-    const idx = this.state.match.players.findIndex((pl) => pl.id === playerId);
-    if (idx < 0) return;
-    const merged = normalizePlayer(
-      {
-        ...this.state.match.players[idx],
-        ...patch,
-        dorsal: patch.dorsal ?? patch.number ?? this.state.match.players[idx].dorsal,
-        primaryPos: patch.primaryPos ?? patch.primarySlot ?? this.state.match.players[idx].primaryPos,
-      },
-      this.state.match.team_id
-    );
-    this.state.match.players[idx] = merged;
-    this.state.match.matrix = buildMatrixFromPlayers(this.state.match.players, this.state.match.matrix);
+    if (!updatePlayerInMatch(this.state.match, playerId, patch)) return;
     this._persistPlayers();
     this.notify('roster');
   }
@@ -1902,39 +1903,16 @@ export class SidelineStore {
     this.notify('roster');
   }
 
-  addPlayer({ name, number, dorsal, primarySlot, primaryPos }) {
-    const clean = String(name || '').trim();
-    if (!clean) return null;
-    const pos = primaryPos || primarySlot || 'C';
-    const num = Number(dorsal ?? number) || this.state.match.players.length + 1;
-    const player = normalizePlayer(
-      {
-        id: uuidv4(),
-        name: clean,
-        dorsal: num,
-        primaryPos: pos,
-        secondaryPos: [],
-        available: true,
-        status: 'available',
-        skills: { ritmo: 3, gol: 3, defensa: 3, pase: 3, unoVsUno: 3, balonParado: 3 },
-      },
-      this.state.match.team_id
-    );
-    this.state.match.players.push(player);
-    this.state.match.matrix = buildMatrixFromPlayers(this.state.match.players, this.state.match.matrix);
+  addPlayer(payload) {
+    const player = addPlayerToMatch(this.state.match, payload || {});
+    if (!player) return null;
     this._persistPlayers();
     this.notify('roster');
     return player;
   }
 
   deletePlayer(playerId) {
-    this.state.match.players = this.state.match.players.filter((p) => p.id !== playerId);
-    delete this.state.match.matrix[playerId];
-    [this.state.match.tacticBoard, ...Object.values(this.state.match.parts)].forEach((b) => {
-      b.homeTokens.forEach((t) => {
-        if (t.playerId === playerId) t.playerId = null;
-      });
-    });
+    deletePlayerFromMatch(this.state.match, playerId);
     this._persistPlayers();
     this.notify('roster');
   }

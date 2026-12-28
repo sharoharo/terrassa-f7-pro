@@ -65,6 +65,16 @@ export function renderBottomDocks(container, store) {
 
       <button
         type="button"
+        class="bottom-explain-btn"
+        data-action="explain:toggle"
+        title="Modo Explicación (charla al descanso)"
+        aria-label="Modo Explicación"
+      >
+        ${icon('present', 'hud-ico-sm')}
+      </button>
+
+      <button
+        type="button"
         class="bottom-mic-btn mic-btn ${state.voice.listening ? 'is-listening' : ''}"
         data-action="voice:mic"
         data-voice-tap="true"

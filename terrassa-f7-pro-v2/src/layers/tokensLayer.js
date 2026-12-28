@@ -172,4 +172,30 @@ export function renderTokensLayer(container, state, board, metrics, options = {}
   Array.from(container.children).forEach((child) => {
     if (!activeIds.has(child.dataset.tokenId)) child.remove();
   });
+
+  // Anti-colisión visual de etiquetas respecto al balón (sin mutar coordenadas guardadas)
+  if (board.ball) {
+    const ballSp = metrics.pitchToScreen(board.ball.x, board.ball.y);
+    const labelEls = container.querySelectorAll('.token-name');
+    labelEls.forEach((lbl) => {
+      lbl.classList.remove('is-label-above');
+      const parent = lbl.closest('.pitch-token');
+      if (!parent) return;
+      const tid = parent.dataset.tokenId;
+      const tok =
+        (board.awayTokens || []).find((t) => t.id === tid) ||
+        (board.homeTokens || []).find((t) => t.id === tid);
+      if (!tok) return;
+      const sp = metrics.pitchToScreen(tok.x, tok.y);
+      const labelCenterY = sp.y + tokenSize * 0.5 + 12;
+      const halfW = lbl.classList.contains('is-threat-label')
+        ? Math.max(48, (lbl.textContent || '').length * 3.6)
+        : Math.max(30, (lbl.textContent || '').length * 3.1);
+      const dx = Math.abs(sp.x - ballSp.x);
+      const dy = Math.abs(labelCenterY - ballSp.y);
+      if (dx < halfW + 18 && dy < 32) {
+        lbl.classList.add('is-label-above');
+      }
+    });
+  }
 }

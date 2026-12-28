@@ -7,7 +7,7 @@
 
 import { DEFAULT_TEAM_ID, stampEntity } from '../utils/ids.js';
 
-export const APP_VERSION = 'v2.3';
+export const APP_VERSION = 'v2.4';
 
 export const F7_POSITIONS = ['P', 'DD', 'DI', 'C', 'ED', 'EI', 'DC'];
 
@@ -244,10 +244,17 @@ export function normalizePlayer(raw, teamId = DEFAULT_TEAM_ID) {
     : raw?.status !== 'injured' && raw?.status !== 'red_card' && raw?.status !== 'blue_card';
   const status = raw?.status || (available ? 'available' : 'injured');
 
+  const aliases = Array.isArray(raw?.aliases)
+    ? raw.aliases.map((a) => String(a || '').trim()).filter(Boolean)
+    : typeof raw?.aliases === 'string'
+      ? raw.aliases.split(',').map((a) => a.trim()).filter(Boolean)
+      : [];
+
   return stampEntity(
     {
       id: raw?.id || `p_${Math.random().toString(36).slice(2, 10)}`,
       name: String(raw?.name || 'Jugador').trim().slice(0, 24),
+      aliases,
       dorsal,
       number: dorsal,
       available,

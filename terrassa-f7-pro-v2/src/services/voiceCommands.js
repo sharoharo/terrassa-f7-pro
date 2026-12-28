@@ -34,10 +34,11 @@ const PHASE_MAP = [
 const FORMATION_RX = /\b([0-9]-[0-9](?:-[0-9])?)\b/;
 
 export class VoiceCommands {
-  constructor({ store, coach, onToast, onCriticalAction, onApplySuggestion, onDismissSuggestion }) {
+  constructor({ store, coach, onToast, onInterim, onCriticalAction, onApplySuggestion, onDismissSuggestion }) {
     this.store = store;
     this.coach = coach;
     this.onToast = onToast || (() => {});
+    this.onInterim = onInterim || (() => {});
     this.onCriticalAction = onCriticalAction || (() => {});
     this.onApplySuggestion = onApplySuggestion || (() => false);
     this.onDismissSuggestion = onDismissSuggestion || (() => false);
@@ -58,6 +59,7 @@ export class VoiceCommands {
       this._clearSilenceTimer();
       try { this.recognition.abort(); } catch { /* noop */ }
       this.recognition = null;
+      this.onInterim('');
       this.store.setVoiceListening(false);
     }
   }
@@ -87,6 +89,7 @@ export class VoiceCommands {
       try { this.recognition.abort(); } catch { /* noop */ }
       this.recognition = null;
     }
+    this.onInterim('');
     this.store.setVoiceListening(false);
     this.onToast('Voz cancelada');
   }
@@ -102,7 +105,6 @@ export class VoiceCommands {
       return false;
     }
 
-    // Cut speechSynthesis immediately & vibrate 20ms for tactile confirmation
     this.coach?.stopAll();
     this.pausedBySpeech = false;
     try {
@@ -121,6 +123,7 @@ export class VoiceCommands {
     let latestConfidence = null;
 
     rec.onstart = () => {
+      this.onInterim('Escuchando...');
       this.store.setVoiceListening(true);
       this._armSilenceTimer();
     };
@@ -132,15 +135,20 @@ export class VoiceCommands {
       if (!alt) return;
       latestTranscript = alt.transcript || '';
       latestConfidence = typeof alt.confidence === 'number' && alt.confidence > 0 ? alt.confidence : null;
+      if (latestTranscript && !last.isFinal) {
+        this.onInterim(latestTranscript);
+      }
       if (last.isFinal && !this._cancelled && latestTranscript) {
         const latencyMs = Math.max(0, Date.now() - this._startedAt);
         this._clearSilenceTimer();
+        this.onInterim('');
         this.executeTranscript(latestTranscript, { latencyMs, confidence: latestConfidence });
         latestTranscript = '';
       }
     };
     rec.onerror = (ev) => {
       this._clearSilenceTimer();
+      this.onInterim('');
       if (ev.error !== 'aborted' && ev.error !== 'no-speech') {
         this.onToast(`Mic: ${ev.error}`);
       }
@@ -149,6 +157,7 @@ export class VoiceCommands {
     };
     rec.onend = () => {
       this._clearSilenceTimer();
+      this.onInterim('');
       if (!this._cancelled && latestTranscript) {
         const latencyMs = Math.max(0, Date.now() - this._startedAt);
         this.executeTranscript(latestTranscript, { latencyMs, confidence: latestConfidence });

@@ -1,7 +1,7 @@
 {
-  "name": "Terrassa F7 Pro — Sideline Tablet v2.3",
+  "name": "Terrassa F7 Pro — Sideline Tablet v2.4",
   "short_name": "Terrassa F7",
-  "description": "Pizarra táctica y estrategia offline para Fútbol 7 (F7) con plantilla persistente, telemetría táctica, automatizaciones, modo test 4×90 s y voz tap-to-talk.",
+  "description": "Pizarra táctica offline para Fútbol 7 con Wake Lock, matriz P1–P4, histórico oficial, secuencias animadas, voz con alias y sync nube opcional.",
   "start_url": "../index.html",
   "scope": "../",
   "display": "standalone",

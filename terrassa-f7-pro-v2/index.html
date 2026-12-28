@@ -3,12 +3,12 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-  <meta name="description" content="Terrassa F7 Pro (Sideline Tablet v2.3) — PWA offline de pizarra táctica para Fútbol 7 con plantilla persistente, automatizaciones, telemetría, modo test 4×90 s y voz tap-to-talk es-ES.">
+  <meta name="description" content="Terrassa F7 Pro (Sideline Tablet v2.4) — PWA offline de pizarra táctica para Fútbol 7 con Wake Lock, matriz interactiva P1–P4, animación de jugadas, alias de voz, histórico y sync opcional Supabase.">
   <meta name="theme-color" content="#154720">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="Terrassa F7">
-  <title>Terrassa F7 Pro — Sideline Tablet v2.3</title>
+  <title>Terrassa F7 Pro — Sideline Tablet v2.4</title>
   <link rel="icon" type="image/svg+xml" href="./public/icon.svg">
   <link rel="manifest" href="./public/manifest.json">
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -52,7 +52,9 @@
     <!-- z-40: Configuration screen (Screen 6) -->
     <div id="config-layer" class="layer-config" role="dialog" aria-modal="true" aria-label="Configuración del partido" hidden></div>
 
-    <!-- z-50: Toasts -->
+    <!-- z-50: Toasts, live interim STT pill & PWA update banner -->
+    <div id="voice-interim-pill" class="voice-interim-pill" hidden aria-live="polite"></div>
+    <div id="sw-update-banner" class="sw-update-banner" hidden role="status"></div>
     <div id="toast-layer" class="layer-toast" aria-live="polite"></div>
   </div>
 
