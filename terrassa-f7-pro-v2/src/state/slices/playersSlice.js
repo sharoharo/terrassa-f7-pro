@@ -50,18 +50,27 @@ export function updatePlayerInMatch(match, playerId, patch) {
   const idx = (match.players || []).findIndex((pl) => pl.id === playerId);
   if (idx < 0) return false;
   const cur = match.players[idx];
+  const nextPrimary = patch.primaryPos ?? patch.primarySlot ?? cur.primaryPos ?? cur.primarySlot;
+  const rawSec = patch.secondaryPos !== undefined ? patch.secondaryPos : (cur.secondaryPos || []);
+  const nextSec = Array.isArray(rawSec) ? rawSec.filter((s) => s !== nextPrimary) : [];
   const merged = normalizePlayer(
     {
       ...cur,
       ...patch,
       dorsal: patch.dorsal ?? patch.number ?? cur.dorsal,
-      primaryPos: patch.primaryPos ?? patch.primarySlot ?? cur.primaryPos,
+      primaryPos: nextPrimary,
+      primarySlot: nextPrimary,
+      secondaryPos: nextSec,
       aliases: patch.aliases !== undefined ? patch.aliases : cur.aliases,
     },
     match.team_id
   );
   match.players[idx] = merged;
   match.matrix = buildMatrixFromPlayers(match.players, match.matrix);
+  if (patch.primaryPos !== undefined || patch.primarySlot !== undefined) {
+    if (!match.matrix[playerId]) match.matrix[playerId] = {};
+    match.matrix[playerId][merged.primaryPos] = Math.max(9, Number(match.matrix[playerId][merged.primaryPos]) || 9);
+  }
   return true;
 }
 

@@ -450,8 +450,12 @@ export class SidelineStore {
     return String(win).startsWith('live');
   }
 
-  // ---- Undo / Redo (tokens, ball, vectors, extraItems) ----
+  // ---- Undo / Redo (tokens, ball, vectors, extraItems, pendingSubs, playerStatuses) ----
   snapshotBoard(board) {
+    const playerStatuses = {};
+    (this.state.match.players || []).forEach((p) => {
+      playerStatuses[p.id] = p.status || 'available';
+    });
     return deepClone({
       formationId: board.formationId,
       homeTokens: board.homeTokens,
@@ -459,7 +463,25 @@ export class SidelineStore {
       extraItems: board.extraItems || [],
       ball: board.ball,
       vectors: board.vectors || [],
+      pendingSubs: Array.isArray(board.pendingSubs) ? board.pendingSubs : [],
+      playerStatuses,
     });
+  }
+
+  _applySnapshot(board, snap) {
+    const { playerStatuses, pendingSubs, ...boardFields } = snap || {};
+    Object.assign(board, boardFields);
+    if (Array.isArray(board.pendingSubs) || Array.isArray(pendingSubs)) {
+      board.pendingSubs = Array.isArray(pendingSubs) ? pendingSubs : [];
+    }
+    if (playerStatuses && typeof playerStatuses === 'object') {
+      (this.state.match.players || []).forEach((p) => {
+        if (Object.prototype.hasOwnProperty.call(playerStatuses, p.id)) {
+          p.status = playerStatuses[p.id];
+        }
+      });
+      this._persistPlayers();
+    }
   }
 
   pushHistory() {
@@ -485,8 +507,10 @@ export class SidelineStore {
     const board = this.getActiveBoard();
     if (!this.redoStacks[key]) this.redoStacks[key] = [];
     this.redoStacks[key].push(this.snapshotBoard(board));
-    Object.assign(board, stack.pop());
+    this._applySnapshot(board, stack.pop());
     this.state.ui.selectedVectorId = null;
+    this.state.ui.selectedTokenId = null;
+    this.state.ui.blueCardPrompt = null;
     this.notify('history');
     return true;
   }
@@ -498,8 +522,10 @@ export class SidelineStore {
     const board = this.getActiveBoard();
     if (!this.undoStacks[key]) this.undoStacks[key] = [];
     this.undoStacks[key].push(this.snapshotBoard(board));
-    Object.assign(board, stack.pop());
+    this._applySnapshot(board, stack.pop());
     this.state.ui.selectedVectorId = null;
+    this.state.ui.selectedTokenId = null;
+    this.state.ui.blueCardPrompt = null;
     this.notify('history');
     return true;
   }
@@ -656,10 +682,23 @@ export class SidelineStore {
     return 'P';
   }
 
-  setModeByBadge(badge) {
+  setModeByBadge(badge, { resetClock = false } = {}) {
     const b = String(badge || 'P').toUpperCase();
     if (['1', '2', '3', '4'].includes(b)) {
+      const targetP = Number(b);
       this.state.ui.activeDrawer = null;
+      if (!this.state.match.clock) {
+        this.state.match.clock = { period: targetP, elapsedSec: 0, running: false, lastTickAt: null };
+      } else {
+        this.state.match.clock.period = targetP;
+        if (resetClock) {
+          this.state.match.clock.elapsedSec = 0;
+          this.state.match.clock.running = false;
+          this.state.match.clock.lastTickAt = null;
+          this.state.match.periodEndAnnounced = false;
+          this.state.match.preEndAnnounced = false;
+        }
+      }
       this.setMode(`part${b}`);
       return;
     }
@@ -1065,11 +1104,22 @@ export class SidelineStore {
   reverseVector(vectorId) {
     const board = this.getActiveBoard();
     const v = (board.vectors || []).find((item) => item.id === vectorId);
-    if (!v || v.type === 'freehand') return;
+    if (!v) return;
     this.pushHistory();
-    const tmp = v.start;
-    v.start = v.end;
-    v.end = tmp;
+    if (v.type === 'freehand' && Array.isArray(v.points)) {
+      v.points = [...v.points].reverse().map((p) => ({ x: p.x, y: p.y }));
+    } else if (v.start && v.end) {
+      const prevStart = { x: v.start.x, y: v.start.y };
+      const prevEnd = { x: v.end.x, y: v.end.y };
+      v.start = prevEnd;
+      v.end = prevStart;
+      if (v.control) {
+        v.control = { x: v.control.x, y: v.control.y };
+      }
+      // Keep single arrowhead strictly at new end
+      v.arrowStart = false;
+      if (v.arrowHead === undefined) v.arrowHead = true;
+    }
     v.updated_at = nowIso();
     this.notify('vector');
   }
@@ -1079,17 +1129,25 @@ export class SidelineStore {
     const v = (board.vectors || []).find((item) => item.id === vectorId);
     if (!v) return;
     this.pushHistory();
-    const off = 0.035;
+    const step = 0.06; // ~18–26 px visible shift on mobile/tablet
     const copy = deepClone(v);
     copy.id = uuidv4();
     copy.updated_at = nowIso();
-    if (copy.type === 'freehand' && Array.isArray(copy.points)) {
-      copy.points = copy.points.map((p) => ({ x: clamp01(p.x + off, 0.02), y: clamp01(p.y + off, 0.02) }));
-    } else {
-      copy.start = { x: clamp01(copy.start.x + off, 0.02), y: clamp01(copy.start.y + off, 0.02) };
-      copy.end = { x: clamp01(copy.end.x + off, 0.02), y: clamp01(copy.end.y + off, 0.02) };
+    if (copy.type === 'freehand' && Array.isArray(copy.points) && copy.points.length) {
+      const maxX = Math.max(...copy.points.map((p) => p.x));
+      const maxY = Math.max(...copy.points.map((p) => p.y));
+      const dx = maxX + step > 0.96 ? -step : step;
+      const dy = maxY + step > 0.96 ? -step : step;
+      copy.points = copy.points.map((p) => ({ x: clamp01(p.x + dx, 0.03), y: clamp01(p.y + dy, 0.03) }));
+    } else if (copy.start && copy.end) {
+      const maxX = Math.max(copy.start.x, copy.end.x, copy.control?.x ?? 0);
+      const maxY = Math.max(copy.start.y, copy.end.y, copy.control?.y ?? 0);
+      const dx = maxX + step > 0.96 ? -step : step;
+      const dy = maxY + step > 0.96 ? -step : step;
+      copy.start = { x: clamp01(copy.start.x + dx, 0.03), y: clamp01(copy.start.y + dy, 0.03) };
+      copy.end = { x: clamp01(copy.end.x + dx, 0.03), y: clamp01(copy.end.y + dy, 0.03) };
       if (copy.control) {
-        copy.control = { x: clamp01(copy.control.x + off, 0.02), y: clamp01(copy.control.y + off, 0.02) };
+        copy.control = { x: clamp01(copy.control.x + dx, 0.03), y: clamp01(copy.control.y + dy, 0.03) };
       }
     }
     board.vectors.push(copy);
@@ -1199,6 +1257,7 @@ export class SidelineStore {
     }
 
     // Break-window scheduled substitution (PARTE 1-3 in Liga F7)
+    this.pushHistory();
     part.pendingSubs = (part.pendingSubs || []).filter(
       (s) => s.outTokenId !== tokenId && s.inPlayerId !== inPlayerId
     );
@@ -1231,6 +1290,7 @@ export class SidelineStore {
   cancelPendingSub(partId, subId) {
     const part = this.state.match.parts[partId];
     if (!part) return;
+    this.pushHistory();
     part.pendingSubs = (part.pendingSubs || []).filter((s) => s.id !== subId);
     this.notify('swap');
   }
@@ -1238,10 +1298,16 @@ export class SidelineStore {
   setPlayerStatus(playerId, status, tokenId = null) {
     const p = this.getPlayerById(playerId);
     if (!p) return null;
+    this.pushHistory();
+    const prevStatus = p.status || 'available';
     p.status = status;
     p.updated_at = nowIso();
+    this._persistPlayers();
 
     const part = this.getCurrentPart();
+    if (status === 'available' && this.state.ui.blueCardPrompt?.playerId === playerId) {
+      this.state.ui.blueCardPrompt = null;
+    }
     if ((status === 'blue_card' || status === 'injured') && part && tokenId) {
       if (status === 'blue_card') part.blueCardOriginPart = part.id;
       const token = part.homeTokens.find((t) => t.id === tokenId);
@@ -1259,6 +1325,7 @@ export class SidelineStore {
       });
       this.state.ui.blueCardPrompt = {
         playerId,
+        prevStatus,
         slot: token?.slot || p.primaryPos || p.primarySlot,
         tokenId,
         partId: part.id,
@@ -1272,6 +1339,7 @@ export class SidelineStore {
       return suggestion;
     }
 
+    this.state.ui.selectedTokenId = null;
     this.notify('roster');
     return null;
   }
@@ -1766,9 +1834,27 @@ export class SidelineStore {
     return true;
   }
 
+  hasUnsavedMatchChanges() {
+    const m = this.state.match;
+    if (!m) return false;
+    if (this.getLiveElapsedSec() > 0 || m.clock?.running) return true;
+    if ((m.score?.team || 0) > 0 || (m.score?.rival || 0) > 0) return true;
+    if ((m.tacticBoard?.vectors?.length || 0) > 0) return true;
+    if ((m.players || []).some((p) => p.status && p.status !== 'available' && p.available !== false)) return true;
+    const parts = Object.values(m.parts || {});
+    return parts.some(
+      (p) =>
+        (p.vectors?.length || 0) > 0 ||
+        (p.goals?.length || 0) > 0 ||
+        (p.pendingSubs?.length || 0) > 0 ||
+        Boolean(p.notes && p.notes.trim())
+    );
+  }
+
   // ---- Reset Limpio & Simulación Test 4 × 90 s ----
   async resetMatch({ keepRival = true } = {}) {
-    const prevRival = keepRival ? deepClone(this.state.match.rival) : null;
+    const isSyntheticTestRival = this.state.match.testMode && this.state.match.rival?.name === 'TEST-F7';
+    const prevRival = keepRival && !isSyntheticTestRival ? deepClone(this.state.match.rival) : null;
     const cleanPlayers = (this.state.match.players || []).map((p) =>
       normalizePlayer(
         { ...p, status: p.available === false ? 'injured' : 'available' },
@@ -1776,7 +1862,11 @@ export class SidelineStore {
       )
     );
     const oldMatchId = this.state.match.id;
-    await this.storage.clearTelemetry?.(oldMatchId);
+    try {
+      await this.storage.clearTelemetry?.(oldMatchId);
+    } catch {
+      // Never block match reset if old telemetry cleanup fails
+    }
 
     this.undoStacks = {};
     this.redoStacks = {};
@@ -1786,7 +1876,11 @@ export class SidelineStore {
     this.state.ui.selectedTokenId = null;
     this.state.ui.selectedVectorId = null;
     this.state.ui.benchSwapPlayerId = null;
+    this.state.ui.activeDrawer = null;
+    this.state.ui.editingPlayerId = null;
     this.state.ui.notesOpen = false;
+    this.state.ui.activePlayId = null;
+    this.state.ui.activePlayStep = 0;
     this.state.overlays.activeMoment = null;
 
     this.state.match = createInitialMatchDoc(this.state.match.team_id, cleanPlayers, prevRival);
@@ -1817,7 +1911,9 @@ export class SidelineStore {
       ],
     };
     const oldMatchId = this.state.match.id;
-    await this.storage.clearTelemetry?.(oldMatchId);
+    try {
+      await this.storage.clearTelemetry?.(oldMatchId);
+    } catch { /* noop */ }
 
     this.undoStacks = {};
     this.redoStacks = {};
@@ -1825,6 +1921,13 @@ export class SidelineStore {
     this.state.ui.dismissedSuggestionIds = [];
     this.state.ui.blueCardPrompt = null;
     this.state.ui.activeDrawer = null;
+    this.state.ui.editingPlayerId = null;
+    this.state.ui.selectedTokenId = null;
+    this.state.ui.selectedVectorId = null;
+    this.state.ui.benchSwapPlayerId = null;
+    this.state.ui.notesOpen = false;
+    this.state.ui.activePlayId = null;
+    this.state.ui.activePlayStep = 0;
 
     const doc = createInitialMatchDoc(this.state.match.team_id, cleanPlayers, rivalTest);
     doc.testMode = true;
@@ -1832,7 +1935,8 @@ export class SidelineStore {
     doc.partDurationMin = 1.5;
     doc.name = 'SIMULACIÓN 4×90s';
     doc.periodEndAnnounced = false;
-    doc.clock = { period: 1, elapsedSec: 0, running: false, lastTickAt: null };
+    doc.preEndAnnounced = false;
+    doc.clock = { period: 1, elapsedSec: 0, running: false, lastTickAt: null, testMode: true };
     this.state.match = doc;
     this.state.mode = 'part1';
     this.state.previousMode = 'part1';
@@ -1950,11 +2054,31 @@ export class SidelineStore {
 
   async exportBundleJSON() {
     await this.persistNow();
-    return this.storage.buildExportBundle(this.state.match, this.state.playbook, this.state.match.players, this.state.telemetry);
+    return this.storage.buildExportBundle(
+      this.state.match,
+      this.state.playbook,
+      this.state.match.players,
+      this.state.telemetry,
+      {
+        matchHistory: this.state.matchHistory || [],
+        settings: {
+          voice: {
+            mode: this.state.voice?.mode || 'alerts',
+            muteInExplain: Boolean(this.state.voice?.muteInExplain),
+          },
+          overlays: {
+            lanes: Boolean(this.state.overlays?.lanes),
+            press: Boolean(this.state.overlays?.press),
+            block: Boolean(this.state.overlays?.block),
+            names: Boolean(this.state.overlays?.names),
+          },
+        },
+      }
+    );
   }
 
   async importBundleJSON(rawString) {
-    const { match, players, playbook, telemetry } = this.storage.parseImportBundle(rawString);
+    const { match, players, playbook, telemetry, matchHistory, settings } = this.storage.parseImportBundle(rawString);
     this.state.match = match;
     if (Array.isArray(players) && players.length > 0) {
       const normalized = players.map((p) => normalizePlayer(p, match.team_id));
@@ -1964,6 +2088,17 @@ export class SidelineStore {
     }
     if (playbook) this.state.playbook = playbook;
     if (Array.isArray(telemetry)) this.state.telemetry = telemetry;
+    if (Array.isArray(matchHistory)) {
+      this.state.matchHistory = matchHistory;
+      await this.storage.setMeta?.('matchHistory', matchHistory);
+    }
+    if (settings?.voice) {
+      this.state.voice = { ...this.state.voice, ...settings.voice };
+      this._persistVoicePrefs?.();
+    }
+    if (settings?.overlays) {
+      this.state.overlays = { ...this.state.overlays, ...settings.overlays };
+    }
     await this.persistNow();
     this.notify('import', false);
   }

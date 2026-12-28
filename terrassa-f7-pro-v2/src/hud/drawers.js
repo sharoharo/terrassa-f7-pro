@@ -197,12 +197,13 @@ function buildAssistantDrawer(store) {
     `
     : `<div class="ok-box">Normativa F7 cumplida (${escapeHtml(state.match.competitionRules.name)} · mín. ${state.match.competitionRules.minPeriodsPerPlayer} partes).</div>`;
 
+  const isLiveWin = activePart ? store.isCurrentSubWindowLive(activePart) : false;
   const pendingHtml = pendingSubs.length && activePart
     ? `
       <div class="pending-box">
         <div class="pending-head">
-          <strong>Cambios pendientes descanso (${pendingSubs.length})</strong>
-          <button type="button" class="apply-subs-btn sm" data-action="subs:apply:${activePart.id}">Aplicar todos</button>
+          <strong>${isLiveWin ? `Cambios listos en vivo (${pendingSubs.length})` : `Programados para descanso / siguiente parte (${pendingSubs.length})`}</strong>
+          <button type="button" class="apply-subs-btn sm" data-action="subs:apply:${activePart.id}">${isLiveWin ? 'Aplicar en vivo' : `Aplicar ${pendingSubs.length}`}</button>
         </div>
         ${pendingSubs.map((sub) => {
           const pOut = store.getPlayerById(sub.outPlayerId);
@@ -531,12 +532,12 @@ function buildPlaybookDrawer(store) {
     <div class="play-list">${cards}</div>
     <details class="save-play-details">
       <summary>+ Guardar pizarra actual en biblioteca</summary>
-      <form id="save-play-form" class="mini-form">
+      <form id="save-play-form" class="mini-form" novalidate>
         <div class="form-row-2">
-          <input type="text" name="code" placeholder="ABP-COR-02-LARGO" required maxlength="20" />
+          <input type="text" name="code" placeholder="Ej: ABP-COR-02" required minlength="2" maxlength="20" aria-label="Código de jugada" />
           <select name="phase">${TACTICAL_MOMENTS.map((m) => `<option value="${m.id}">${m.label}</option>`).join('')}</select>
         </div>
-        <input type="text" name="title" placeholder="Nombre de la jugada" required maxlength="42" />
+        <input type="text" name="title" placeholder="Nombre de la jugada (obligatorio)" required maxlength="42" aria-label="Nombre de jugada" />
         <input type="text" name="notes" placeholder="Consigna breve para el briefing..." maxlength="90" />
         <button type="submit" class="btn-primary full-w">Guardar jugada</button>
       </form>

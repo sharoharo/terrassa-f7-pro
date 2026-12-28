@@ -60,7 +60,7 @@ export function renderVectorLayer(svg, board, metrics, selectedVectorId = null, 
     .map((hex) => {
       const id = markerId(hex);
       return `
-        <marker id="${id}" markerWidth="${explainMode ? 11.5 : 10}" markerHeight="${explainMode ? 11.5 : 10}" refX="7.6" refY="3.5" orient="auto" markerUnits="strokeWidth">
+        <marker id="${id}" markerWidth="${explainMode ? 11.5 : 10}" markerHeight="${explainMode ? 11.5 : 10}" refX="7.4" refY="3.5" orient="auto" markerUnits="strokeWidth">
           <path d="M 0 0.6 L 8.2 3.5 L 0 6.4 Z" fill="${hex}" />
         </marker>
       `;
@@ -76,17 +76,18 @@ export function renderVectorLayer(svg, board, metrics, selectedVectorId = null, 
     const baseW = Number(v.width) || 3.2;
     const w = explainMode ? baseW * 1.55 : baseW;
     const dashAttr = v.dash || v.type === 'dashed' ? (explainMode ? 'stroke-dasharray="12 8"' : 'stroke-dasharray="9 7"') : '';
-    const markerAttr = v.arrowHead !== false && v.type !== 'freehand' ? `marker-end="url(#${markerId(color)})"` : '';
+    const hasArrow = v.arrowHead !== false && v.type !== 'freehand';
+    const markerAttr = hasArrow ? `marker-end="url(#${markerId(color)})" marker-start="none"` : 'marker-end="none" marker-start="none"';
     const pathD = buildPathD(v, metrics);
     if (!pathD) return;
 
     // Selection halo
     if (isSel) {
-      shapes += `<path d="${pathD}" fill="none" stroke="rgba(250, 204, 21, 0.38)" stroke-width="${w + 10}" stroke-linecap="round" stroke-linejoin="round" />`;
+      shapes += `<path d="${pathD}" fill="none" stroke="rgba(250, 204, 21, 0.38)" stroke-width="${w + 10}" stroke-linecap="round" stroke-linejoin="round" marker-end="none" marker-start="none" />`;
     }
 
     // High-contrast dark outline (extra strong in Explanation Mode for 2-3m legibility)
-    shapes += `<path d="${pathD}" fill="none" stroke="${explainMode ? 'rgba(0,0,0,0.68)' : 'rgba(0,0,0,0.36)'}" stroke-width="${w + (explainMode ? 4 : 2.2)}" stroke-linecap="round" stroke-linejoin="round" ${dashAttr} />`;
+    shapes += `<path d="${pathD}" fill="none" stroke="${explainMode ? 'rgba(0,0,0,0.68)' : 'rgba(0,0,0,0.36)'}" stroke-width="${w + (explainMode ? 4 : 2.2)}" stroke-linecap="round" stroke-linejoin="round" ${dashAttr} marker-end="none" marker-start="none" />`;
 
     // Main vector stroke
     shapes += `<path d="${pathD}" fill="none" stroke="${color}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" ${dashAttr} ${markerAttr} />`;

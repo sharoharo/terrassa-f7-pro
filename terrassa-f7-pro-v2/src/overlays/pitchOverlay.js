@@ -32,8 +32,9 @@ export function renderPitchOverlays(canvas, state, board, metrics) {
 
   if (lanes) drawLanes(ctx, metrics);
   if (activeMoment) drawMomentZone(ctx, activeMoment, metrics, lanes);
-  if (press) drawPressing(ctx, board, metrics);
-  if (block) drawBlockNet(ctx, board, metrics, state.match.homeColor);
+  let pressPill = null;
+  if (press) pressPill = drawPressing(ctx, board, metrics);
+  if (block) drawBlockNet(ctx, board, metrics, state.match.homeColor, pressPill);
 
   ctx.restore();
 }
@@ -169,11 +170,13 @@ function drawPressing(ctx, board, metrics) {
     ctx.stroke();
     miniPill(ctx, (pt.x + bp.x) / 2, (pt.y + bp.y) / 2, `${d.toFixed(1)}m`, '#facc15', '#0f172a');
   });
-  miniPill(ctx, bp.x, bp.y - rIn - 10, 'PRESIÓN', '#ef4444', '#ffffff');
+  const pressPill = { x: metrics.originX + 36, y: metrics.originY + 14 };
+  miniPill(ctx, pressPill.x, pressPill.y, 'PRESIÓN', '#ef4444', '#ffffff');
   ctx.restore();
+  return pressPill;
 }
 
-function drawBlockNet(ctx, board, metrics, homeColor = '#d91b24') {
+function drawBlockNet(ctx, board, metrics, homeColor = '#d91b24', pressPill = null) {
   const out = (board.homeTokens || []).filter((t) => t.slot !== 'P');
   if (out.length < 3) return;
   const pts = out.map((t) => ({ t, ...metrics.pitchToScreen(t.x, t.y) }));
@@ -220,9 +223,9 @@ function drawBlockNet(ctx, board, metrics, homeColor = '#d91b24') {
 
   const depth = (Math.max(...out.map((t) => t.x)) - Math.min(...out.map((t) => t.x))) * 60;
   const width = (Math.max(...out.map((t) => t.y)) - Math.min(...out.map((t) => t.y))) * 40;
-  const topY = Math.min(...pts.map((p) => p.y));
-  const avgX = pts.reduce((a, p) => a + p.x, 0) / pts.length;
-  miniPill(ctx, avgX, Math.max(metrics.originY + 14, topY - 22), `BLOQUE ${depth.toFixed(1)}×${width.toFixed(1)}m`, 'rgba(10,16,24,0.88)', '#f8fafc');
+  const pillX = metrics.originX + 60;
+  const pillY = metrics.originY + metrics.drawH - 14;
+  miniPill(ctx, pillX, pillY, `BLOQUE ${depth.toFixed(1)}×${width.toFixed(1)}m`, 'rgba(10,16,24,0.92)', '#f8fafc');
   ctx.restore();
 }
 

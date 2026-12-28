@@ -35,14 +35,20 @@ export function renderTokensLayer(container, state, board, metrics, options = {}
 
   const activeIds = new Set();
 
-  const upsert = (id, className, nx, ny, buildInner) => {
+  const upsert = (id, teamKey, className, nx, ny, buildInner) => {
     activeIds.add(id);
     let el = container.querySelector(`[data-token-id="${id}"]`);
+    if (el && el.dataset.team && el.dataset.team !== teamKey) {
+      el.remove();
+      el = null;
+    }
     if (!el) {
       el = document.createElement('div');
       el.dataset.tokenId = id;
+      el.dataset.team = teamKey;
       container.appendChild(el);
     }
+    el.dataset.team = teamKey;
     el.className = className;
     const sp = metrics.pitchToScreen(nx, ny);
     el.style.transform = `translate3d(${sp.x.toFixed(1)}px, ${sp.y.toFixed(1)}px, 0)`;
@@ -65,10 +71,9 @@ export function renderTokensLayer(container, state, board, metrics, options = {}
         status !== 'available' ? `status-${status}` : '',
       ].filter(Boolean).join(' ');
 
-      upsert(t.id, cls, t.x, t.y, (el) => {
+      upsert(t.id, 'home', cls, t.x, t.y, (el) => {
         el.style.setProperty('--token-size', `${tokenSize}px`);
         el.style.setProperty('--token-bg', homeColor);
-        el.dataset.team = 'home';
         const statusBadge =
           status === 'blue_card'
             ? '<span class="token-status-badge is-blue">AZ</span>'
@@ -80,9 +85,9 @@ export function renderTokensLayer(container, state, board, metrics, options = {}
                   ? `<span class="token-sub-badge" title="Cambio al descanso">⇄ ${escapeHtml(pendingInPlayer.name)}</span>`
                   : '';
         const dorsalBadge = explainMode && player?.number
-          ? `<span class="token-dorsal-tag">${player.number}</span>`
+          ? `<span class="token-dorsal-tag">${player.dorsal ?? player.number}</span>`
           : '';
-        const key = `${t.slot}|${player?.name || ''}|${player?.number || ''}|${showNames}|${status}|${pendingInPlayer?.name || ''}|${homeColor}|${explainMode}`;
+        const key = `home|${t.slot}|${player?.name || ''}|${(player?.dorsal ?? player?.number) || ''}|${showNames}|${status}|${pendingInPlayer?.name || ''}|${homeColor}|${explainMode}`;
         if (el.dataset.renderKey !== key) {
           el.dataset.renderKey = key;
           el.innerHTML = `
@@ -98,7 +103,7 @@ export function renderTokensLayer(container, state, board, metrics, options = {}
     });
   }
 
-  // Away / Rival tokens (hidden cleanly when ui.rivalVisible is false)
+  // Away / Rival tokens (hidden cleanly when ui.rivalVisible is false) — NEVER render home AZ/status badges here
   if (rivalVisible) {
     (board.awayTokens || []).forEach((t, idx) => {
       const threat = threats.find((th) => th.pieceId === t.id);
@@ -111,13 +116,12 @@ export function renderTokensLayer(container, state, board, metrics, options = {}
         isThreat ? 'is-threat' : '',
       ].filter(Boolean).join(' ');
 
-      upsert(t.id, cls, t.x, t.y, (el) => {
+      upsert(t.id, 'away', cls, t.x, t.y, (el) => {
         el.style.setProperty('--token-size', `${tokenSize}px`);
         el.style.setProperty('--token-bg', awayColor);
-        el.dataset.team = 'away';
         const tagText = threat?.tags?.slice(0, 2).join(' · ') || '';
         const dorsalNum = t.number || idx + 1;
-        const key = `${t.slot}|${dorsalNum}|${isThreat}|${tagText}|${awayColor}|${explainMode}`;
+        const key = `away|${t.slot}|${dorsalNum}|${isThreat}|${tagText}|${awayColor}|${explainMode}`;
         if (el.dataset.renderKey !== key) {
           el.dataset.renderKey = key;
           el.innerHTML = `
@@ -137,8 +141,7 @@ export function renderTokensLayer(container, state, board, metrics, options = {}
   // Extra cones
   (board.extraItems || []).forEach((item) => {
     const isSel = selectedId === item.id;
-    upsert(item.id, `pitch-token token-cone ${isSel ? 'is-selected' : ''}`, item.x, item.y, (el) => {
-      el.dataset.team = 'extra';
+    upsert(item.id, 'extra', `pitch-token token-cone ${isSel ? 'is-selected' : ''}`, item.x, item.y, (el) => {
       if (el.dataset.renderKey !== 'cone') {
         el.dataset.renderKey = 'cone';
         el.innerHTML = `
@@ -153,9 +156,8 @@ export function renderTokensLayer(container, state, board, metrics, options = {}
 
   // Soccer ball
   if (board.ball) {
-    upsert('ball', `pitch-token token-ball ${selectedId === 'ball' ? 'is-selected' : ''}`, board.ball.x, board.ball.y, (el) => {
+    upsert('ball', 'ball', `pitch-token token-ball ${selectedId === 'ball' ? 'is-selected' : ''}`, board.ball.x, board.ball.y, (el) => {
       el.style.setProperty('--ball-size', `${ballSize}px`);
-      el.dataset.team = 'ball';
       if (el.dataset.renderKey !== 'ball') {
         el.dataset.renderKey = 'ball';
         el.innerHTML = `

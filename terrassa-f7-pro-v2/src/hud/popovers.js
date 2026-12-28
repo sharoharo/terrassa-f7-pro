@@ -96,9 +96,41 @@ export function renderPopovers(container, store, metrics) {
     return;
   }
 
-  // Token contextual popover (Rival threat/tags OR Home status/blue card)
+  // Token contextual popover (STRICT separation: Home vs Rival)
   if (state.ui.selectedTokenId && state.ui.selectedTokenId !== 'ball') {
-    const awayToken = (board.awayTokens || []).find((t) => t.id === state.ui.selectedTokenId);
+    const selId = state.ui.selectedTokenId;
+    const homeToken = (board.homeTokens || []).find((t) => t.id === selId);
+    const awayToken = !homeToken ? (board.awayTokens || []).find((t) => t.id === selId) : null;
+
+    if (homeToken && homeToken.playerId) {
+      const player = store.getPlayerById(homeToken.playerId);
+      if (player) {
+        const sp = metrics.pitchToScreen(homeToken.x, homeToken.y);
+        const pos = clampPos(sp.x, sp.y, 260, 96, metrics);
+        const statuses = ['available', 'blue_card', 'injured', 'red_card'].map(
+          (st) => `
+          <button type="button" class="ctx-chip ${player.status === st ? 'is-active' : ''} ${st === 'blue_card' ? 'is-blue-chip' : st === 'red_card' ? 'is-danger' : ''}" data-action="player:status:${player.id}:${st}:${homeToken.id}">
+            ${PLAYER_STATUS_META[st].short}
+          </button>
+        `
+        ).join('');
+        const modeHint = state.mode.startsWith('part')
+          ? 'Estado en partido (propio)'
+          : 'Ficha propia · cambia a Parte 1–4 para sanciones en vivo';
+        container.innerHTML = `
+          <div class="ctx-pop ctx-pop-home" style="left:${pos.left}px;top:${pos.top}px;width:260px;" role="toolbar" aria-label="Terrassa ${escapeHtml(player.name)}">
+            <div class="ctx-row between">
+              <span class="ctx-title">#${player.dorsal ?? player.number} ${escapeHtml(player.name)} · ${escapeHtml(homeToken.slot)}</span>
+              <button type="button" class="ctx-close" data-action="popover:close">${icon('close', 'hud-ico-sm')}</button>
+            </div>
+            <div class="ctx-row">${statuses}</div>
+            <span class="ctx-sub">${modeHint}</span>
+          </div>
+        `;
+        return;
+      }
+    }
+
     if (awayToken) {
       const sp = metrics.pitchToScreen(awayToken.x, awayToken.y);
       const pos = clampPos(sp.x, sp.y, 246, 98, metrics);
@@ -111,7 +143,7 @@ export function renderPopovers(container, store, metrics) {
       ).join('');
 
       container.innerHTML = `
-        <div class="ctx-pop" style="left:${pos.left}px;top:${pos.top}px;width:246px;" role="toolbar" aria-label="Rival ${escapeHtml(awayToken.slot)}">
+        <div class="ctx-pop ctx-pop-away" style="left:${pos.left}px;top:${pos.top}px;width:246px;" role="toolbar" aria-label="Rival ${escapeHtml(awayToken.slot)}">
           <div class="ctx-row between">
             <span class="ctx-title">Rival · ${escapeHtml(awayToken.slot)}</span>
             <button type="button" class="ctx-chip ${isThreat ? 'is-active is-danger-solid' : ''}" data-action="rival:toggleThreat:${awayToken.id}">
@@ -123,32 +155,6 @@ export function renderPopovers(container, store, metrics) {
         </div>
       `;
       return;
-    }
-
-    const homeToken = (board.homeTokens || []).find((t) => t.id === state.ui.selectedTokenId);
-    if (homeToken && homeToken.playerId && state.mode.startsWith('part')) {
-      const player = store.getPlayerById(homeToken.playerId);
-      if (player) {
-        const sp = metrics.pitchToScreen(homeToken.x, homeToken.y);
-        const pos = clampPos(sp.x, sp.y, 248, 86, metrics);
-        const statuses = ['available', 'blue_card', 'injured', 'red_card'].map(
-          (st) => `
-          <button type="button" class="ctx-chip ${player.status === st ? 'is-active' : ''} ${st === 'blue_card' ? 'is-blue-chip' : st === 'red_card' ? 'is-danger' : ''}" data-action="player:status:${player.id}:${st}:${homeToken.id}">
-            ${PLAYER_STATUS_META[st].short}
-          </button>
-        `
-        ).join('');
-        container.innerHTML = `
-          <div class="ctx-pop" style="left:${pos.left}px;top:${pos.top}px;width:248px;" role="toolbar" aria-label="${escapeHtml(player.name)}">
-            <div class="ctx-row between">
-              <span class="ctx-title">#${player.number} ${escapeHtml(player.name)} · ${escapeHtml(homeToken.slot)}</span>
-              <button type="button" class="ctx-close" data-action="popover:close">${icon('close', 'hud-ico-sm')}</button>
-            </div>
-            <div class="ctx-row">${statuses}</div>
-          </div>
-        `;
-        return;
-      }
     }
   }
 

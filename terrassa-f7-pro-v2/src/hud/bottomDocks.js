@@ -54,9 +54,11 @@ export function renderBottomDocks(container, store) {
       </div>
 
       <div class="bench-bar" role="region" aria-label="Banquillo y cambios">
-        <span class="bench-label ${selected ? 'is-picking' : ''}">
-          ${selected ? 'TITULAR?' : 'BANQUILLO'}
-        </span>
+        ${
+          selected
+            ? `<button type="button" class="bench-label is-picking bench-cancel-btn" data-action="bench:cancel" title="Cancelar cambio">TITULAR? ×</button>`
+            : '<span class="bench-label">BANQUILLO</span>'
+        }
         <div class="bench-scroll">
           ${benchChips || '<span class="muted-xs">Sin suplentes</span>'}
         </div>

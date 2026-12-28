@@ -320,17 +320,20 @@ export class StorageAdapter {
   }
 
   // ---- JSON Export / Import Helpers ----
-  buildExportBundle(matchDoc, playbook, players = null, telemetry = null) {
+  buildExportBundle(matchDoc, playbook, players = null, telemetry = null, extra = {}) {
     return JSON.stringify(
       {
         schema: 'terrassa-f7-pro/v2',
         exported_at: new Date().toISOString(),
         team_id: matchDoc.team_id,
-        test_mode: Boolean(matchDoc.clock?.testMode),
+        test_mode: Boolean(matchDoc.testMode || matchDoc.clock?.testMode),
         match: matchDoc,
+        rival: matchDoc.rival || null,
         players: players || matchDoc.players || [],
-        playbook,
-        matchTelemetry: telemetry || [],
+        playbook: Array.isArray(playbook) ? playbook : [],
+        matchTelemetry: Array.isArray(telemetry) ? telemetry : [],
+        matchHistory: Array.isArray(extra.matchHistory) ? extra.matchHistory : [],
+        settings: extra.settings || {},
       },
       null,
       2
@@ -406,10 +409,12 @@ export class StorageAdapter {
         players: Array.isArray(parsed.players) ? parsed.players : parsed.match.players || null,
         playbook: Array.isArray(parsed.playbook) ? parsed.playbook : null,
         telemetry: Array.isArray(parsed.matchTelemetry) ? parsed.matchTelemetry : null,
+        matchHistory: Array.isArray(parsed.matchHistory) ? parsed.matchHistory : null,
+        settings: parsed.settings && typeof parsed.settings === 'object' ? parsed.settings : null,
       };
     }
     if (parsed?.match && parsed?.parts) {
-      return { match: parsed, players: parsed.players || null, playbook: null, telemetry: null };
+      return { match: parsed, players: parsed.players || null, playbook: null, telemetry: null, matchHistory: null, settings: null };
     }
     throw new Error('Archivo JSON no compatible con Terrassa F7 Pro v2.');
   }

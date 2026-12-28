@@ -78,9 +78,17 @@ function showSwUpdateBanner(worker) {
   dom.swBanner.hidden = false;
 }
 
-function toast(msg, { undoAction = null, actionLabel = 'Deshacer', durationMs = null } = {}) {
+function clearPeriodEndBanner() {
+  dom.toast.querySelectorAll('[data-period-banner]').forEach((el) => el.remove());
+}
+
+function toast(msg, { undoAction = null, actionLabel = 'Deshacer', durationMs = null, sticky = false, periodNum = null } = {}) {
+  if (sticky && periodNum !== null) {
+    clearPeriodEndBanner();
+  }
   const el = document.createElement('div');
-  el.className = `toast-item ${undoAction ? 'has-undo' : ''}`;
+  el.className = `toast-item ${undoAction ? 'has-undo' : ''} ${sticky ? 'is-sticky' : ''}`;
+  if (sticky && periodNum !== null) el.dataset.periodBanner = String(periodNum);
   const span = document.createElement('span');
   span.textContent = msg;
   el.appendChild(span);
@@ -98,21 +106,30 @@ function toast(msg, { undoAction = null, actionLabel = 'Deshacer', durationMs = 
   }
 
   dom.toast.appendChild(el);
+  if (sticky) return el;
+
   const delay = durationMs ?? (undoAction ? 4000 : 2300);
   el.animate([{ opacity: 1, transform: 'translateY(0)' }, { opacity: 0, transform: 'translateY(-6px)' }], {
     duration: 280,
     delay,
     fill: 'forwards',
   }).onfinish = () => el.remove();
+  return el;
 }
 
 function downloadJsonFile(filename, jsonString) {
-  const url = URL.createObjectURL(new Blob([jsonString], { type: 'application/json' }));
+  const blob = new Blob([jsonString], { type: 'application/json;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
   a.download = filename;
+  a.style.display = 'none';
+  document.body.appendChild(a);
   a.click();
-  URL.revokeObjectURL(url);
+  window.setTimeout(() => {
+    a.remove();
+    URL.revokeObjectURL(url);
+  }, 1500);
 }
 
 async function copyTextSafe(text, okMsg) {
@@ -202,22 +219,25 @@ function handlePeriodEndCheck() {
 
   const ended = store.checkPeriodEndAnnouncement();
   if (!ended) return;
+  const endedPeriod = ended.period;
   const msg = ended.isFinal
     ? speechTemplates.periodEndFinal(ended.score.team, ended.score.rival)
-    : speechTemplates.periodEndBreak(ended.period, ended.pendingSubsCount);
+    : speechTemplates.periodEndBreak(endedPeriod, ended.pendingSubsCount);
   if (ended.autoPaused === false) {
-    toast(msg, {
-      durationMs: 8000,
-      actionLabel: ended.isFinal ? 'Cerrar' : 'Fin parte',
+    toast(`Parte ${endedPeriod}: tiempo cumplido`, {
+      sticky: true,
+      periodNum: endedPeriod,
+      actionLabel: ended.isFinal ? `Cerrar P${endedPeriod}` : `Fin parte ${endedPeriod}`,
       undoAction: () => {
-        store.endCurrentPeriod();
-        toast(ended.isFinal ? 'Partido finalizado' : `Parte ${ended.period} cerrada`);
+        store.endPeriod();
+        clearPeriodEndBanner();
+        toast(ended.isFinal ? 'Partido finalizado' : `Parte ${endedPeriod} cerrada`);
       },
     });
   } else {
     toast(msg, { durationMs: 4500 });
   }
-  voiceCoach.say(msg, { priority: 'critical', key: `pend_${ended.period}` });
+  voiceCoach.say(msg, { priority: 'critical', key: `pend_${endedPeriod}` });
 }
 
 function render(reason = 'update') {
@@ -274,14 +294,14 @@ function render(reason = 'update') {
 
 store.subscribe((_, reason) => render(reason));
 
-// Swipe-to-cancel on Mic tap-to-talk button
+// Swipe-to-cancel on Mic tap-to-talk button (fire cancel AT MOST once per gesture)
 document.addEventListener('pointerdown', (e) => {
   const micBtn = e.target.closest('[data-voice-tap="true"]');
   if (!micBtn) return;
   micSwipeState = { pointerId: e.pointerId, x0: e.clientX, y0: e.clientY, cancelled: false };
 });
 document.addEventListener('pointermove', (e) => {
-  if (!micSwipeState || e.pointerId !== micSwipeState.pointerId) return;
+  if (!micSwipeState || e.pointerId !== micSwipeState.pointerId || micSwipeState.cancelled) return;
   if (Math.hypot(e.clientX - micSwipeState.x0, e.clientY - micSwipeState.y0) > 28) {
     micSwipeState.cancelled = true;
     voiceCommands.cancel();
@@ -315,8 +335,29 @@ document.addEventListener('click', async (e) => {
   if (act.startsWith('mode:badge:')) {
     stopPlayAnim();
     const b = act.slice(11);
-    store.setModeByBadge(b);
-    toast(b === 'P' ? 'Modo Pizarra (P)' : `Parte ${b}`);
+    let resetClock = false;
+    if (['1', '2', '3', '4'].includes(b)) {
+      const targetP = Number(b);
+      const curP = store.state.match.clock?.period || 1;
+      const elapsed = store.getLiveElapsedSec();
+      const running = Boolean(store.state.match.clock?.running);
+      if (targetP !== curP && (elapsed > 0 || running)) {
+        resetClock = window.confirm(
+          `¿Cambiar a Parte ${targetP}?\nAceptar: reiniciar reloj a 00:00.\nCancelar: mantener el reloj actual.`
+        );
+        clearPeriodEndBanner();
+      } else if (targetP !== curP) {
+        clearPeriodEndBanner();
+      }
+    }
+    store.setModeByBadge(b, { resetClock });
+    toast(b === 'P' ? 'Modo Pizarra (P)' : `Parte ${b}${resetClock ? ' (00:00)' : ''}`);
+    return;
+  }
+  if (act === 'bench:cancel') {
+    store.state.ui.benchSwapPlayerId = null;
+    store.notify('bench', false);
+    toast('Cambio cancelado');
     return;
   }
   if (act === 'mode:config') { stopPlayAnim(); store.setMode('config'); return; }
@@ -326,9 +367,13 @@ document.addEventListener('click', async (e) => {
 
   // Match Archive & History
   if (act === 'match:archive') {
-    const report = await store.archiveCurrentMatch();
-    store.setConfigTab('history');
-    toast(`Acta archivada (${report.isTestMatch ? 'TEST' : 'OFICIAL'})`);
+    try {
+      const report = await store.archiveCurrentMatch();
+      store.setConfigTab('history');
+      toast(`Acta archivada (${report.isTestMatch ? 'TEST' : 'OFICIAL'})`);
+    } catch (err) {
+      toast(`Error al archivar: ${err?.message || 'desconocido'}`);
+    }
     return;
   }
   if (act.startsWith('history:delete:')) {
@@ -387,18 +432,32 @@ document.addEventListener('click', async (e) => {
   // Reset & Test 90s Simulation
   if (act === 'match:newReset') {
     stopPlayAnim();
+    clearPeriodEndBanner();
     const keepRival = store.state.ui.keepRivalOnReset !== false;
-    await store.resetMatch({ keepRival });
-    store.closeConfig();
-    toast(keepRival ? 'Nuevo partido listo (rival conservado)' : 'Nuevo partido listo (cero ruido)');
+    try {
+      await store.resetMatch({ keepRival });
+      store.closeConfig();
+      toast(keepRival ? 'Nuevo partido listo (rival conservado)' : 'Nuevo partido listo (cero ruido)');
+    } catch (err) {
+      toast(`Error al reiniciar partido: ${err?.message || 'desconocido'}`);
+    }
     return;
   }
   if (act === 'match:loadTest90') {
+    if (store.hasUnsavedMatchChanges()) {
+      const ok = window.confirm('Hay cambios activos (trazos, tarjetas, cambios, notas o cronómetro). ¿Cargar igualmente la Simulación Test 4 × 90 s?');
+      if (!ok) return;
+    }
     stopPlayAnim();
-    await store.loadTestSimulation90();
-    store.closeConfig();
-    toast('Simulación 4 × 90 s cargada en Parte 1');
-    voiceCoach.say(speechTemplates.testMode90(), { priority: 'high' });
+    clearPeriodEndBanner();
+    try {
+      await store.loadTestSimulation90();
+      store.closeConfig();
+      toast('Simulación 4 × 90 s cargada en Parte 1');
+      voiceCoach.say(speechTemplates.testMode90(), { priority: 'high' });
+    } catch (err) {
+      toast(`Error cargando simulación: ${err?.message || 'desconocido'}`);
+    }
     return;
   }
   if (act.startsWith('clock:preset:')) {
@@ -733,9 +792,14 @@ document.addEventListener('click', async (e) => {
     return;
   }
   if (act === 'data:exportJson') {
-    const json = await store.exportBundleJSON();
-    downloadJsonFile('terrassa-f7-v2-backup.json', json);
-    toast('Respaldo JSON descargado');
+    try {
+      const json = await store.exportBundleJSON();
+      const kb = Math.max(1, Math.round(json.length / 1024));
+      downloadJsonFile(`terrassa-f7-v2-backup-${new Date().toISOString().slice(0, 10)}.json`, json);
+      toast(`Respaldo completo descargado (${kb} KB)`);
+    } catch (err) {
+      toast(`Error al exportar JSON: ${err?.message || 'desconocido'}`);
+    }
     return;
   }
   if (act === 'data:resetAll') {
@@ -910,11 +974,23 @@ document.addEventListener('submit', (e) => {
   if (e.target.id === 'save-play-form') {
     e.preventDefault();
     const fd = new FormData(e.target);
+    const code = String(fd.get('code') || '').trim().toUpperCase();
+    const title = String(fd.get('title') || '').trim();
+    if (code.length < 2) {
+      toast('Escribe un código de jugada válido (mín. 2 caracteres)');
+      e.target.querySelector('[name="code"]')?.focus();
+      return;
+    }
+    if (!title) {
+      toast('Escribe un nombre para la jugada');
+      e.target.querySelector('[name="title"]')?.focus();
+      return;
+    }
     const play = store.saveCurrentBoardAsPlay({
-      code: fd.get('code'),
-      title: fd.get('title'),
+      code,
+      title,
       phase: fd.get('phase'),
-      notes: fd.get('notes'),
+      notes: String(fd.get('notes') || '').trim(),
     });
     toast(`Jugada guardada: ${play.code}`);
     return;
@@ -941,7 +1017,7 @@ document.addEventListener('submit', (e) => {
   }
 });
 
-// ---- Pointer Events: Tokens Drag & Select ----
+// ---- Pointer Events: Tokens Drag & Select (STRICT Home vs Rival separation) ----
 dom.tokens.addEventListener('pointerdown', (e) => {
   if (isTouchLocked()) return;
   const el = e.target.closest('.pitch-token');
@@ -950,23 +1026,29 @@ dom.tokens.addEventListener('pointerdown', (e) => {
   e.stopPropagation();
 
   const tokenId = el.dataset.tokenId;
+  const board = store.getActiveBoard();
+  const isHomeToken = el.dataset.team === 'home' && el.classList.contains('token-home') && (board.homeTokens || []).some((t) => t.id === tokenId);
 
-  if (!store.state.ui.explainMode && store.state.ui.benchSwapPlayerId && el.dataset.team === 'home') {
-    if (PART_IDS.includes(store.state.mode)) {
-      const res = store.handleHomeTokenSwap(tokenId, store.state.ui.benchSwapPlayerId);
-      if (res) toast(res.mode === 'live' ? `Entra ${res.playerName}` : `Programado descanso: ${res.playerName}`);
-    } else {
-      const board = store.getActiveBoard();
-      const tok = board.homeTokens.find((t) => t.id === tokenId);
-      if (tok) {
-        store.pushHistory();
-        tok.playerId = store.state.ui.benchSwapPlayerId;
-        store.state.ui.benchSwapPlayerId = null;
-        store.notify('swap');
-        toast(`Cambio en pizarra: ${store.getPlayerById(tok.playerId)?.name || ''}`);
+  if (!store.state.ui.explainMode && store.state.ui.benchSwapPlayerId) {
+    if (isHomeToken) {
+      if (PART_IDS.includes(store.state.mode)) {
+        const res = store.handleHomeTokenSwap(tokenId, store.state.ui.benchSwapPlayerId);
+        if (res) toast(res.mode === 'live' ? `Entra ${res.playerName}` : `Programado descanso: ${res.playerName} (pulsa Aplicar 1)`);
+      } else {
+        const tok = board.homeTokens.find((t) => t.id === tokenId);
+        if (tok) {
+          store.pushHistory();
+          tok.playerId = store.state.ui.benchSwapPlayerId;
+          store.state.ui.benchSwapPlayerId = null;
+          store.notify('swap');
+          toast(`Cambio en pizarra: ${store.getPlayerById(tok.playerId)?.name || ''}`);
+        }
       }
+      return;
     }
-    return;
+    // Tapping non-home token cancels pending swap selection so TITULAR? never gets stuck
+    store.state.ui.benchSwapPlayerId = null;
+    store.notify('bench', false);
   }
 
   if (!store.state.ui.explainMode) store.selectToken(tokenId);
@@ -1126,8 +1208,15 @@ dom.vector.addEventListener('pointerup', stopVectorPointer);
 dom.vector.addEventListener('pointercancel', stopVectorPointer);
 
 dom.stage.addEventListener('pointerdown', (e) => {
-  if (playAnimTimer) stopPlayAnim();
+  if (playAnimTimer) {
+    stopPlayAnim();
+    toast('Reproducción detenida');
+  }
   if (e.target === dom.stage || e.target.closest('#pitch-layer')) {
+    if (store.state.ui.benchSwapPlayerId) {
+      store.state.ui.benchSwapPlayerId = null;
+      store.notify('bench', false);
+    }
     store.clearSelection();
   }
 });
@@ -1138,7 +1227,11 @@ document.addEventListener('keydown', (e) => {
     e.preventDefault();
     if (e.shiftKey) store.redo(); else store.undo();
   } else if (e.key === 'Escape') {
-    if (playAnimTimer) { stopPlayAnim(); return; }
+    if (playAnimTimer) {
+      stopPlayAnim();
+      toast('Reproducción detenida');
+      return;
+    }
     if (store.state.ui.explainMode) store.setExplainMode(false);
     else if (store.state.mode === 'config') store.closeConfig();
     else if (store.state.ui.activeDrawer) store.setDrawer(null);

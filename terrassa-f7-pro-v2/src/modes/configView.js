@@ -40,7 +40,7 @@ export function renderConfigView(container, store) {
       <header class="cfg-head">
         <div>
           <h1>Ajustes · ${escapeHtml(match.homeName)} vs ${escapeHtml(match.rival.name)}</h1>
-          <p class="muted-xs">Terrassa F7 Pro <strong>${APP_VERSION}</strong>${match.testMode ? ' · <span class="badge-test">MODO TEST 4×90s</span>' : ''} · Offline-first (IndexedDB v2)</p>
+          <p class="muted-xs">Terrassa F7 Pro <strong>${APP_VERSION}</strong> · <span class="badge-part-sync">${state.previousMode?.startsWith('part') ? `PARTE ${state.previousMode.replace('part', '')}` : 'PIZARRA (P)'}</span>${match.testMode ? ' · <span class="badge-test">MODO TEST 4×90s</span>' : ''} · Offline-first (IndexedDB v2)</p>
         </div>
         <button type="button" class="btn-secondary" data-action="config:close">${icon('close', 'hud-ico-sm')}<span>Volver</span></button>
       </header>

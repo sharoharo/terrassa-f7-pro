@@ -83,6 +83,7 @@ export class VoiceCommands {
   }
 
   cancel() {
+    const hadSession = Boolean(this.recognition) && !this._cancelled;
     this._cancelled = true;
     this._clearSilenceTimer();
     if (this.recognition) {
@@ -91,7 +92,9 @@ export class VoiceCommands {
     }
     this.onInterim('');
     this.store.setVoiceListening(false);
-    this.onToast('Voz cancelada');
+    if (hadSession) {
+      this.onToast('Voz cancelada');
+    }
   }
 
   /** Toggle tap-to-talk: 1 toque abre, otro cierra. */
@@ -370,10 +373,11 @@ export class VoiceCommands {
       const num = Number(blueMatch[1] || blueMatch[2]);
       const player = this.store.findHomePlayerByDorsal(num);
       if (player) {
+        const prevStatus = player.status || 'available';
         const board = this.store.getActiveBoard();
         const tok = (board.homeTokens || []).find((t) => t.playerId === player.id);
         this.store.setPlayerStatus(player.id, 'blue_card', tok?.id || null);
-        this.onCriticalAction({ label: `Azul dorsal ${num} (${player.name})`, kind: 'status', playerId: player.id, prevStatus: 'available', trigger: 'voice:blue_card' });
+        this.onCriticalAction({ label: `Azul dorsal ${num} (${player.name})`, kind: 'status', playerId: player.id, prevStatus, trigger: 'voice:blue_card' });
         return finalize({ ok: true, intent: 'blue_card', dorsal: num, priority: 'critical' });
       }
       speakQuery(`No encuentro el dorsal ${num}.`);
@@ -385,8 +389,9 @@ export class VoiceCommands {
       const num = Number(injMatch[1] || injMatch[2]);
       const player = this.store.findHomePlayerByDorsal(num);
       if (player) {
+        const prevStatus = player.status || 'available';
         this.store.setPlayerStatus(player.id, 'injured');
-        this.onCriticalAction({ label: `Lesión dorsal ${num} (${player.name})`, kind: 'status', playerId: player.id, prevStatus: 'available', trigger: 'voice:injury' });
+        this.onCriticalAction({ label: `Lesión dorsal ${num} (${player.name})`, kind: 'status', playerId: player.id, prevStatus, trigger: 'voice:injury' });
         speakQuery(`Dorsal ${num}, ${player.name}, marcado como lesionado.`);
         return finalize({ ok: true, intent: 'injury', dorsal: num, priority: 'critical' });
       }

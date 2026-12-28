@@ -228,9 +228,20 @@ select option { background: #0f172a; color: #f8fafc; }
 .token-name.is-explain-pill {
   background: rgba(6, 10, 16, 0.95);
   border: 1.5px solid rgba(255, 255, 255, 0.85);
-  font-size: 12px; font-weight: 800; padding: 3px 7px;
+  font-size: 11px; font-weight: 800; padding: 3px 7px;
+  max-width: none; white-space: nowrap; overflow: visible;
   box-shadow: 0 4px 10px rgba(0, 0, 0, 0.55);
 }
+
+.pitch-token.token-ball { z-index: 13; }
+.pitch-token.token-cone { z-index: 12; }
+.pitch-token.token-home { z-index: 15; }
+.pitch-token.token-away { z-index: 14; }
+.pitch-token.is-threat { z-index: 17; }
+.pitch-token.is-selected { z-index: 22; }
+.token-name { z-index: 18; }
+.token-name.is-threat-label { z-index: 20; }
+.token-status-badge, .threat-badge { z-index: 21; }
 
 .token-ball .ball-svg { width: var(--ball-size, 22px); height: var(--ball-size, 22px); transform: translate(-50%, -50%); filter: drop-shadow(0 3px 5px rgba(0, 0, 0, 0.5)); display: block; }
 .token-cone svg { transform: translate(-50%, -50%); filter: drop-shadow(0 3px 4px rgba(0, 0, 0, 0.45)); display: block; }
@@ -809,7 +820,7 @@ select option { background: #0f172a; color: #f8fafc; }
   display: flex; flex-direction: column; gap: 6px;
 }
 .ctx-pop-bluecard {
-  left: 50%; top: 10px; transform: translateX(-50%);
+  left: 50%; top: auto; bottom: 10px; transform: translateX(-50%);
   width: min(320px, calc(100% - 16px)); border-color: rgba(56, 189, 248, 0.65);
 }
 .ctx-pop-head { display: flex; align-items: center; gap: 8px; }
@@ -1075,19 +1086,24 @@ select option { background: #0f172a; color: #f8fafc; }
 .code-meta { background: rgba(0, 0, 0, 0.28); border-radius: 9px; padding: 8px 10px; font-size: 11px; display: flex; flex-direction: column; gap: 4px; }
 .danger-zone { padding-top: 8px; border-top: 1px solid var(--border); }
 
-/* ---- Toasts (z-50) ---- */
+/* ---- Toasts (z-60, always above popovers, drawers, and config dialogs) ---- */
 .layer-toast {
   position: fixed; top: calc(46px + var(--safe-t)); left: 50%; transform: translateX(-50%);
-  z-index: 50; pointer-events: none; display: flex; flex-direction: column; gap: 6px; align-items: center;
+  z-index: 60; pointer-events: none; display: flex; flex-direction: column; gap: 6px; align-items: center;
+  max-width: min(94vw, 440px);
 }
 .toast-item {
   background: rgba(10, 16, 25, 0.94); border: 1px solid var(--border-hi); color: #fff;
   padding: 6px 14px; border-radius: 999px; font-size: 12px; font-weight: 700; box-shadow: var(--shadow);
 }
+.toast-item.is-sticky {
+  border-color: rgba(249, 115, 22, 0.85);
+  background: rgba(28, 16, 8, 0.96);
+}
 .toast-item.has-undo { pointer-events: auto; display: inline-flex; align-items: center; gap: 10px; }
 .toast-undo-btn { padding: 3px 10px; border-radius: 999px; background: var(--amber); color: var(--dark); font-size: 11px; font-weight: 800; }
 
-/* ---- Responsive Density (Portrait Phone vs Tablet) ---- */
+/* ---- Responsive Density (Portrait Phone vs Tablet & Short Windows ~500x607) ---- */
 @media (min-width: 700px) {
   :root { --rail-w: 50px; }
   .rail-group, .rail-tabs-wrap, .rail-assistant-btn, .rail-pair, .rail-big-tab { width: 42px; }
@@ -1111,10 +1127,34 @@ select option { background: #0f172a; color: #f8fafc; }
 
 @media (max-height: 760px) {
   .rail-stack { gap: 4px; }
-  .rail-tool-btn { min-height: 30px; padding: 2px 1px; }
-  .rail-phase-tab, .rail-overlay-tab { min-height: 23px; padding: 2px 1px; }
-  .rail-assistant-btn { min-height: 62px; }
+  .rail-tool-btn { min-height: 28px; padding: 2px 1px; }
+  .rail-phase-tab, .rail-overlay-tab { min-height: 22px; padding: 2px 1px; }
+  .rail-assistant-btn { min-height: 60px; }
+  .assistant-vertical { font-size: 8.5px; letter-spacing: 0.02em; }
   .rail-big-tab { padding: 4px 1px; }
+}
+
+@media (max-height: 660px) {
+  .rail-stack { gap: 2px; }
+  .rail-group { padding: 2px; gap: 1px; }
+  .rail-tabs-wrap { padding: 2px; gap: 1px; }
+  .rail-note-btn { width: 28px; height: 28px; }
+  .rail-tool-btn { min-height: 22px; padding: 1px; }
+  .rail-tool-btn .rail-ico { width: 13px; height: 13px; }
+  .rail-tool-btn .rail-vlabel { font-size: 7px; }
+  .rail-circle-btn, .rail-lock-btn { width: 22px; height: 22px; }
+  .rail-assistant-btn { flex: 0 0 auto; min-height: 54px; max-height: 66px; }
+  .assistant-vertical {
+    text-orientation: mixed;
+    transform: rotate(180deg);
+    font-size: 8.5px;
+    letter-spacing: 0.06em;
+  }
+  .rail-big-tab { padding: 3px 1px; }
+  .rail-big-tab .rail-vlabel { font-size: 7.5px; }
+  .rail-phase-tab, .rail-overlay-tab { min-height: 17px; padding: 0 1px; }
+  .rail-phase-tab.is-header { min-height: 18px; }
+  .rail-phase-tab span, .rail-overlay-tab span { font-size: 8px; }
 }
 
 /* ---- v2.3 Additions: Bottom Tap-to-Talk Mic, Automations, Telemetry & Player Editor ---- */
@@ -1391,7 +1431,7 @@ select option { background: #0f172a; color: #f8fafc; }
   left: 50%;
   bottom: calc(54px + var(--safe-b));
   transform: translateX(-50%);
-  z-index: 52;
+  z-index: 48;
   max-width: min(88vw, 420px);
   padding: 6px 14px;
   border-radius: 999px;
@@ -1408,6 +1448,26 @@ select option { background: #0f172a; color: #f8fafc; }
   backdrop-filter: blur(10px);
 }
 .voice-interim-pill[hidden] { display: none; }
+
+.badge-part-sync {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  color: #f8fafc;
+  font-weight: 800;
+  font-size: 9.5px;
+}
+.bench-label.is-picking.bench-cancel-btn,
+.bench-cancel-btn {
+  border: none;
+  background: var(--amber);
+  color: #0f172a;
+  border-radius: 999px;
+  padding: 2px 7px;
+  cursor: pointer;
+  font-weight: 900;
+}
 
 .sw-update-banner {
   position: fixed;
