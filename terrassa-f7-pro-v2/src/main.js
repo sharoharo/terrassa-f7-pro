@@ -22,7 +22,7 @@ import { renderPopovers } from './hud/popovers.js';
 import { renderPlayEditorBar } from './hud/playEditorBar.js';
 import { renderTopBar, updateClockOnly } from './hud/topBar.js';
 import { updateMatchProgressOnly } from './hud/matchProgressBar.js';
-import { renderLeftRail, renderRightRail, renderRightEdgeHandle, updateRightEdgeHandleOnly } from './hud/sideRails.js';
+import { renderLeftRail, renderLeftEdgeHandle, renderRightRail, renderRightEdgeHandle, updateRightEdgeHandleOnly } from './hud/sideRails.js';
 import { renderBottomDocks } from './hud/bottomDocks.js';
 import { renderDrawer } from './hud/drawers.js';
 import { renderPartNotes } from './modes/partNotes.js';
@@ -46,6 +46,8 @@ const dom = {
   playEditor: document.getElementById('play-editor-bar'),
   hudTop: document.getElementById('hud-top'),
   railLeft: document.getElementById('rail-left'),
+  railLeftHandle: document.getElementById('rail-left-handle'),
+  railLeftBackdrop: document.getElementById('rail-left-backdrop'),
   railRight: document.getElementById('rail-right'),
   railRightHandle: document.getElementById('rail-right-handle'),
   railRightBackdrop: document.getElementById('rail-right-backdrop'),
@@ -271,11 +273,15 @@ function render(reason = 'update') {
   dom.app.dataset.orientation = 'portrait';
   dom.app.dataset.explain = String(explainMode);
   dom.app.dataset.locked = String(screenLocked);
-  const rightOpen = Boolean(store.state.ui.rightRailOpen) && !explainMode && store.state.mode !== 'config' && !store.state.ui.activeDrawer;
+  const modalBlocked = explainMode || store.state.mode === 'config' || Boolean(store.state.ui.activeDrawer);
+  const leftOpen = Boolean(store.state.ui.leftRailOpen) && !modalBlocked;
+  const rightOpen = Boolean(store.state.ui.rightRailOpen) && !modalBlocked;
+  dom.app.dataset.leftOpen = String(leftOpen);
   dom.app.dataset.rightOpen = String(rightOpen);
+  if (dom.railLeftBackdrop) dom.railLeftBackdrop.hidden = !leftOpen;
   if (dom.railRightBackdrop) dom.railRightBackdrop.hidden = !rightOpen;
 
-  const stageW = Math.max(180, dom.stage.clientWidth || window.innerWidth - 96);
+  const stageW = Math.max(180, dom.stage.clientWidth || window.innerWidth);
   const stageH = Math.max(240, dom.stage.clientHeight || window.innerHeight - 104);
 
   const editingPlay = Boolean(store.state.ui.editingPlayId || store.state.ui.activePlaybookId || store.state.tool.active === 'zone');
@@ -314,6 +320,7 @@ function render(reason = 'update') {
     wakeLock.setActive(Boolean(store.state.match.clock?.running));
     renderTopBar(dom.hudTop, store);
     renderLeftRail(dom.railLeft, store);
+    renderLeftEdgeHandle(dom.railLeftHandle, store);
     renderRightRail(dom.railRight, store);
     renderRightEdgeHandle(dom.railRightHandle, store);
     renderBottomDocks(dom.hudBottom, store);
@@ -328,8 +335,8 @@ function render(reason = 'update') {
 store.subscribe((_, reason) => render(reason));
 
 // Swipe-to-cancel on Mic tap-to-talk button (fire cancel AT MOST once per gesture)
-// + Edge-swipe right drawer open (from 32px right edge, dx <= -40px) & close (dx >= 40px inside panel)
-let rightEdgeSwipe = null;
+// + Symmetric edge-swipe drawers: left (<=32px, dx >= 40px) & right (>=w-32px, dx <= -40px)
+let edgeSwipe = null;
 let lastHandleCriticalKey = '';
 
 document.addEventListener('pointerdown', (e) => {
@@ -349,13 +356,25 @@ document.addEventListener('pointerdown', (e) => {
     return;
   }
 
+  const leftOpen = Boolean(store.state.ui.leftRailOpen);
   const rightOpen = Boolean(store.state.ui.rightRailOpen);
-  if (rightOpen) {
-    if (e.target.closest('#rail-right')) {
-      rightEdgeSwipe = { pointerId: e.pointerId, x0: e.clientX, y0: e.clientY, mode: 'close', done: false };
-    }
-  } else if (e.clientX >= window.innerWidth - 32 && !e.target.closest('header, footer, .ctx-pop, .play-editor-bar, .notes-card, .toast-item')) {
-    rightEdgeSwipe = { pointerId: e.pointerId, x0: e.clientX, y0: e.clientY, mode: 'open', done: false };
+  if (leftOpen && e.target.closest('#rail-left')) {
+    edgeSwipe = { pointerId: e.pointerId, x0: e.clientX, y0: e.clientY, mode: 'closeLeft', done: false };
+    return;
+  }
+  if (rightOpen && e.target.closest('#rail-right')) {
+    edgeSwipe = { pointerId: e.pointerId, x0: e.clientX, y0: e.clientY, mode: 'closeRight', done: false };
+    return;
+  }
+  if (leftOpen || rightOpen) return;
+
+  if (e.target.closest('header, footer, .ctx-pop, .play-editor-bar, .notes-card, .toast-item, .pitch-token, .vec-node')) {
+    return;
+  }
+  if (e.clientX <= 32) {
+    edgeSwipe = { pointerId: e.pointerId, x0: e.clientX, y0: e.clientY, mode: 'openLeft', done: false };
+  } else if (e.clientX >= window.innerWidth - 32) {
+    edgeSwipe = { pointerId: e.pointerId, x0: e.clientX, y0: e.clientY, mode: 'openRight', done: false };
   }
 });
 document.addEventListener('pointermove', (e) => {
@@ -366,23 +385,29 @@ document.addEventListener('pointermove', (e) => {
     }
   }
 
-  if (rightEdgeSwipe && e.pointerId === rightEdgeSwipe.pointerId && !rightEdgeSwipe.done) {
-    const dx = e.clientX - rightEdgeSwipe.x0;
-    const dy = e.clientY - rightEdgeSwipe.y0;
+  if (edgeSwipe && e.pointerId === edgeSwipe.pointerId && !edgeSwipe.done) {
+    const dx = e.clientX - edgeSwipe.x0;
+    const dy = e.clientY - edgeSwipe.y0;
     if (Math.abs(dx) >= 40 && Math.abs(dx) > Math.abs(dy) * 1.2) {
-      if (rightEdgeSwipe.mode === 'open' && dx <= -40) {
-        rightEdgeSwipe.done = true;
+      if (edgeSwipe.mode === 'openLeft' && dx >= 40) {
+        edgeSwipe.done = true;
+        store.setLeftRailOpen(true);
+      } else if (edgeSwipe.mode === 'closeLeft' && dx <= -40) {
+        edgeSwipe.done = true;
+        store.setLeftRailOpen(false);
+      } else if (edgeSwipe.mode === 'openRight' && dx <= -40) {
+        edgeSwipe.done = true;
         store.setRightRailOpen(true);
-      } else if (rightEdgeSwipe.mode === 'close' && dx >= 40) {
-        rightEdgeSwipe.done = true;
+      } else if (edgeSwipe.mode === 'closeRight' && dx >= 40) {
+        edgeSwipe.done = true;
         store.setRightRailOpen(false);
       }
     }
   }
 });
 document.addEventListener('pointerup', (e) => {
-  if (rightEdgeSwipe && e.pointerId === rightEdgeSwipe.pointerId) {
-    rightEdgeSwipe = null;
+  if (edgeSwipe && e.pointerId === edgeSwipe.pointerId) {
+    edgeSwipe = null;
   }
   if (!micSwipeState || e.pointerId !== micSwipeState.pointerId) return;
   const wasCancelled = micSwipeState.cancelled;
@@ -393,12 +418,18 @@ document.addEventListener('pointerup', (e) => {
   }
 });
 document.addEventListener('pointercancel', (e) => {
-  if (rightEdgeSwipe && e.pointerId === rightEdgeSwipe.pointerId) {
-    rightEdgeSwipe = null;
+  if (edgeSwipe && e.pointerId === edgeSwipe.pointerId) {
+    edgeSwipe = null;
   }
 });
 
-// Close right drawer on tap outside (backdrop only — never interferes with Undo toast or pitch hit-testing when closed)
+// Close side drawers on tap outside (backdrop only — never interferes with Undo toast or pitch hit-testing when closed)
+if (dom.railLeftBackdrop) {
+  dom.railLeftBackdrop.addEventListener('click', (e) => {
+    e.stopPropagation();
+    store.setLeftRailOpen(false);
+  });
+}
 if (dom.railRightBackdrop) {
   dom.railRightBackdrop.addEventListener('click', (e) => {
     e.stopPropagation();
@@ -412,7 +443,9 @@ document.addEventListener('click', async (e) => {
   if (!el) return;
   const act = el.dataset.action;
 
-  // Right Edge-Swipe Drawer controls
+  // Left & Right Edge-Swipe Drawer controls
+  if (act === 'railLeft:open') { store.setLeftRailOpen(true); return; }
+  if (act === 'railLeft:close') { store.setLeftRailOpen(false); return; }
   if (act === 'railRight:open') { store.setRightRailOpen(true); return; }
   if (act === 'railRight:close') { store.setRightRailOpen(false); return; }
 
@@ -633,6 +666,7 @@ document.addEventListener('click', async (e) => {
   // Notes (180° rotated panel)
   if (act === 'notes:toggle' || act.startsWith('notes:toggle:')) {
     store.toggleNotesOpen();
+    if (store.state.ui.notesOpen) store.setLeftRailOpen(false);
     return;
   }
   if (act === 'notes:close') {
@@ -806,6 +840,7 @@ document.addEventListener('click', async (e) => {
       return;
     }
     store.setTool(act.slice(5));
+    store.setLeftRailOpen(false);
     return;
   }
 
@@ -1589,6 +1624,7 @@ document.addEventListener('keydown', (e) => {
     if (store.state.ui.explainMode) store.setExplainMode(false);
     else if (store.state.mode === 'config') store.closeConfig();
     else if (store.state.ui.activeDrawer) store.setDrawer(null);
+    else if (store.state.ui.leftRailOpen) store.setLeftRailOpen(false);
     else if (store.state.ui.rightRailOpen) store.setRightRailOpen(false);
     else if (store.state.ui.notesOpen) store.setNotesOpen(false);
     else store.clearSelection();

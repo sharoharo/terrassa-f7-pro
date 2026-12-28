@@ -77,8 +77,21 @@ export function renderLeftRail(container, store) {
     `
   ).join('');
 
+  const open = Boolean(state.ui.leftRailOpen);
+  container.setAttribute?.('aria-hidden', String(!open));
   container.innerHTML = `
-    <div class="rail-stack">
+    <div class="rail-stack rail-left-stack">
+      <!-- Cerrar cajón izquierdo -->
+      <button
+        type="button"
+        class="rail-close-btn"
+        data-action="railLeft:close"
+        title="Ocultar herramientas (o desliza a la izquierda)"
+        aria-label="Ocultar panel izquierdo"
+      >
+        ${icon('chevronLeft', 'rail-ico-sm')}
+      </button>
+
       <!-- 1. Notas de la parte (despliega panel girado 180°) -->
       <button
         type="button"
@@ -337,4 +350,49 @@ export function updateRightEdgeHandleOnly(store) {
   if (!slot) return;
   renderRightEdgeHandle(slot, store);
 }
+
+/**
+ * Tirador discreto en el borde izquierdo (abre por toque o swipe desde el borde).
+ * Muestra un punto discreto si la pantalla está bloqueada (rojo) o hay herramienta de dibujo activa (ámbar).
+ */
+export function renderLeftEdgeHandle(container, store) {
+  if (!container) return;
+  const { state } = store;
+  const hideHandle =
+    Boolean(state.ui.explainMode) ||
+    Boolean(state.ui.leftRailOpen) ||
+    Boolean(state.ui.activeDrawer) ||
+    state.mode === 'config';
+
+  if (hideHandle) {
+    container.innerHTML = '';
+    return;
+  }
+
+  const locked = Boolean(state.ui.screenLocked);
+  const activeTool = state.tool?.active || 'move';
+  const isDrawing = !locked && activeTool !== 'move';
+  const toolMeta = LEFT_DRAW_TOOLS.find((t) => t.id === activeTool);
+  const cls = locked ? 'is-locked' : isDrawing ? 'is-drawing' : '';
+  const tip = locked
+    ? 'Abrir herramientas — Pantalla bloqueada (pulsa para desbloquear)'
+    : isDrawing
+      ? `Abrir herramientas — Activa: ${toolMeta?.label || activeTool} (o desliza desde el borde)`
+      : 'Abrir herramientas y fases (o desliza desde el borde izquierdo)';
+
+  container.innerHTML = `
+    <button
+      id="rail-left-handle-btn"
+      type="button"
+      class="rail-left-handle ${cls}"
+      data-action="railLeft:open"
+      title="${tip.replace(/"/g, '&quot;')}"
+      aria-label="${locked ? 'Abrir herramientas (pantalla bloqueada)' : 'Abrir herramientas'}"
+    >
+      <span class="edge-handle-pill"></span>
+      ${locked ? '<span class="edge-critical-dot is-left" aria-hidden="true"></span>' : isDrawing ? '<span class="edge-alert-dot is-left" aria-hidden="true"></span>' : ''}
+    </button>
+  `;
+}
+
 

@@ -258,6 +258,7 @@ export class SidelineStore {
         rivalVisible: true,
         rivalHidden: false,
         screenLocked: false,
+        leftRailOpen: false,
         rightRailOpen: false,
         notesOpen: false,
         editingPlayerId: null,
@@ -596,6 +597,7 @@ export class SidelineStore {
     }
     if (newMode === 'config') {
       this.state.ui.activeDrawer = null;
+      this.state.ui.leftRailOpen = false;
       this.state.ui.rightRailOpen = false;
     }
     this.notify('mode', false);
@@ -611,10 +613,24 @@ export class SidelineStore {
     this.notify('config', false);
   }
 
+  setLeftRailOpen(open) {
+    const next = Boolean(open);
+    if (this.state.ui.leftRailOpen === next) return false;
+    this.state.ui.leftRailOpen = next;
+    if (next) this.state.ui.rightRailOpen = false;
+    this.notify('railLeft', false);
+    return true;
+  }
+
+  toggleLeftRail() {
+    return this.setLeftRailOpen(!this.state.ui.leftRailOpen);
+  }
+
   setRightRailOpen(open) {
     const next = Boolean(open);
     if (this.state.ui.rightRailOpen === next) return false;
     this.state.ui.rightRailOpen = next;
+    if (next) this.state.ui.leftRailOpen = false;
     this.notify('railRight', false);
     return true;
   }
@@ -653,6 +669,7 @@ export class SidelineStore {
     if (this.state.ui.activeDrawer) {
       this.state.ui.selectedTokenId = null;
       this.state.ui.selectedVectorId = null;
+      this.state.ui.leftRailOpen = false;
       this.state.ui.rightRailOpen = false;
     }
     this.notify('drawer', false);
@@ -2485,6 +2502,7 @@ export class SidelineStore {
     this.state.ui.selectedVectorId = null;
     this.state.ui.benchSwapPlayerId = null;
     this.state.ui.activeDrawer = null;
+    this.state.ui.leftRailOpen = false;
     this.state.ui.rightRailOpen = false;
     this.state.ui.editingPlayerId = null;
     this.state.ui.notesOpen = false;
@@ -2534,6 +2552,7 @@ export class SidelineStore {
     this.state.ui.dismissedSuggestionIds = [];
     this.state.ui.blueCardPrompt = null;
     this.state.ui.activeDrawer = null;
+    this.state.ui.leftRailOpen = false;
     this.state.ui.rightRailOpen = false;
     this.state.ui.editingPlayerId = null;
     this.state.ui.selectedTokenId = null;
