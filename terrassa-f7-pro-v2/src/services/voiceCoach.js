@@ -1,13 +1,15 @@
 /**
  * Servicio de salida por voz offline (Web Speech API speechSynthesis, es-ES).
  * - Cola con prioridad: critical > query > soft
- * - Cooldown anti-spam (25s) para alertas suaves; críticas y consultas saltan la cola.
- * - Respeta modo Voz (off / alerts / all) y "Silenciar en Explicación"
- *   (manteniendo operativas las consultas bajo demanda).
- * - Notifica onSpeakStart / onSpeakEnd para pausar SpeechRecognition sin eco.
+ * - Cooldown adaptativo anti-spam: 25 s base; +50% (37.5 s) si >= 60% de alertas suaves
+ *   de la parte actual han sido descartadas (`tacticalMetrics.getSoftCooldownMultiplier`).
+ * - Pausa `SpeechRecognition` mientras habla `speechSynthesis` + **300 ms de margen**.
  */
 
-const SOFT_COOLDOWN_MS = 25000;
+import { getSoftCooldownMultiplier } from './tacticalMetrics.js';
+
+const BASE_SOFT_COOLDOWN_MS = 25000;
+const ECHO_MARGIN_MS = 300;
 
 const PRIORITY_RANK = {
   critical: 3,
@@ -16,21 +18,25 @@ const PRIORITY_RANK = {
 };
 
 export class VoiceCoach {
-  constructor({ getSettings, onSpeakStart, onSpeakEnd } = {}) {
+  constructor({ getSettings, getTelemetry, getPeriod, onSpeakStart, onSpeakEnd } = {}) {
     this.getSettings = getSettings || (() => ({ mode: 'alerts', muteInExplain: true, explainMode: false }));
+    this.getTelemetry = getTelemetry || (() => []);
+    this.getPeriod = getPeriod || (() => 1);
     this.onSpeakStart = onSpeakStart || (() => {});
     this.onSpeakEnd = onSpeakEnd || (() => {});
     this.queue = [];
     this.speaking = false;
     this.lastSpokenText = '';
     this.cooldowns = new Map();
+    this._endTimer = null;
     this.supported = typeof window !== 'undefined' && 'speechSynthesis' in window;
   }
 
-  /**
-   * Encola una locución con prioridad: 'critical' | 'query' | 'soft'.
-   * `key` controla el cooldown anti-spam para alertas repetidas.
-   */
+  getSoftCooldownMs() {
+    const mult = getSoftCooldownMultiplier(this.getTelemetry(), this.getPeriod());
+    return Math.round(BASE_SOFT_COOLDOWN_MS * mult);
+  }
+
   say(text, { priority = 'soft', key = null, force = false } = {}) {
     const clean = String(text || '').trim();
     if (!clean) return false;
@@ -45,10 +51,11 @@ export class VoiceCoach {
       if (settings.explainMode && settings.muteInExplain && !isQuery && !isCritical) return false;
     }
 
-    // Cooldown anti-spam solo para alertas suaves
+    // Adaptive anti-spam cooldown for soft alerts (+50% when >=60% dismissed in current period)
     if (priority === 'soft' && key) {
       const lastAt = this.cooldowns.get(key) || 0;
-      if (Date.now() - lastAt < SOFT_COOLDOWN_MS) return false;
+      const cooldownMs = this.getSoftCooldownMs();
+      if (Date.now() - lastAt < cooldownMs) return false;
       this.cooldowns.set(key, Date.now());
     }
 
@@ -60,7 +67,6 @@ export class VoiceCoach {
 
     const item = { text: clean, priority, rank: PRIORITY_RANK[priority] || 1 };
 
-    // Críticas y consultas saltan la cola y cortan cualquier alerta suave en curso
     if (isCritical || isQuery) {
       if (this.speaking) {
         try { window.speechSynthesis.cancel(); } catch { /* noop */ }
@@ -68,7 +74,6 @@ export class VoiceCoach {
       }
       this.queue = [item, ...this.queue.filter((q) => q.rank >= 2)];
     } else {
-      // Evita duplicar la misma alerta suave pendiente
       if (this.queue.some((q) => q.text === clean)) return false;
       this.queue.push(item);
       this.queue.sort((a, b) => b.rank - a.rank);
@@ -88,10 +93,22 @@ export class VoiceCoach {
   stopAll() {
     this.queue = [];
     this.speaking = false;
+    if (this._endTimer) {
+      clearTimeout(this._endTimer);
+      this._endTimer = null;
+    }
     if (this.supported) {
       try { window.speechSynthesis.cancel(); } catch { /* noop */ }
     }
-    this.onSpeakEnd();
+    this._notifyEndWithMargin();
+  }
+
+  _notifyEndWithMargin() {
+    if (this._endTimer) clearTimeout(this._endTimer);
+    this._endTimer = setTimeout(() => {
+      this._endTimer = null;
+      this.onSpeakEnd();
+    }, ECHO_MARGIN_MS);
   }
 
   _drain() {
@@ -99,12 +116,16 @@ export class VoiceCoach {
     const next = this.queue.shift();
     if (!next) return;
 
+    if (this._endTimer) {
+      clearTimeout(this._endTimer);
+      this._endTimer = null;
+    }
+
     const utter = new SpeechSynthesisUtterance(next.text);
     utter.lang = 'es-ES';
     utter.rate = 1.06;
     utter.pitch = 1.0;
 
-    // Preferir voz local española si está instalada en el dispositivo
     try {
       const voices = window.speechSynthesis.getVoices() || [];
       const esVoice = voices.find((v) => v.lang?.toLowerCase().startsWith('es-es')) ||
@@ -117,8 +138,11 @@ export class VoiceCoach {
 
     const finish = () => {
       this.speaking = false;
-      this.onSpeakEnd();
-      if (this.queue.length > 0) this._drain();
+      if (this.queue.length > 0) {
+        this._drain();
+      } else {
+        this._notifyEndWithMargin();
+      }
     };
     utter.onend = finish;
     utter.onerror = finish;
@@ -139,7 +163,7 @@ export function evaluateVoiceAlerts(store, coach, reason = '') {
   const { state } = store;
   const part = store.getCurrentPart();
 
-  // 1. Alerta crítica de tarjeta azul con sugerencia de relevo
+  // Alerta crítica de tarjeta azul con sugerencia de relevo
   if (reason === 'blueCard' && state.ui.blueCardPrompt) {
     const bp = state.ui.blueCardPrompt;
     const locked = store.getPlayerById(bp.playerId);
@@ -153,7 +177,7 @@ export function evaluateVoiceAlerts(store, coach, reason = '') {
     return;
   }
 
-  // 2. Ventana de cambios / descanso al cambiar a una parte
+  // Ventana de cambios / descanso al cambiar a una parte
   if (reason === 'mode' && part) {
     const pending = part.pendingSubs?.length || 0;
     if (pending > 0) {
@@ -164,7 +188,7 @@ export function evaluateVoiceAlerts(store, coach, reason = '') {
     }
   }
 
-  // 3. Huecos sin cubrir o falta portero (solo en partes)
+  // Huecos sin cubrir o falta portero (solo en partes)
   if (part && ['mode', 'formation', 'swap', 'periodStart', 'roster'].includes(reason)) {
     const tokens = part.homeTokens || [];
     const hasGK = tokens.some((t) => t.slot === 'P' && t.playerId);
@@ -182,7 +206,7 @@ export function evaluateVoiceAlerts(store, coach, reason = '') {
     }
   }
 
-  // 4. Riesgo de incumplir el mínimo de partes
+  // Riesgo de incumplir el mínimo de partes
   if (['mode', 'swap', 'autoLineup', 'periodEnd'].includes(reason)) {
     const minReq = Number(state.match.competitionRules?.minPeriodsPerPlayer || 0);
     if (minReq > 0) {

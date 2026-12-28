@@ -1,8 +1,8 @@
 /**
- * Franja inferior v2.2:
- *   - En modo normal / partes 1–4: barra compacta `BANQUILLO` con dorsales y nombres
- *     para hacer cambios rápidos respetando normativa F7 + etiqueta discreta `v2.2`.
- *   - En Modo Explicación: única barra inferior al alcance de los pulgares.
+ * Franja inferior v2.3:
+ *   - Barra limpia de `BANQUILLO` (cambios rápidos)
+ *   - Botón `Mic` tap-to-talk (1 toque abre, otro cierra, swipe cancela)
+ *   - Etiqueta discreta `v2.3` (o `TEST` cuando está activo el modo 4×90 s)
  */
 
 import { APP_VERSION } from '../data/defaults.js';
@@ -29,18 +29,19 @@ export function renderBottomDocks(container, store) {
 
   const benchChips = bench
     .map((p) => {
-      const blocked = p.status !== 'available';
+      const blocked = p.available === false || p.status !== 'available';
+      const num = p.dorsal ?? p.number;
       return `
         <button
           type="button"
           class="bench-chip ${selected === p.id ? 'is-selected' : ''} ${blocked ? 'is-locked' : ''}"
           data-action="bench:select:${p.id}"
           ${blocked ? 'disabled' : ''}
-          title="#${p.number} ${escapeHtml(p.name)} (${escapeHtml(p.primarySlot)})${isPart && !isLive ? ' — cambio programado al descanso' : ''}"
+          title="#${num} ${escapeHtml(p.name)} (${escapeHtml(p.primaryPos || p.primarySlot)})${isPart && !isLive ? ' — cambio programado al descanso' : ''}"
         >
-          <span class="bench-disc" style="background:${state.match.homeColor}">${p.number}</span>
+          <span class="bench-disc" style="background:${state.match.homeColor}">${num}</span>
           <span class="bench-name">${escapeHtml(p.name)}</span>
-          ${p.status === 'blue_card' ? '<span class="mini-tag is-blue">AZ</span>' : p.status === 'injured' ? '<span class="mini-tag is-inj">LES</span>' : p.status === 'red_card' ? '<span class="mini-tag is-red">R</span>' : ''}
+          ${p.status === 'blue_card' ? '<span class="mini-tag is-blue">AZ</span>' : p.status === 'injured' || p.available === false ? '<span class="mini-tag is-inj">LES</span>' : p.status === 'red_card' ? '<span class="mini-tag is-red">R</span>' : ''}
         </button>
       `;
     })
@@ -48,7 +49,9 @@ export function renderBottomDocks(container, store) {
 
   container.innerHTML = `
     <div class="bench-strip-wrap">
-      <div class="bench-version-tag" title="Terrassa F7 Pro ${APP_VERSION}">${APP_VERSION}</div>
+      <div class="bench-version-tag ${state.match.testMode ? 'is-test' : ''}" title="Terrassa F7 Pro ${APP_VERSION}">
+        ${state.match.testMode ? 'TEST 90s' : APP_VERSION}
+      </div>
 
       <div class="bench-bar" role="region" aria-label="Banquillo y cambios">
         <span class="bench-label ${selected ? 'is-picking' : ''}">
@@ -59,6 +62,17 @@ export function renderBottomDocks(container, store) {
         </div>
         ${pendingCount && activePart ? `<button type="button" class="apply-subs-btn" data-action="subs:apply:${activePart.id}">Aplicar ${pendingCount}</button>` : ''}
       </div>
+
+      <button
+        type="button"
+        class="bottom-mic-btn mic-btn ${state.voice.listening ? 'is-listening' : ''}"
+        data-action="voice:mic"
+        data-voice-tap="true"
+        title="Tap-to-talk (1 toque abre, otro cierra, deslizar cancela)"
+        aria-label="${state.voice.listening ? 'Detener voz' : 'Hablar comando de voz'}"
+      >
+        ${icon('mic', 'hud-ico-sm')}
+      </button>
     </div>
   `;
 }
@@ -113,7 +127,7 @@ function renderExplainBottomBar(container, store) {
           ${icon(locked ? 'lock' : 'unlock', 'hud-ico')}
         </button>
 
-        <button type="button" class="explain-btn-lg mic-btn ${state.voice.listening ? 'is-listening' : ''}" data-action="voice:mic" title="Micrófono (push-to-talk)" aria-label="Comando de voz">
+        <button type="button" class="explain-btn-lg mic-btn ${state.voice.listening ? 'is-listening' : ''}" data-action="voice:mic" data-voice-tap="true" title="Tap-to-talk" aria-label="Comando de voz">
           ${icon('mic', 'hud-ico')}
         </button>
 

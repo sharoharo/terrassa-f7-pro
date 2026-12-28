@@ -1,16 +1,16 @@
 /**
- * Terrassa F7 Pro (Sideline Tablet v2.2) — Bootstrap principal PWA.
- * - Layout CSS Grid con rails externos (los botones nunca pisan líneas ni fichas)
- * - Orientación vertical permanente (100dvh sin scroll)
- * - Notas de parte giradas 180° para lectura frontal del entrenador desde arriba
- * - Bloqueo de pantalla anti-arrastre + toggle de visibilidad equipo/rival
- * - Cronómetro robusto basado en marcas reales (elapsedSec + Date.now() - lastTickAt)
- * - Asistente y comandos de voz offline es-ES (voiceCoach + voiceCommands)
+ * Terrassa F7 Pro (Sideline Tablet v2.3) — Bootstrap principal PWA.
+ * - Layout CSS Grid con rails externos permanentes en vertical (100dvh, sin scroll)
+ * - Plantilla persistente en IndexedDB (`players`) con posiciones y habilidades 1–5 + JSON I/O
+ * - Cero datos demo de partido al iniciar; Reset limpio conservando plantilla y audio
+ * - Simulación explícita Test 4 × 90 s + aviso único de fin de parte (`periodEndAnnounced`)
+ * - Automatizaciones (`matchAutomations`), telemetría (`tacticalMetrics`) y voz tap-to-talk
  */
 
 import { StorageAdapter } from './services/storageAdapter.js';
 import { VoiceCoach, evaluateVoiceAlerts } from './services/voiceCoach.js';
 import { VoiceCommands } from './services/voiceCommands.js';
+import { speechTemplates } from './services/speechTemplates.js';
 import { SidelineStore, PART_IDS } from './state/store.js';
 import { createPitchMetrics, renderPitchSVG } from './pitch/renderer.js';
 import { renderPitchOverlays } from './overlays/pitchOverlay.js';
@@ -50,8 +50,9 @@ let metrics = createPitchMetrics(dom.stage.clientWidth || window.innerWidth, dom
 let dragToken = null;
 let dragVector = null;
 let drawPreview = null;
+let micSwipeState = null;
 
-function toast(msg, { undoAction = null } = {}) {
+function toast(msg, { undoAction = null, durationMs = null } = {}) {
   const el = document.createElement('div');
   el.className = `toast-item ${undoAction ? 'has-undo' : ''}`;
   const span = document.createElement('span');
@@ -71,14 +72,33 @@ function toast(msg, { undoAction = null } = {}) {
   }
 
   dom.toast.appendChild(el);
+  const delay = durationMs ?? (undoAction ? 4000 : 2300);
   el.animate([{ opacity: 1, transform: 'translateY(0)' }, { opacity: 0, transform: 'translateY(-6px)' }], {
     duration: 280,
-    delay: undoAction ? 5200 : 2300,
+    delay,
     fill: 'forwards',
   }).onfinish = () => el.remove();
 }
 
-// ---- Offline Voice Coach & Push-to-Talk Commands ----
+function downloadJsonFile(filename, jsonString) {
+  const url = URL.createObjectURL(new Blob([jsonString], { type: 'application/json' }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+async function copyTextSafe(text, okMsg) {
+  try {
+    await navigator.clipboard.writeText(text);
+    toast(okMsg);
+  } catch {
+    toast('No se pudo copiar; usa Exportar JSON');
+  }
+}
+
+// ---- Offline Voice Coach & Tap-to-Talk Commands ----
 let voiceCommands = null;
 const voiceCoach = new VoiceCoach({
   getSettings: () => ({
@@ -86,6 +106,8 @@ const voiceCoach = new VoiceCoach({
     muteInExplain: store.state.voice.muteInExplain,
     explainMode: store.state.ui.explainMode,
   }),
+  getTelemetry: () => store.state.telemetry || [],
+  getPeriod: () => store.state.match.clock?.period || 1,
   onSpeakStart: () => voiceCommands?.pauseForSpeech(),
   onSpeakEnd: () => voiceCommands?.resumeAfterSpeech(),
 });
@@ -94,9 +116,24 @@ voiceCommands = new VoiceCommands({
   store,
   coach: voiceCoach,
   onToast: (msg) => toast(msg),
+  onApplySuggestion: () => {
+    const sug = store.getActiveAutomations()[0];
+    return sug ? store.applySuggestion(sug) : false;
+  },
+  onDismissSuggestion: () => {
+    const sug = store.getActiveAutomations()[0];
+    return sug ? store.dismissSuggestion(sug) : false;
+  },
   onCriticalAction: (payload) => {
+    // 4-second undo chip recording 'undone_4s' telemetry when tapped
     toast(payload.label, {
+      durationMs: 4000,
       undoAction: () => {
+        store.recordTelemetry({
+          trigger: payload.trigger || 'action:undo',
+          priority: 'high',
+          outcome: 'undone_4s',
+        });
         if (payload.kind === 'goal' && payload.partId && payload.goalId) {
           store.removeGoal(payload.partId, payload.goalId);
           toast('Gol deshecho');
@@ -113,11 +150,20 @@ voiceCommands = new VoiceCommands({
   },
 });
 
-// Hook de prueba / diagnóstico desde consola sin requerir micrófono físico
 window.__terrassaVoice = (text) => voiceCommands.executeTranscript(text);
 
 function isTouchLocked() {
   return Boolean(store.state.ui.screenLocked || (store.state.ui.explainMode && store.state.ui.explainLocked));
+}
+
+function handlePeriodEndCheck() {
+  const ended = store.checkPeriodEndAnnouncement();
+  if (!ended) return;
+  const msg = ended.isFinal
+    ? speechTemplates.periodEndFinal(ended.score.team, ended.score.rival)
+    : speechTemplates.periodEndBreak(ended.period, ended.pendingSubsCount);
+  toast(msg, { durationMs: 4500 });
+  voiceCoach.say(msg, { priority: 'critical', key: `pend_${ended.period}` });
 }
 
 function render(reason = 'update') {
@@ -173,6 +219,29 @@ function render(reason = 'update') {
 
 store.subscribe((_, reason) => render(reason));
 
+// Swipe-to-cancel on Mic tap-to-talk button
+document.addEventListener('pointerdown', (e) => {
+  const micBtn = e.target.closest('[data-voice-tap="true"]');
+  if (!micBtn) return;
+  micSwipeState = { pointerId: e.pointerId, x0: e.clientX, y0: e.clientY, cancelled: false };
+});
+document.addEventListener('pointermove', (e) => {
+  if (!micSwipeState || e.pointerId !== micSwipeState.pointerId) return;
+  if (Math.hypot(e.clientX - micSwipeState.x0, e.clientY - micSwipeState.y0) > 28) {
+    micSwipeState.cancelled = true;
+    voiceCommands.cancel();
+  }
+});
+document.addEventListener('pointerup', (e) => {
+  if (!micSwipeState || e.pointerId !== micSwipeState.pointerId) return;
+  const wasCancelled = micSwipeState.cancelled;
+  micSwipeState = null;
+  if (wasCancelled) {
+    e.preventDefault();
+    e.stopPropagation();
+  }
+});
+
 // ---- Delegated Click Actions (Single Source of Truth) ----
 document.addEventListener('click', async (e) => {
   const el = e.target.closest('[data-action]');
@@ -190,6 +259,73 @@ document.addEventListener('click', async (e) => {
   if (act === 'config:close') { store.closeConfig(); return; }
   if (act.startsWith('config:tab:')) { store.setConfigTab(act.slice(11)); return; }
   if (act.startsWith('mode:')) { store.state.ui.activeDrawer = null; store.setMode(act.slice(5)); return; }
+
+  // Reset & Test 90s Simulation
+  if (act === 'match:newReset') {
+    const keepRival = store.state.ui.keepRivalOnReset !== false;
+    await store.resetMatch({ keepRival });
+    store.closeConfig();
+    toast(keepRival ? 'Nuevo partido listo (rival conservado)' : 'Nuevo partido listo (cero ruido)');
+    return;
+  }
+  if (act === 'match:loadTest90') {
+    await store.loadTestSimulation90();
+    store.closeConfig();
+    toast('Simulación 4 × 90 s cargada en Parte 1');
+    voiceCoach.say(speechTemplates.testMode90(), { priority: 'high' });
+    return;
+  }
+
+  // Automations (Apply / Dismiss)
+  if (act.startsWith('sug:apply:')) {
+    const id = act.slice(10);
+    const sug = store.getActiveAutomations().find((s) => s.id === id);
+    if (sug && store.applySuggestion(sug)) {
+      toast(`Aplicado: ${sug.headline}`);
+    }
+    return;
+  }
+  if (act.startsWith('sug:dismiss:')) {
+    const id = act.slice(12);
+    const sug = store.getActiveAutomations().find((s) => s.id === id);
+    if (sug && store.dismissSuggestion(sug)) {
+      toast('Sugerencia descartada');
+    }
+    return;
+  }
+
+  // Player inline editor & JSON I/O
+  if (act.startsWith('player:edit:')) {
+    const pid = act.slice(12);
+    store.state.ui.editingPlayerId = store.state.ui.editingPlayerId === pid ? null : pid;
+    store.notify('drawer', false);
+    return;
+  }
+  if (act.startsWith('player:toggleSec:')) {
+    const parts = act.split(':');
+    store.togglePlayerSecondaryPos(parts[2], parts[3]);
+    return;
+  }
+  if (act === 'players:exportJson') {
+    downloadJsonFile('terrassa-f7-plantilla.json', store.exportPlayersJSON());
+    toast('Plantilla JSON exportada');
+    return;
+  }
+  if (act === 'players:copyJson') {
+    await copyTextSafe(store.exportPlayersJSON(), 'Plantilla JSON copiada');
+    return;
+  }
+
+  // Rival JSON I/O
+  if (act === 'rival:exportJson') {
+    downloadJsonFile(`rival-${store.state.match.rival.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.json`, store.exportRivalJSON());
+    toast('Rival JSON exportado');
+    return;
+  }
+  if (act === 'rival:copyJson') {
+    await copyTextSafe(store.exportRivalJSON(), 'Rival JSON copiado');
+    return;
+  }
 
   // Visibility & Screen Lock
   if (act === 'team:toggleVisible') {
@@ -209,16 +345,12 @@ document.addEventListener('click', async (e) => {
   }
 
   // Notes (180° rotated panel)
-  if (act === 'notes:toggle') {
+  if (act === 'notes:toggle' || act.startsWith('notes:toggle:')) {
     store.toggleNotesOpen();
     return;
   }
   if (act === 'notes:close') {
     store.setNotesOpen(false);
-    return;
-  }
-  if (act.startsWith('notes:toggle:')) {
-    store.toggleNotesOpen();
     return;
   }
 
@@ -247,7 +379,7 @@ document.addEventListener('click', async (e) => {
   }
   if (act === 'explain:toggleNotes') { store.toggleExplainNotes(); return; }
 
-  // Playbook steps (Anterior / Siguiente)
+  // Playbook steps
   if (act === 'step:prev') { store.prevPlayStep(); return; }
   if (act === 'step:next') { store.nextPlayStep(); return; }
 
@@ -257,13 +389,13 @@ document.addEventListener('click', async (e) => {
     const cur = store.state.voice.mode || 'alerts';
     const next = order[(order.indexOf(cur) + 1) % order.length];
     store.setVoiceMode(next);
-    toast(`Audio: ${next === 'off' ? 'Off' : next === 'alerts' ? 'Alertas' : 'Todo'}`);
+    toast(`Audio: ${next === 'off' ? 'No' : next === 'alerts' ? 'Sí (Alertas)' : 'Sí (Todo)'}`);
     return;
   }
   if (act.startsWith('voice:mode:')) {
     const next = act.slice(11);
     store.setVoiceMode(next);
-    toast(`Audio: ${next === 'off' ? 'Off' : next === 'alerts' ? 'Alertas' : 'Todo'}`);
+    toast(`Audio: ${next === 'off' ? 'No' : next === 'alerts' ? 'Sí (Alertas)' : 'Sí (Todo)'}`);
     return;
   }
   if (act === 'voice:toggleMuteExplain') {
@@ -311,6 +443,7 @@ document.addEventListener('click', async (e) => {
         warningsCount: store.getWarnings().length,
       });
       store.applyStrategyPayload(rec.applyPayload);
+      store.recordTelemetry({ trigger: 'strategy:manual', priority: 'high', outcome: 'applied' });
       store.setDrawer(null);
       toast('Estrategia aplicada a la pizarra');
     });
@@ -344,7 +477,7 @@ document.addEventListener('click', async (e) => {
     return;
   }
 
-  // Vectors contextual actions
+  // Vectors
   if (act === 'vec:clear') { store.clearVectors(); toast('Trazos eliminados'); return; }
   if (act.startsWith('vec:color:')) {
     const [, , id, hex] = act.split(':');
@@ -389,7 +522,7 @@ document.addEventListener('click', async (e) => {
   if (act.startsWith('player:status:')) {
     const [, , pid, st, tokenId] = act.split(':');
     store.setPlayerStatus(pid, st, tokenId);
-    if (st !== 'blue_card') toast('Estado actualizado');
+    if (st !== 'blue_card' && st !== 'injured') toast('Estado actualizado');
     return;
   }
   if (act === 'bluecard:dismiss') { store.dismissBlueCardPrompt(); return; }
@@ -446,19 +579,14 @@ document.addEventListener('click', async (e) => {
   }
   if (act === 'data:exportJson') {
     const json = await store.exportBundleJSON();
-    const url = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'terrassa-f7-v2-backup.json';
-    a.click();
-    URL.revokeObjectURL(url);
+    downloadJsonFile('terrassa-f7-v2-backup.json', json);
     toast('Respaldo JSON descargado');
     return;
   }
   if (act === 'data:resetAll') {
-    if (window.confirm('¿Restablecer partido y biblioteca local?')) {
+    if (window.confirm('¿Borrar TODO (incluyendo plantilla y biblioteca)?')) {
       await store.resetAll();
-      toast('Datos restablecidos');
+      toast('Borrado total completado');
     }
   }
 });
@@ -470,6 +598,10 @@ document.addEventListener('input', (e) => {
     store.updatePartNotes(notes.dataset.notesPart, notes.value);
     const cnt = document.getElementById('notes-count');
     if (cnt) cnt.textContent = `${notes.value.length} car.`;
+    return;
+  }
+  if (e.target.dataset.pskillId) {
+    store.updatePlayerSkill(e.target.dataset.pskillId, e.target.dataset.pskillKey, e.target.value);
     return;
   }
   if (e.target.dataset.ruleField) {
@@ -491,6 +623,29 @@ document.addEventListener('input', (e) => {
 });
 
 document.addEventListener('change', async (e) => {
+  if (e.target.dataset.peditId) {
+    const pid = e.target.dataset.peditId;
+    const f = e.target.dataset.peditField;
+    const val = f === 'dorsal' ? Number(e.target.value) || 1 : e.target.value;
+    store.updatePlayer(pid, { [f]: val });
+    return;
+  }
+  if (e.target.dataset.pavailId) {
+    const pid = e.target.dataset.pavailId;
+    store.updatePlayer(pid, {
+      available: e.target.checked,
+      status: e.target.checked ? 'available' : 'injured',
+    });
+    return;
+  }
+  if (e.target.matches('[data-keep-rival-reset]')) {
+    store.state.ui.keepRivalOnReset = e.target.checked;
+    return;
+  }
+  if (e.target.matches('[data-rival-visible-cfg]')) {
+    store.setRivalVisible(e.target.checked);
+    return;
+  }
   if (e.target.matches('[data-team-formation]')) {
     store.applyFormation(e.target.value);
     toast(`Esquema ${e.target.value}`);
@@ -503,6 +658,7 @@ document.addEventListener('change', async (e) => {
   }
   if (e.target.matches('[data-voice-mute-explain]')) {
     store.state.voice.muteInExplain = e.target.checked;
+    store._persistVoicePrefs?.();
     store.notify('voice', false);
     return;
   }
@@ -527,6 +683,24 @@ document.addEventListener('change', async (e) => {
   }
   if (e.target.dataset.rivalStyleSel) {
     store.updateRivalStyle({ [e.target.dataset.rivalStyleSel]: e.target.value });
+    return;
+  }
+  if ((e.target.id === 'drawer-import-players' || e.target.id === 'cfg-import-players') && e.target.files?.[0]) {
+    try {
+      const count = await store.importPlayersJSON(await e.target.files[0].text());
+      toast(`Plantilla importada (${count} jugadores)`);
+    } catch (err) {
+      toast(err.message);
+    }
+    return;
+  }
+  if (e.target.id === 'cfg-import-rival' && e.target.files?.[0]) {
+    try {
+      const r = store.importRivalJSON(await e.target.files[0].text());
+      toast(`Rival importado: ${r.name} (${r.formation})`);
+    } catch (err) {
+      toast(err.message);
+    }
     return;
   }
   if (e.target.id === 'cfg-import-json' && e.target.files?.[0]) {
@@ -569,12 +743,12 @@ document.addEventListener('submit', (e) => {
   if (e.target.id === 'cfg-add-player-form') {
     e.preventDefault();
     const fd = new FormData(e.target);
-    const p = store.addPlayer({ name: fd.get('name'), number: fd.get('number'), primarySlot: fd.get('primarySlot') });
-    if (p) toast(`${p.name} añadido`);
+    const p = store.addPlayer({ name: fd.get('name'), dorsal: fd.get('number'), primaryPos: fd.get('primarySlot') });
+    if (p) toast(`${p.name} añadido a plantilla`);
   }
 });
 
-// ---- Pointer Events: Tokens Drag & Select (respetando candado de pantalla y de Explicación) ----
+// ---- Pointer Events: Tokens Drag & Select ----
 dom.tokens.addEventListener('pointerdown', (e) => {
   if (isTouchLocked()) return;
   const el = e.target.closest('.pitch-token');
@@ -758,14 +932,12 @@ const stopVectorPointer = (e) => {
 dom.vector.addEventListener('pointerup', stopVectorPointer);
 dom.vector.addEventListener('pointercancel', stopVectorPointer);
 
-// Tap empty pitch clears active selection
 dom.stage.addEventListener('pointerdown', (e) => {
   if (e.target === dom.stage || e.target.closest('#pitch-layer')) {
     store.clearSelection();
   }
 });
 
-// Keyboard shortcuts
 document.addEventListener('keydown', (e) => {
   if (['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return;
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
@@ -783,24 +955,25 @@ document.addEventListener('keydown', (e) => {
   }
 });
 
-// Observe central pitch stage so rails resizing or device viewport changes always fit perfectly
 new ResizeObserver(() => render('resize')).observe(dom.stage);
 
-// Refresh live wall-clock immediately after unlocking screen / returning to tab
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden) updateClockOnly(store.getLiveElapsedSec());
+  if (!document.hidden) {
+    updateClockOnly(store.getLiveElapsedSec());
+    handlePeriodEndCheck();
+  }
 });
 
-// Smooth clock readout refresh (wall-clock derived, zero drift)
 window.setInterval(() => {
-  if (store.state.match.clock?.running) updateClockOnly(store.getLiveElapsedSec());
+  if (store.state.match.clock?.running) {
+    updateClockOnly(store.getLiveElapsedSec());
+    handlePeriodEndCheck();
+  }
 }, 250);
 
-// Register PWA Service Worker
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
   navigator.serviceWorker.register('./public/sw.js').catch(() => {});
 }
 
-// Launch Canvas-First immediately, then hydrate from IndexedDB
 render('init');
 store.hydrate();

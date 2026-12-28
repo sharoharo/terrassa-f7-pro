@@ -9,8 +9,10 @@ import {
   COMPETITION_PROFILES,
   DEFAULT_LINEUP_WEIGHTS,
   FORMATIONS,
+  buildMatrixFromPlayers,
   buildRivalPositions,
   createSeedPlayers,
+  normalizePlayer,
 } from '../data/defaults.js';
 import {
   buildPlayedCountsBeforePart,
@@ -19,6 +21,8 @@ import {
   suggestBlueCardReplacement,
 } from '../engines/lineupEngine.js';
 import { createSeedPlaybook, resolvePlayToLineup } from '../engines/playbookEngine.js';
+import { evaluateMatchAutomations } from '../services/matchAutomations.js';
+import { computeTacticalMetrics, createTelemetryEvent } from '../services/tacticalMetrics.js';
 
 export const MODES = ['tactic', 'part1', 'part2', 'part3', 'part4', 'config'];
 export const PART_IDS = ['part1', 'part2', 'part3', 'part4'];
@@ -44,113 +48,114 @@ function createInitialPart(partId, number, formationId, starterMap, rivalFormati
     homeTokens: buildHomeTokens(starterMap, formationId),
     awayTokens: buildRivalPositions(rivalFormation, false),
     extraItems: [],
-    ball: { x: 0.30, y: 0.24 },
+    ball: { x: 0.50, y: 0.50 },
     vectors: [],
     notes,
     notesOpen: false,
     briefingPlayId: null,
     briefingSummary: '',
-    pendingSubs: [], // [{ id, outTokenId, outPlayerId, inPlayerId, slot }]
+    pendingSubs: [],
     lastBenchSnapshot: [],
     blueCardOriginPart: null,
     goals,
   };
 }
 
-export function createInitialMatchDoc(teamId = DEFAULT_TEAM_ID) {
-  const { players, matrix } = createSeedPlayers(teamId);
+function buildStarterMapFromPlayers(players, formationId = '3-3') {
+  const form = FORMATIONS[formationId] || FORMATIONS['3-3'];
+  const avail = (players || []).filter((p) => p.available !== false);
+  const used = new Set();
+  const map = {};
+  form.positions.forEach((pos) => {
+    const exact = avail.find((p) => !used.has(p.id) && (p.primaryPos || p.primarySlot) === pos.slot);
+    const sec = avail.find((p) => !used.has(p.id) && (p.secondaryPos || []).includes(pos.slot));
+    const any = avail.find((p) => !used.has(p.id));
+    const pick = exact || sec || any || null;
+    if (pick) {
+      used.add(pick.id);
+      map[pos.slot] = pick.id;
+    } else {
+      map[pos.slot] = null;
+    }
+  });
+  return map;
+}
+
+export function createInitialMatchDoc(teamId = DEFAULT_TEAM_ID, customPlayers = null, customRival = null) {
+  let players;
+  let matrix;
+  if (Array.isArray(customPlayers) && customPlayers.length > 0) {
+    players = customPlayers.map((p) => normalizePlayer({ ...p, status: p.available === false ? 'injured' : 'available' }, teamId));
+    matrix = buildMatrixFromPlayers(players);
+  } else {
+    const seeded = createSeedPlayers(teamId);
+    players = seeded.players;
+    matrix = seeded.matrix;
+  }
+
   const rules = deepClone(COMPETITION_PROFILES[0]);
-  const rivalFormation = '2-3-1';
+  const rivalFormation = customRival?.formation || '2-3-1';
+  const starterMap = buildStarterMapFromPlayers(players, '3-3');
 
-  const starterMap1 = { P: 'p_akon', DI: 'p_dani', C: 'p_pepe', DD: 'p_mael', EI: 'p_jairo', DC: 'p_luc', ED: 'p_enzo' };
-  const starterMap2 = { P: 'p_akon', DI: 'p_fructu', C: 'p_nelson', DD: 'p_mael', EI: 'p_jairo', DC: 'p_luc', ED: 'p_montes' };
-  const starterMap3 = { P: 'p_akon', DI: 'p_dani', C: 'p_pepe', DD: 'p_fructu', EI: 'p_montes', DC: 'p_nelson', ED: 'p_enzo' };
-  const starterMap4 = { P: 'p_akon', DI: 'p_dani', C: 'p_pepe', DD: 'p_mael', EI: 'p_jairo', DC: 'p_luc', ED: 'p_enzo' };
+  const rivalDoc = customRival
+    ? {
+        name: customRival.name || 'RIVAL',
+        color: customRival.color || '#0ea5e9',
+        formation: rivalFormation,
+        orientationFlipped: false,
+        style: deepClone(customRival.style || { block: 'mid', buildUp: 'short', transitions: 'fast' }),
+        threats: deepClone(customRival.threats || []),
+      }
+    : {
+        name: 'RIVAL',
+        color: '#0ea5e9',
+        formation: rivalFormation,
+        orientationFlipped: false,
+        style: { block: 'mid', buildUp: 'short', transitions: 'fast' },
+        threats: [],
+      };
 
+  // Arranque limpio: cero goles demo, cero flechas, cero notas previas, cero telemetría previa
   return stampEntity(
     {
       id: uuidv4(),
-      name: 'TERRASSA vs FARGA',
+      name: `TERRASSA vs ${rivalDoc.name}`,
       homeName: 'TERRASSA',
       homeColor: '#d91b24',
       date: new Date().toISOString().slice(0, 10),
-      competition: 'Liga F7 — Base',
-      venue: 'Camp Municipal Terrassa',
+      competition: 'Liga F7',
+      venue: '',
       partDurationMin: 15,
-      objective: 'win', // 'win' | 'draw_ok' | 'goal_diff' | 'develop'
-      status: '1',      // '1' | '2' | '3' | '4' | 'FIN'
-      premises: 'Salida limpia por banda derecha si el rival presiona alto. Presión 5s tras pérdida.',
+      periodDurationSec: 900,
+      periodEndAnnounced: false,
+      testMode: false,
+      objective: 'win',
+      status: '1',
+      premises: '',
 
-      // Estructuras robustas requeridas para marcador y cronómetro real
-      score: { team: 2, rival: 0, events: [] },
+      score: { team: 0, rival: 0, events: [] },
       clock: { period: 1, elapsedSec: 0, running: false, lastTickAt: null },
 
       competitionRules: rules,
       lineupWeights: deepClone(DEFAULT_LINEUP_WEIGHTS),
-
-      rival: {
-        name: 'FARGA',
-        color: '#0ea5e9',
-        formation: rivalFormation,
-        orientationFlipped: false,
-        style: {
-          block: 'mid',         // 'high' | 'mid' | 'low'
-          buildUp: 'short',     // 'short' | 'direct' | 'wide'
-          transitions: 'fast',  // 'fast' | 'controlled'
-        },
-        threats: [
-          { pieceId: 'riv_7', zone: 'Centro', tags: ['Gol', 'Velocidad'] },
-        ],
-      },
-
+      rival: rivalDoc,
       players,
       matrix,
 
       tacticBoard: {
         formationId: '3-3',
-        homeTokens: buildHomeTokens(starterMap1, '3-3'),
+        homeTokens: buildHomeTokens(starterMap, '3-3'),
         awayTokens: buildRivalPositions(rivalFormation, false),
         extraItems: [],
-        ball: { x: 0.30, y: 0.24 },
-        vectors: [
-          stampEntity(
-            {
-              id: uuidv4(),
-              type: 'curve',
-              start: { x: 0.30, y: 0.24 },
-              control: { x: 0.38, y: 0.14 },
-              end: { x: 0.45, y: 0.22 },
-              color: '#facc15',
-              width: 3.2,
-              dash: false,
-              arrowHead: true,
-            },
-            teamId
-          ),
-        ],
+        ball: { x: 0.50, y: 0.50 },
+        vectors: [],
       },
 
       parts: {
-        part1: createInitialPart(
-          'part1', 1, '3-3', starterMap1, rivalFormation,
-          '- Bloque medio 3-3 cerrando carril central.\n- Buscar ruptura de Jairo por banda izquierda.\n- Vigilar al DC rival (marcado en Peligro).',
-          [
-            stampEntity({ team: 'home', playerId: 'p_jairo', playerName: 'Jairo', minute: 7 }, teamId),
-            stampEntity({ team: 'home', playerId: 'p_jairo', playerName: 'Jairo', minute: 11 }, teamId),
-          ]
-        ),
-        part2: createInitialPart(
-          'part2', 2, '2-3-1', starterMap2, rivalFormation,
-          '- Ajuste a 2-3-1 para ganar superioridad interior con Nelson.'
-        ),
-        part3: createInitialPart(
-          'part3', 3, '3-3', starterMap3, rivalFormation,
-          '- Presión alta en saque de puerta rival.'
-        ),
-        part4: createInitialPart(
-          'part4', 4, '3-3', starterMap4, rivalFormation,
-          '- Cambios libres en vivo. Controlar ritmo y ABP.'
-        ),
+        part1: createInitialPart('part1', 1, '3-3', starterMap, rivalFormation, '', []),
+        part2: createInitialPart('part2', 2, '3-3', starterMap, rivalFormation, '', []),
+        part3: createInitialPart('part3', 3, '3-3', starterMap, rivalFormation, '', []),
+        part4: createInitialPart('part4', 4, '3-3', starterMap, rivalFormation, '', []),
       },
     },
     teamId
@@ -168,11 +173,12 @@ export class SidelineStore {
     this.state = {
       mode: 'tactic', // 'tactic' | 'part1' | 'part2' | 'part3' | 'part4' | 'config'
       previousMode: 'tactic',
-      orientation: 'portrait', // orientación vertical permanente
+      orientation: 'portrait',
       storageDriver: 'pending',
 
       match: createInitialMatchDoc(),
       playbook: createSeedPlaybook(),
+      telemetry: [],
 
       overlays: {
         lanes: false,
@@ -210,6 +216,9 @@ export class SidelineStore {
         rivalHidden: false, // alias legacy sincronizado con !rivalVisible
         screenLocked: false,
         notesOpen: false,
+        editingPlayerId: null,
+        dismissedSuggestionIds: [],
+        keepRivalOnReset: true,
         activePlaybookId: null,
         activeStepIndex: 0,
         criticalUndo: null, // { label, kind }
@@ -221,9 +230,23 @@ export class SidelineStore {
     const driver = await this.storage.init();
     this.state.storageDriver = driver;
 
+    // Audio settings persist independently of match reset
+    const savedVoice = await this.storage.getMeta?.('voicePrefs');
+    if (savedVoice && typeof savedVoice === 'object') {
+      this.state.voice = { ...this.state.voice, ...savedVoice, listening: false };
+    }
+
+    // Load persistent players store first (never wiped on match reset)
+    let savedPlayers = (await this.storage.loadPlayers?.()) || [];
+    if (savedPlayers.length > 0) {
+      savedPlayers = savedPlayers.map((p) => normalizePlayer(p, this.state.match.team_id));
+    } else {
+      savedPlayers = this.state.match.players.map((p) => normalizePlayer(p, this.state.match.team_id));
+      await this.storage.savePlayers?.(savedPlayers);
+    }
+
     const savedMatch = await this.storage.loadActiveMatch();
     if (savedMatch && savedMatch.tacticBoard && savedMatch.parts) {
-      // Ensure score and clock exist even on records saved before this upgrade
       savedMatch.score = { team: 0, rival: 0, events: [], ...(savedMatch.score || {}) };
       savedMatch.clock = {
         period: 1,
@@ -232,11 +255,26 @@ export class SidelineStore {
         lastTickAt: null,
         ...(savedMatch.clock || {}),
       };
+      savedMatch.periodDurationSec = Number(savedMatch.periodDurationSec) || (savedMatch.testMode ? 90 : 900);
+      savedMatch.periodEndAnnounced = Boolean(savedMatch.periodEndAnnounced);
+      savedMatch.testMode = Boolean(savedMatch.testMode);
+      savedMatch.players = savedPlayers.map((sp) => {
+        const prev = (savedMatch.players || []).find((mp) => mp.id === sp.id);
+        return normalizePlayer(
+          prev ? { ...sp, status: prev.status || sp.status } : sp,
+          savedMatch.team_id
+        );
+      });
+      savedMatch.matrix = buildMatrixFromPlayers(savedMatch.players, savedMatch.matrix);
       this.state.match = savedMatch;
       this.syncScoreFromParts();
     } else {
+      this.state.match = createInitialMatchDoc(this.state.match.team_id, savedPlayers);
       await this.storage.saveMatch(this.state.match);
     }
+
+    // Load matchTelemetry for active match
+    this.state.telemetry = (await this.storage.loadTelemetry?.(this.state.match.id)) || [];
 
     const savedPlays = await this.storage.loadPlaybook();
     if (savedPlays && savedPlays.length > 0) {
@@ -705,15 +743,24 @@ export class SidelineStore {
     };
   }
 
-  // ---- Voz ----
+  // ---- Voz (persistida en meta; no se borra al resetear partido) ----
+  _persistVoicePrefs() {
+    this.storage.setMeta?.('voicePrefs', {
+      mode: this.state.voice.mode,
+      muteInExplain: this.state.voice.muteInExplain,
+    }).catch(() => {});
+  }
+
   setVoiceMode(mode) {
     if (!['off', 'alerts', 'all'].includes(mode)) return;
     this.state.voice.mode = mode;
+    this._persistVoicePrefs();
     this.notify('voice', false);
   }
 
   toggleVoiceMuteInExplain() {
     this.state.voice.muteInExplain = !this.state.voice.muteInExplain;
+    this._persistVoicePrefs();
     this.notify('voice', false);
   }
 
@@ -1190,25 +1237,27 @@ export class SidelineStore {
     p.updated_at = nowIso();
 
     const part = this.getCurrentPart();
-    if (status === 'blue_card' && part && tokenId) {
-      part.blueCardOriginPart = part.id;
+    if ((status === 'blue_card' || status === 'injured') && part && tokenId) {
+      if (status === 'blue_card') part.blueCardOriginPart = part.id;
       const token = part.homeTokens.find((t) => t.id === tokenId);
       const benchIds = this.getBenchPlayers(part).map((bp) => bp.id);
       const history = buildPlayedCountsBeforePart(this.state.match.parts, part.number - 1);
       const suggestion = suggestBlueCardReplacement({
         lockedPlayerId: playerId,
-        slot: token?.slot || p.primarySlot,
+        slot: token?.slot || p.primaryPos || p.primarySlot,
         benchIds,
         players: this.state.match.players,
         matrix: this.state.match.matrix,
         history,
+        rules: this.state.match.competitionRules,
         weights: this.state.match.lineupWeights,
       });
       this.state.ui.blueCardPrompt = {
         playerId,
-        slot: token?.slot || p.primarySlot,
+        slot: token?.slot || p.primaryPos || p.primarySlot,
         tokenId,
         partId: part.id,
+        kind: status,
         suggestedId: suggestion.suggestedPlayer?.id || null,
         suggestedName: suggestion.suggestedPlayer?.name || null,
         reason: suggestion.reason,
@@ -1482,11 +1531,11 @@ export class SidelineStore {
       running: true,
       lastTickAt: Date.now(),
     };
+    this.state.match.periodEndAnnounced = false;
     this.state.match.status = String(p);
     this.state.mode = `part${p}`;
     this.state.ui.activeDrawer = null;
 
-    // Evaluate quick readiness warnings (missing GK or empty slots)
     const part = this.state.match.parts[`part${p}`];
     const warnings = [];
     const tokens = part?.homeTokens || [];
@@ -1505,6 +1554,7 @@ export class SidelineStore {
     c.elapsedSec = finalSec;
     c.running = false;
     c.lastTickAt = null;
+    this.state.match.periodEndAnnounced = true;
 
     const currentP = c.period || 1;
     const curPart = this.state.match.parts[`part${currentP}`];
@@ -1518,10 +1568,43 @@ export class SidelineStore {
     }
 
     const nextP = currentP + 1;
+    this.state.match.clock = { period: nextP, elapsedSec: 0, running: false, lastTickAt: null };
+    this.state.match.periodEndAnnounced = false;
     this.state.match.status = String(nextP);
     this.state.mode = `part${nextP}`;
     this.notify('periodEnd');
     return { period: currentP, isFinal: false, nextPeriod: nextP, score, pendingSubsCount };
+  }
+
+  checkPeriodEndAnnouncement() {
+    const m = this.state.match;
+    const c = m.clock || { period: 1, elapsedSec: 0, running: false };
+    const duration = Number(m.periodDurationSec) || (m.testMode ? 90 : 900);
+    if (!c.running || m.periodEndAnnounced) return null;
+    const live = this.getLiveElapsedSec();
+    if (live < duration) return null;
+
+    m.periodEndAnnounced = true;
+    c.elapsedSec = duration;
+    c.running = false;
+    c.lastTickAt = null;
+
+    const currentP = c.period || 1;
+    const curPart = m.parts[`part${currentP}`];
+    const pendingSubsCount = curPart?.pendingSubs?.length || 0;
+    const score = this.syncScoreFromParts();
+    const isFinal = currentP >= 4;
+    if (isFinal) m.status = 'FIN';
+
+    this.recordTelemetry({
+      trigger: 'period_end',
+      suggestionId: `period_end_${currentP}`,
+      priority: 'critical',
+      outcome: 'applied',
+    });
+
+    this.notify('periodEndReached');
+    return { period: currentP, isFinal, score, pendingSubsCount, duration };
   }
 
   tickTimer() {
@@ -1537,6 +1620,7 @@ export class SidelineStore {
       running: false,
       lastTickAt: null,
     };
+    this.state.match.periodEndAnnounced = false;
     this.notify('timer');
   }
 
@@ -1545,6 +1629,8 @@ export class SidelineStore {
     const nextSec = Math.max(0, this.getLiveElapsedSec() + Number(deltaMin || 0) * 60);
     c.elapsedSec = nextSec;
     c.lastTickAt = c.running ? Date.now() : null;
+    const dur = Number(this.state.match.periodDurationSec) || 900;
+    if (nextSec < dur) this.state.match.periodEndAnnounced = false;
     this.state.match.clock = c;
     this.notify('timer');
     return nextSec;
@@ -1555,12 +1641,177 @@ export class SidelineStore {
     const nextSec = Math.max(0, Number(targetMin || 0) * 60);
     c.elapsedSec = nextSec;
     c.lastTickAt = c.running ? Date.now() : null;
+    const dur = Number(this.state.match.periodDurationSec) || 900;
+    if (nextSec < dur) this.state.match.periodEndAnnounced = false;
     this.state.match.clock = c;
     this.notify('timer');
     return nextSec;
   }
 
-  // ---- Config / Rules / Roster / Matrix ----
+  // ---- Telemetry & Match Automations ----
+  recordTelemetry(payload = {}) {
+    const ev = createTelemetryEvent({
+      matchId: this.state.match.id,
+      teamId: this.state.match.team_id,
+      period: this.state.match.clock?.period || 1,
+      ...payload,
+    });
+    if (!Array.isArray(this.state.telemetry)) this.state.telemetry = [];
+    this.state.telemetry.push(ev);
+    this.storage.addTelemetryEvent?.(ev).catch(() => {});
+    return ev;
+  }
+
+  getTacticalMetrics() {
+    return computeTacticalMetrics(this.state.telemetry || []);
+  }
+
+  getActiveAutomations() {
+    const dismissed = new Set(this.state.ui.dismissedSuggestionIds || []);
+    return evaluateMatchAutomations({
+      match: this.state.match,
+      mode: this.state.mode,
+      liveElapsedSec: this.getLiveElapsedSec(),
+      dismissedIds: dismissed,
+    });
+  }
+
+  applySuggestion(suggestion) {
+    if (!suggestion) return false;
+    this.recordTelemetry({
+      trigger: suggestion.trigger,
+      suggestionId: suggestion.id,
+      priority: suggestion.priority,
+      outcome: 'applied',
+    });
+
+    if (suggestion.actionType === 'apply_replacement' && suggestion.replacement) {
+      const { tokenId, inPlayerId } = suggestion.replacement;
+      const part = this.getCurrentPart() || this.state.match.parts[`part${this.state.match.clock?.period || 1}`];
+      const tok = part?.homeTokens?.find((t) => t.id === tokenId);
+      if (tok) {
+        this.pushHistory();
+        tok.playerId = inPlayerId;
+        this.state.ui.blueCardPrompt = null;
+        this.notify('swap');
+        return true;
+      }
+    }
+    if (suggestion.actionType === 'apply_strategy' && suggestion.applyPayload) {
+      this.applyStrategyPayload(suggestion.applyPayload);
+      return true;
+    }
+    if (suggestion.actionType === 'end_period') {
+      this.endPeriod();
+      return true;
+    }
+    if (suggestion.actionType === 'open_lineup') {
+      this.setDrawer('lineup');
+      return true;
+    }
+    if (suggestion.actionType === 'open_players') {
+      this.setDrawer('players');
+      return true;
+    }
+    return false;
+  }
+
+  dismissSuggestion(suggestion) {
+    if (!suggestion?.id) return false;
+    if (!Array.isArray(this.state.ui.dismissedSuggestionIds)) {
+      this.state.ui.dismissedSuggestionIds = [];
+    }
+    if (!this.state.ui.dismissedSuggestionIds.includes(suggestion.id)) {
+      this.state.ui.dismissedSuggestionIds.push(suggestion.id);
+    }
+    this.recordTelemetry({
+      trigger: suggestion.trigger,
+      suggestionId: suggestion.id,
+      priority: suggestion.priority,
+      outcome: 'dismissed',
+    });
+    this.notify('automation', false);
+    return true;
+  }
+
+  // ---- Reset Limpio & Simulación Test 4 × 90 s ----
+  async resetMatch({ keepRival = true } = {}) {
+    const prevRival = keepRival ? deepClone(this.state.match.rival) : null;
+    const cleanPlayers = (this.state.match.players || []).map((p) =>
+      normalizePlayer(
+        { ...p, status: p.available === false ? 'injured' : 'available' },
+        this.state.match.team_id
+      )
+    );
+    const oldMatchId = this.state.match.id;
+    await this.storage.clearTelemetry?.(oldMatchId);
+
+    this.undoStacks = {};
+    this.redoStacks = {};
+    this.state.telemetry = [];
+    this.state.ui.dismissedSuggestionIds = [];
+    this.state.ui.blueCardPrompt = null;
+    this.state.ui.selectedTokenId = null;
+    this.state.ui.selectedVectorId = null;
+    this.state.ui.benchSwapPlayerId = null;
+    this.state.ui.notesOpen = false;
+    this.state.overlays.activeMoment = null;
+
+    this.state.match = createInitialMatchDoc(this.state.match.team_id, cleanPlayers, prevRival);
+    this.state.mode = 'tactic';
+    this.state.previousMode = 'tactic';
+    // Strictly preserve players & audio prefs
+    await this.storage.savePlayers?.(cleanPlayers);
+    await this.storage.saveMatch(this.state.match);
+    this.notify('reset', false);
+    return this.state.match;
+  }
+
+  async loadTestSimulation90() {
+    const cleanPlayers = (this.state.match.players || []).map((p) =>
+      normalizePlayer(
+        { ...p, status: p.available === false ? 'injured' : 'available' },
+        this.state.match.team_id
+      )
+    );
+    const rivalTest = {
+      name: 'TEST-F7',
+      color: '#0ea5e9',
+      formation: '2-2-2',
+      style: { block: 'high', buildUp: 'direct', transitions: 'fast' },
+      threats: [
+        { pieceId: 'riv_6', zone: 'Izq.', tags: ['Velocidad', 'Peligro'] },
+        { pieceId: 'riv_7', zone: 'Der.', tags: ['Gol', '1v1'] },
+      ],
+    };
+    const oldMatchId = this.state.match.id;
+    await this.storage.clearTelemetry?.(oldMatchId);
+
+    this.undoStacks = {};
+    this.redoStacks = {};
+    this.state.telemetry = [];
+    this.state.ui.dismissedSuggestionIds = [];
+    this.state.ui.blueCardPrompt = null;
+    this.state.ui.activeDrawer = null;
+
+    const doc = createInitialMatchDoc(this.state.match.team_id, cleanPlayers, rivalTest);
+    doc.testMode = true;
+    doc.periodDurationSec = 90;
+    doc.partDurationMin = 1.5;
+    doc.name = 'SIMULACIÓN 4×90s';
+    doc.periodEndAnnounced = false;
+    doc.clock = { period: 1, elapsedSec: 0, running: false, lastTickAt: null };
+    this.state.match = doc;
+    this.state.mode = 'part1';
+    this.state.previousMode = 'part1';
+
+    await this.storage.savePlayers?.(cleanPlayers);
+    await this.storage.saveMatch(this.state.match);
+    this.notify('reset', false);
+    return doc;
+  }
+
+  // ---- Config / Rules / Roster (persistent players store) ----
   selectCompetitionProfile(profileId) {
     const prof = COMPETITION_PROFILES.find((p) => p.id === profileId);
     if (!prof) return;
@@ -1588,11 +1839,42 @@ export class SidelineStore {
     this.notify('config');
   }
 
+  _persistPlayers() {
+    this.storage.savePlayers?.(this.state.match.players).catch(() => {});
+  }
+
   updatePlayer(playerId, patch) {
+    const idx = this.state.match.players.findIndex((pl) => pl.id === playerId);
+    if (idx < 0) return;
+    const merged = normalizePlayer(
+      {
+        ...this.state.match.players[idx],
+        ...patch,
+        dorsal: patch.dorsal ?? patch.number ?? this.state.match.players[idx].dorsal,
+        primaryPos: patch.primaryPos ?? patch.primarySlot ?? this.state.match.players[idx].primaryPos,
+      },
+      this.state.match.team_id
+    );
+    this.state.match.players[idx] = merged;
+    this.state.match.matrix = buildMatrixFromPlayers(this.state.match.players, this.state.match.matrix);
+    this._persistPlayers();
+    this.notify('roster');
+  }
+
+  togglePlayerSecondaryPos(playerId, pos) {
+    const p = this.getPlayerById(playerId);
+    if (!p || pos === (p.primaryPos || p.primarySlot)) return;
+    const cur = Array.isArray(p.secondaryPos) ? [...p.secondaryPos] : [];
+    const next = cur.includes(pos) ? cur.filter((x) => x !== pos) : [...cur, pos];
+    this.updatePlayer(playerId, { secondaryPos: next });
+  }
+
+  updatePlayerSkill(playerId, skillKey, value) {
     const p = this.getPlayerById(playerId);
     if (!p) return;
-    Object.assign(p, patch, { updated_at: nowIso() });
-    this.notify('roster');
+    const clamped = Math.max(1, Math.min(5, Math.round(Number(value) || 3)));
+    const nextSkills = { ...(p.skills || {}), [skillKey]: clamped };
+    this.updatePlayer(playerId, { skills: nextSkills });
   }
 
   updatePlayerMatrix(playerId, slot, value) {
@@ -1601,23 +1883,27 @@ export class SidelineStore {
     this.notify('roster');
   }
 
-  addPlayer({ name, number, primarySlot }) {
+  addPlayer({ name, number, dorsal, primarySlot, primaryPos }) {
     const clean = String(name || '').trim();
     if (!clean) return null;
-    const player = stampEntity(
+    const pos = primaryPos || primarySlot || 'C';
+    const num = Number(dorsal ?? number) || this.state.match.players.length + 1;
+    const player = normalizePlayer(
       {
         id: uuidv4(),
         name: clean,
-        number: Number(number) || this.state.match.players.length + 1,
-        primarySlot: primarySlot || 'C',
-        isGK: primarySlot === 'P',
+        dorsal: num,
+        primaryPos: pos,
+        secondaryPos: [],
+        available: true,
         status: 'available',
-        traits: { finalizacion: 6, balon_parado: 6, intensidad_def: 6, salida: 6, velocidad: 6, juego_aereo: 6, vision: 6 },
+        skills: { ritmo: 3, gol: 3, defensa: 3, pase: 3, unoVsUno: 3, balonParado: 3 },
       },
       this.state.match.team_id
     );
     this.state.match.players.push(player);
-    this.state.match.matrix[player.id] = { P: 2, DI: 6, C: 6, DD: 6, EI: 6, ED: 6, DC: 6, [primarySlot]: 9 };
+    this.state.match.matrix = buildMatrixFromPlayers(this.state.match.players, this.state.match.matrix);
+    this._persistPlayers();
     this.notify('roster');
     return player;
   }
@@ -1630,18 +1916,57 @@ export class SidelineStore {
         if (t.playerId === playerId) t.playerId = null;
       });
     });
+    this._persistPlayers();
     this.notify('roster');
+  }
+
+  exportPlayersJSON() {
+    return this.storage.buildPlayersExportJSON(this.state.match.players, this.state.match.team_id);
+  }
+
+  async importPlayersJSON(rawString) {
+    const imported = this.storage.parsePlayersImportJSON(rawString);
+    const normalized = imported.map((p) => normalizePlayer(p, this.state.match.team_id));
+    if (!normalized.length) throw new Error('La plantilla importada está vacía.');
+    this.state.match.players = normalized;
+    this.state.match.matrix = buildMatrixFromPlayers(normalized, this.state.match.matrix);
+    await this.storage.savePlayers(normalized);
+    this.notify('roster');
+    return normalized.length;
+  }
+
+  exportRivalJSON() {
+    return this.storage.buildRivalExportJSON(this.state.match.rival);
+  }
+
+  importRivalJSON(rawString) {
+    const r = this.storage.parseRivalImportJSON(rawString);
+    this.state.match.rival = {
+      ...this.state.match.rival,
+      ...r,
+    };
+    this.setRivalFormation(r.formation);
+    this.state.match.rival.threats = r.threats;
+    this.notify('rival');
+    return r;
   }
 
   async exportBundleJSON() {
     await this.persistNow();
-    return this.storage.buildExportBundle(this.state.match, this.state.playbook);
+    return this.storage.buildExportBundle(this.state.match, this.state.playbook, this.state.match.players, this.state.telemetry);
   }
 
   async importBundleJSON(rawString) {
-    const { match, playbook } = this.storage.parseImportBundle(rawString);
+    const { match, players, playbook, telemetry } = this.storage.parseImportBundle(rawString);
     this.state.match = match;
+    if (Array.isArray(players) && players.length > 0) {
+      const normalized = players.map((p) => normalizePlayer(p, match.team_id));
+      this.state.match.players = normalized;
+      this.state.match.matrix = buildMatrixFromPlayers(normalized, match.matrix);
+      await this.storage.savePlayers(normalized);
+    }
     if (playbook) this.state.playbook = playbook;
+    if (Array.isArray(telemetry)) this.state.telemetry = telemetry;
     await this.persistNow();
     this.notify('import', false);
   }
@@ -1650,8 +1975,11 @@ export class SidelineStore {
     await this.storage.clearAll();
     this.undoStacks = {};
     this.redoStacks = {};
+    this.state.telemetry = [];
+    this.state.ui.dismissedSuggestionIds = [];
     this.state.match = createInitialMatchDoc();
     this.state.playbook = createSeedPlaybook();
+    await this.storage.savePlayers(this.state.match.players);
     await this.persistNow();
     this.notify('reset', false);
   }

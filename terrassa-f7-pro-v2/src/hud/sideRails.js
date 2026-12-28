@@ -1,19 +1,9 @@
 /**
- * Rails externos laterales (izquierdo y derecho) — Terrassa F7 Pro v2.2.
- * Viven en columnas propias del CSS Grid fuera de la celda del campo:
- * NUNCA tapan líneas ni fichas del terreno de juego.
- *
- * Rail Izquierdo (arriba → abajo):
- *   1. Notas de la parte (icono libreta) → despliega panel girado 180°
- *   2. Anotaciones rápidas: Libre, Discont., Curva, Flecha, Mover
- *   3. Bloque audio y bloqueo: Mic/Ayuda voz, Bloqueo audio (Off/Alertas/Todo), Bloqueo pantalla (candado rojo)
- *   4. Ayudas gráficas fases: T-DF, DEF, T-OF, ATA, SAL, ABP, FASE
- *
- * Rail Derecho (arriba → abajo):
- *   1. Bloque vertical ASSISTANT (alertas, normativa, estrategia)
- *   2. Biblioteca conceptual (Jugadas) + Menú completo de plantilla (Jugadores)
- *   3. Configuraciones y edición: Deshacer, Rehacer, Intercambiar/Rotar, Ajustes
- *   4. Ayudas gráficas sobre el campo: Nombres, Red, Presión, Carriles
+ * Rails externos laterales (izquierdo y derecho) — Terrassa F7 Pro v2.3.
+ * Viven en columnas propias del CSS Grid fuera de la celda del campo.
+ * - Rail izquierdo: Notas (180°), Anotaciones, Audio (Ayuda/? + Audio Sí/No) + Bloqueo, Fases.
+ * - Rail derecho:   ASSISTANT (sugerencia activa), Jugadas, Jugadores, Edición/Ajustes, Ayudas visuales.
+ * (El botón Mic tap-to-talk vive en la franja inferior BANQUILLO al alcance del pulgar, evitando duplicados.)
  */
 
 import { icon } from './icons.js';
@@ -42,12 +32,6 @@ const RIGHT_OVERLAYS = [
   { key: 'lanes', label: 'Carriles' },
 ];
 
-const VOICE_TITLE = {
-  off: 'Audio silenciado (Off)',
-  alerts: 'Audio: solo alertas',
-  all: 'Audio: todo activo',
-};
-
 export function renderLeftRail(container, store) {
   const { state } = store;
   if (state.ui.explainMode) {
@@ -58,6 +42,7 @@ export function renderLeftRail(container, store) {
   const activeTool = state.tool.active;
   const ov = state.overlays;
   const voiceMode = state.voice.mode || 'alerts';
+  const audioOn = voiceMode !== 'off';
   const locked = Boolean(state.ui.screenLocked);
   const notesOpen = Boolean(state.ui.notesOpen);
 
@@ -93,7 +78,7 @@ export function renderLeftRail(container, store) {
 
   container.innerHTML = `
     <div class="rail-stack">
-      <!-- 1. Notas de la parte (despliega nota girada 180°) -->
+      <!-- 1. Notas de la parte (despliega panel girado 180°) -->
       <button
         type="button"
         class="rail-note-btn ${notesOpen ? 'is-active' : ''}"
@@ -110,32 +95,25 @@ export function renderLeftRail(container, store) {
         ${toolButtons}
       </div>
 
-      <!-- 3. Audio y bloqueo de pantalla -->
+      <!-- 3. Audio (Ayuda / Audio Sí-No) y Bloqueo de pantalla -->
       <div class="rail-group rail-audio-group" role="group" aria-label="Audio y bloqueo">
         <button
           type="button"
-          class="rail-circle-btn mic-btn ${state.voice.listening ? 'is-listening' : ''}"
-          data-action="voice:mic"
-          title="Hablar comando (push-to-talk)"
-          aria-label="Comando de voz"
-        >
-          ${icon('mic', 'rail-ico-sm')}
-        </button>
-        <button
-          type="button"
-          class="rail-mini-help"
+          class="rail-circle-btn"
           data-action="drawer:voiceHelp"
           title="Ayuda de comandos de voz"
           aria-label="Ayuda de comandos de voz"
-        >?</button>
+        >
+          ${icon('help', 'rail-ico-sm')}
+        </button>
         <button
           type="button"
           class="rail-circle-btn voice-state-${voiceMode}"
           data-action="voice:cycle"
-          title="${VOICE_TITLE[voiceMode]} — pulsa para cambiar"
-          aria-label="Bloqueo de audio"
+          title="Audio: ${audioOn ? (voiceMode === 'all' ? 'Sí (Todo)' : 'Sí (Alertas)') : 'No (Off)'} — pulsa para cambiar"
+          aria-label="${audioOn ? 'Audio activo' : 'Audio silenciado'}"
         >
-          ${icon(voiceMode === 'off' ? 'volumeOff' : 'volume', 'rail-ico-sm')}
+          ${icon(audioOn ? 'volume' : 'volumeOff', 'rail-ico-sm')}
           <span class="voice-dot dot-${voiceMode}"></span>
         </button>
         <button
@@ -173,10 +151,11 @@ export function renderRightRail(container, store) {
   }
 
   const ov = state.overlays;
+  const automations = store.getActiveAutomations?.() || [];
   const warningsCount = store.getWarnings().length;
   const activePart = store.getCurrentPart();
   const pendingCount = activePart?.pendingSubs?.length || 0;
-  const alertCount = warningsCount + pendingCount;
+  const alertCount = automations.length + (automations.length === 0 ? warningsCount + pendingCount : 0);
 
   const overlayTabs = RIGHT_OVERLAYS.map(
     (o) => `
@@ -193,19 +172,19 @@ export function renderRightRail(container, store) {
 
   container.innerHTML = `
     <div class="rail-stack">
-      <!-- 1. Bloque ASSISTANT -->
+      <!-- 1. Bloque ASSISTANT (sugerencia activa con Aplicar/Descartar) -->
       <button
         type="button"
-        class="rail-assistant-btn ${state.ui.activeDrawer === 'assistant' ? 'is-active' : ''} ${alertCount > 0 ? 'has-alerts' : ''}"
+        class="rail-assistant-btn ${state.ui.activeDrawer === 'assistant' ? 'is-active' : ''} ${automations.length > 0 ? 'has-suggestion' : alertCount > 0 ? 'has-alerts' : ''}"
         data-action="drawer:assistant"
-        title="Asistente táctico y normativa F7"
+        title="Asistente táctico, sugerencias y telemetría"
         aria-label="Assistant"
       >
         <span class="assistant-vertical">ASSISTANT</span>
-        ${alertCount > 0 ? `<span class="rail-badge">${alertCount}</span>` : ''}
+        ${alertCount > 0 ? `<span class="rail-badge ${automations.some((a) => a.priority === 'critical') ? 'is-critical' : ''}">${alertCount}</span>` : ''}
       </button>
 
-      <!-- 2. Biblioteca conceptual (Jugadas) + Menú de jugadores (Jugadores) -->
+      <!-- 2. Biblioteca conceptual (Jugadas) + Menú completo y edición (Jugadores) -->
       <div class="rail-pair">
         <button
           type="button"
@@ -221,7 +200,7 @@ export function renderRightRail(container, store) {
           type="button"
           class="rail-big-tab ${state.ui.activeDrawer === 'players' ? 'is-active' : ''}"
           data-action="drawer:players"
-          title="Menú completo de jugadores (partes, minutos, posiciones, sanciones)"
+          title="Plantilla completa y edición (posiciones, habilidades 1–5, JSON)"
           aria-label="Jugadores"
         >
           ${icon('users', 'rail-ico-sm')}
@@ -264,7 +243,7 @@ export function renderRightRail(container, store) {
           type="button"
           class="rail-circle-btn"
           data-action="mode:config"
-          title="Ajustes (plantilla, normativa F7, JSON)"
+          title="Ajustes (Nuevo Partido, Test 90s, Rival, JSON)"
           aria-label="Ajustes"
         >
           ${icon('gear', 'rail-ico-sm')}

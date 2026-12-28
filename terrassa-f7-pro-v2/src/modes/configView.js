@@ -1,12 +1,13 @@
 /**
- * Pantalla 6: Configuración (⚙) con 4 pestañas limpias:
- *   - rules:    Perfiles de normativa F7 (Liga F7, Torneo, Amistoso, Personalizado) + Tarjeta azul + pesos
- *   - squad:    Plantilla, estados de partido y matriz de aptitudes (1..10)
- *   - scouting: Datos del partido, objetivo clasificatorio y scouting base del rival
- *   - data:     IndexedDB status, Exportar/Importar JSON, preparado Supabase y reset
+ * Pantalla 6: Configuración / Ajustes (⚙) — Terrassa F7 Pro v2.3:
+ *   - rules:    Perfiles de normativa F7 + Tarjeta azul + pesos del motor
+ *   - squad:    Plantilla (acceso rápido + matriz 1–10)
+ *   - scouting: Rival (nombre, esquema, tags de peligro, importar/exportar JSON ligero)
+ *   - data:     Nuevo Partido (Reset limpio), Cargar Simulación (Test 90 s),
+ *               Telemetría táctica (TRR, TAR, TTD, NCR, VSR, IIT), Voz y JSON completo.
  */
 
-import { APP_VERSION, COMPETITION_PROFILES, PLAYER_STATUS_META } from '../data/defaults.js';
+import { APP_VERSION, COMPETITION_PROFILES, PLAYER_STATUS_META, RIVAL_FORMATION_IDS } from '../data/defaults.js';
 import { escapeHtml } from '../utils/ids.js';
 import { icon } from '../hud/icons.js';
 
@@ -19,7 +20,7 @@ export function renderConfigView(container, store) {
     return;
   }
 
-  const tab = state.ui.configTab || 'rules';
+  const tab = state.ui.configTab || 'data';
   const { match } = state;
 
   let body = '';
@@ -33,16 +34,16 @@ export function renderConfigView(container, store) {
     <section class="cfg-sheet" role="document" aria-label="Configuración Terrassa F7 Pro">
       <header class="cfg-head">
         <div>
-          <h1>Configuración · ${escapeHtml(match.homeName)} vs ${escapeHtml(match.rival.name)}</h1>
-          <p class="muted-xs">Terrassa F7 Pro <strong>${APP_VERSION}</strong> · Normativa F7, matriz de plantilla, pesos del motor y scouting rival</p>
+          <h1>Ajustes · ${escapeHtml(match.homeName)} vs ${escapeHtml(match.rival.name)}</h1>
+          <p class="muted-xs">Terrassa F7 Pro <strong>${APP_VERSION}</strong>${match.testMode ? ' · <span class="badge-test">MODO TEST 4×90s</span>' : ''} · IndexedDB (players + matchTelemetry)</p>
         </div>
         <button type="button" class="btn-secondary" data-action="config:close">${icon('close', 'hud-ico-sm')}<span>Volver</span></button>
       </header>
       <nav class="cfg-tabs" role="tablist">
+        <button type="button" class="cfg-tab ${tab === 'data' ? 'is-active' : ''}" data-action="config:tab:data">Partido / Test 90s</button>
+        <button type="button" class="cfg-tab ${tab === 'scouting' ? 'is-active' : ''}" data-action="config:tab:scouting">Rival y JSON</button>
         <button type="button" class="cfg-tab ${tab === 'rules' ? 'is-active' : ''}" data-action="config:tab:rules">Normativa F7</button>
         <button type="button" class="cfg-tab ${tab === 'squad' ? 'is-active' : ''}" data-action="config:tab:squad">Plantilla y Matriz</button>
-        <button type="button" class="cfg-tab ${tab === 'scouting' ? 'is-active' : ''}" data-action="config:tab:scouting">Rival y Partido</button>
-        <button type="button" class="cfg-tab ${tab === 'data' ? 'is-active' : ''}" data-action="config:tab:data">Datos y PWA</button>
       </nav>
       <div class="cfg-body">${body}</div>
     </section>
@@ -140,7 +141,7 @@ function buildSquadTab(store) {
 
       return `
         <tr>
-          <td class="td-player"><strong>#${p.number}</strong> ${escapeHtml(p.name)}</td>
+          <td class="td-player"><strong>#${p.dorsal ?? p.number}</strong> ${escapeHtml(p.name)}</td>
           <td><select data-player-status-cfg="${p.id}" class="status-sel">${statusOpts}</select></td>
           ${cells}
           <td><button type="button" class="icon-btn-xs" data-action="player:delete:${p.id}">${icon('trash', 'hud-ico-xs')}</button></td>
@@ -151,7 +152,18 @@ function buildSquadTab(store) {
 
   return `
     <div class="cfg-card">
-      <h2>Matriz de aptitudes por posición (1–10)</h2>
+      <div class="cfg-card-head-row">
+        <h2>Matriz de aptitudes por posición (1–10)</h2>
+        <div class="chip-row">
+          <button type="button" class="btn-secondary sm-btn" data-action="players:exportJson">${icon('download', 'hud-ico-xs')}<span>Exportar plantilla</span></button>
+          <button type="button" class="btn-secondary sm-btn" data-action="players:copyJson">Copiar JSON</button>
+          <label class="btn-secondary sm-btn file-btn">
+            <span>Importar JSON</span>
+            <input type="file" id="cfg-import-players" accept="application/json" hidden />
+          </label>
+        </div>
+      </div>
+      <p class="muted-xs">La plantilla se guarda en <code>IndexedDB → players</code> y <strong>NO se borra</strong> al hacer Nuevo Partido (Reset). Para editar habilidades 1–5 y posiciones secundarias usa el botón <strong>Jugadores</strong> del rail derecho.</p>
       <div class="matrix-scroll">
         <table class="matrix-table">
           <thead>
@@ -178,6 +190,10 @@ function buildSquadTab(store) {
 function buildScoutingTab(store) {
   const { match } = store.state;
   const { rival } = match;
+  const rivalFormOpts = RIVAL_FORMATION_IDS.map(
+    (fid) => `<option value="${fid}" ${rival.formation === fid ? 'selected' : ''}>${fid === 'free' ? 'Libre' : fid}</option>`
+  ).join('');
+
   return `
     <div class="cfg-grid-2">
       <div class="cfg-card">
@@ -202,10 +218,11 @@ function buildScoutingTab(store) {
       </div>
 
       <div class="cfg-card">
-        <h2>Scouting base del rival</h2>
-        <div class="form-row-2">
+        <h2>Scouting ligero del rival</h2>
+        <div class="form-row-3">
           <label class="cfg-field"><span>Nombre rival</span><input type="text" data-rival-meta="name" value="${escapeHtml(rival.name)}" /></label>
-          <label class="cfg-field"><span>Color rival</span><input type="color" data-rival-meta="color" value="${rival.color}" /></label>
+          <label class="cfg-field"><span>Color</span><input type="color" data-rival-meta="color" value="${rival.color}" /></label>
+          <label class="cfg-field"><span>Esquema</span><select data-rival-formation>${rivalFormOpts}</select></label>
         </div>
         <div class="form-row-3">
           <label class="cfg-field">
@@ -232,7 +249,19 @@ function buildScoutingTab(store) {
             </select>
           </label>
         </div>
-        <p class="muted-xs">Focos de peligro marcados sobre el campo: <strong>${rival.threats.length}</strong>. Toca cualquier ficha rival en la pizarra para editarlos.</p>
+        <label class="cfg-switch">
+          <input type="checkbox" data-rival-visible-cfg ${store.state.ui.rivalVisible ? 'checked' : ''} />
+          <span>Mostrar fichas del rival sobre el campo (<code>rivalVisible</code>)</span>
+        </label>
+        <p class="muted-xs">Focos de peligro marcados: <strong>${rival.threats.length}</strong>. Tags disponibles al tocar una ficha rival: <em>Velocidad, Gol, 1v1, ABP, Peligro</em>.</p>
+        <div class="chip-row">
+          <button type="button" class="btn-secondary sm-btn" data-action="rival:exportJson">${icon('download', 'hud-ico-xs')}<span>Exportar rival JSON</span></button>
+          <button type="button" class="btn-secondary sm-btn" data-action="rival:copyJson">Copiar rival</button>
+          <label class="btn-secondary sm-btn file-btn">
+            <span>Importar rival JSON</span>
+            <input type="file" id="cfg-import-rival" accept="application/json" hidden />
+          </label>
+        </div>
       </div>
     </div>
   `;
@@ -240,50 +269,72 @@ function buildScoutingTab(store) {
 
 function buildDataTab(store) {
   const { match, storageDriver } = store.state;
+  const metrics = store.getTacticalMetrics();
+  const keepRival = store.state.ui.keepRivalOnReset !== false;
+
   return `
     <div class="cfg-grid-2">
       <div class="cfg-card">
+        <h2>Nuevo Partido (Reset) y Simulación 90 s</h2>
+        <p class="muted-xs">El reset limpia marcador, cronómetro, eventos, tarjetas, lesiones, flechas y <code>matchTelemetry</code>, <strong>conservando tu plantilla (<code>players</code>) y ajustes de audio</strong>.</p>
+        <label class="cfg-switch">
+          <input type="checkbox" data-keep-rival-reset ${keepRival ? 'checked' : ''} />
+          <span>Mantener configuración actual del rival al resetear</span>
+        </label>
+        <button type="button" class="btn-primary full-w" data-action="match:newReset">
+          ${icon('reset', 'hud-ico-sm')}<span>Nuevo Partido (Reset limpio)</span>
+        </button>
+        <button type="button" class="btn-secondary full-w is-test-trigger" data-action="match:loadTest90">
+          ${icon('play', 'hud-ico-sm')}<span>Cargar Simulación (Test 4 × 90 s)</span>
+        </button>
+      </div>
+
+      <div class="cfg-card">
+        <h2>Telemetría táctica en vivo (<code>matchTelemetry</code>)</h2>
+        <div class="metrics-grid">
+          <div class="metric-box"><strong>${metrics.IIT}</strong><span>IIT / 100</span></div>
+          <div class="metric-box"><strong>${metrics.TRR}%</strong><span>TRR</span></div>
+          <div class="metric-box"><strong>${metrics.TAR}%</strong><span>TAR</span></div>
+          <div class="metric-box"><strong>${metrics.TTD}ms</strong><span>TTD</span></div>
+          <div class="metric-box"><strong>${metrics.NCR}%</strong><span>NCR</span></div>
+          <div class="metric-box"><strong>${metrics.VSR}%</strong><span>VSR</span></div>
+        </div>
+        <p class="muted-xs">Eventos: <strong>${metrics.totalEvents}</strong> · Aplicadas: <strong>${metrics.applied}</strong> · Descartadas: <strong>${metrics.dismissed}</strong> · Deshechas &lt;4s: <strong>${metrics.undone4s}</strong>.</p>
+      </div>
+
+      <div class="cfg-card">
         <h2>Asistente de voz (offline es-ES)</h2>
         <div class="chip-row">
-          <button type="button" class="chip-btn ${store.state.voice.mode === 'off' ? 'is-active' : ''}" data-action="voice:mode:off">Voz: Off</button>
-          <button type="button" class="chip-btn ${store.state.voice.mode === 'alerts' ? 'is-active' : ''}" data-action="voice:mode:alerts">Alertas</button>
-          <button type="button" class="chip-btn ${store.state.voice.mode === 'all' ? 'is-active' : ''}" data-action="voice:mode:all">Todo</button>
+          <button type="button" class="chip-btn ${store.state.voice.mode === 'off' ? 'is-active' : ''}" data-action="voice:mode:off">Audio: No</button>
+          <button type="button" class="chip-btn ${store.state.voice.mode === 'alerts' ? 'is-active' : ''}" data-action="voice:mode:alerts">Sí (Alertas)</button>
+          <button type="button" class="chip-btn ${store.state.voice.mode === 'all' ? 'is-active' : ''}" data-action="voice:mode:all">Sí (Todo)</button>
         </div>
         <label class="cfg-switch">
           <input type="checkbox" data-voice-mute-explain ${store.state.voice.muteInExplain ? 'checked' : ''} />
-          <span>Silenciar alertas automáticas en Modo Explicación (las consultas siguen activas)</span>
+          <span>Silenciar alertas en Modo Explicación</span>
         </label>
-        <p class="muted-xs">Pulsa <strong>Mic</strong> para comandos push-to-talk o abre la guía rápida con ejemplos probables en 1 toque.</p>
         <button type="button" class="btn-secondary full-w" data-action="drawer:voiceHelp">
           ${icon('help', 'hud-ico-sm')}<span>Ver guía de comandos de voz</span>
         </button>
       </div>
 
       <div class="cfg-card">
-        <h2>Persistencia Local-First (Fase 1)</h2>
-        <p class="muted-xs">Versión: <strong>Terrassa F7 Pro ${APP_VERSION}</strong> · Motor: <strong>${escapeHtml(storageDriver)}</strong> · Offline PWA listo.</p>
-        <p class="muted-xs">Entidades preparadas para Supabase (Auth + RLS + JSONB):</p>
+        <h2>Persistencia y Respaldo JSON</h2>
+        <p class="muted-xs">Motor: <strong>${escapeHtml(storageDriver)}</strong> · Stores: <code>matches</code>, <code>players</code>, <code>matchTelemetry</code>, <code>playbook</code>.</p>
         <div class="code-meta">
           <div>match.id: <code>${escapeHtml(match.id)}</code></div>
-          <div>team_id: <code>${escapeHtml(match.team_id)}</code></div>
-          <div>updated_at: <code>${escapeHtml(match.updated_at)}</code></div>
+          <div>duración parte: <code>${match.periodDurationSec}s${match.testMode ? ' (TEST)' : ''}</code></div>
         </div>
-      </div>
-
-      <div class="cfg-card">
-        <h2>Respaldo y Biblioteca JSON</h2>
         <div class="chip-row">
-          <button type="button" class="btn-secondary" data-action="data:exportJson">
-            ${icon('download', 'hud-ico-sm')}<span>Exportar JSON</span>
-          </button>
+          <button type="button" class="btn-secondary" data-action="data:exportJson">${icon('download', 'hud-ico-sm')}<span>Exportar todo JSON</span></button>
           <label class="btn-secondary file-btn">
-            <span>Importar JSON</span>
+            <span>Importar todo JSON</span>
             <input type="file" id="cfg-import-json" accept="application/json" hidden />
           </label>
         </div>
         <div class="danger-zone">
           <button type="button" class="btn-danger" data-action="data:resetAll">
-            ${icon('trash', 'hud-ico-sm')}<span>Restablecer partido y biblioteca</span>
+            ${icon('trash', 'hud-ico-sm')}<span>Borrado total de fábrica</span>
           </button>
         </div>
       </div>

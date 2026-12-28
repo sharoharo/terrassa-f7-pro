@@ -7,7 +7,18 @@
 
 import { DEFAULT_TEAM_ID, stampEntity } from '../utils/ids.js';
 
-export const APP_VERSION = 'v2.2';
+export const APP_VERSION = 'v2.3';
+
+export const F7_POSITIONS = ['P', 'DD', 'DI', 'C', 'ED', 'EI', 'DC'];
+
+export const SKILL_META = {
+  ritmo:       { label: 'Ritmo',        short: 'RIT' },
+  gol:         { label: 'Gol',          short: 'GOL' },
+  defensa:     { label: 'Defensa',      short: 'DEF' },
+  pase:        { label: 'Pase',         short: 'PAS' },
+  unoVsUno:    { label: '1 vs 1',       short: '1v1' },
+  balonParado: { label: 'Balón parado', short: 'ABP' },
+};
 
 export const TACTICAL_MOMENTS = [
   { id: 'ABP',  label: 'ABP',  name: 'Balón Parado',         color: '#22c55e', zone: { x0: 0.68, x1: 1, y0: 0, y1: 1 } },
@@ -18,7 +29,7 @@ export const TACTICAL_MOMENTS = [
   { id: 'T-DF', label: 'T-DF', name: 'Transición Defensiva', color: '#ec4899', zone: { x0: 0.2, x1: 0.82, y0: 0.08, y1: 0.92 } },
 ];
 
-export const RIVAL_THREAT_TAGS = ['Velocidad', 'Gol', '1v1', 'Balón parado'];
+export const RIVAL_THREAT_TAGS = ['Velocidad', 'Gol', '1v1', 'ABP', 'Peligro'];
 
 export const PLAYER_STATUS_META = {
   available: { label: 'Disponible',   short: 'OK',   color: '#10b981' },
@@ -198,75 +209,132 @@ export const DEFAULT_LINEUP_WEIGHTS = {
   traits: 0.20,
 };
 
+export function normalizePlayer(raw, teamId = DEFAULT_TEAM_ID) {
+  const clamp5 = (v, fb = 3) => Math.max(1, Math.min(5, Math.round(Number(v) || fb)));
+  const pPos = F7_POSITIONS.includes(raw?.primaryPos || raw?.primarySlot)
+    ? (raw.primaryPos || raw.primarySlot)
+    : 'C';
+  const sec = Array.isArray(raw?.secondaryPos)
+    ? raw.secondaryPos.filter((s) => F7_POSITIONS.includes(s) && s !== pPos)
+    : [];
+  const t = raw?.traits || {};
+  const skills = {
+    ritmo: clamp5(raw?.skills?.ritmo ?? Math.round((t.velocidad || 6) / 2)),
+    gol: clamp5(raw?.skills?.gol ?? Math.round((t.finalizacion || 6) / 2)),
+    defensa: clamp5(raw?.skills?.defensa ?? Math.round((t.intensidad_def || 6) / 2)),
+    pase: clamp5(raw?.skills?.pase ?? Math.round((t.salida || 6) / 2)),
+    unoVsUno: clamp5(raw?.skills?.unoVsUno ?? Math.round(((t.velocidad || 6) + (t.vision || 6)) / 4)),
+    balonParado: clamp5(raw?.skills?.balonParado ?? Math.round((t.balon_parado || 6) / 2)),
+  };
+  const dorsal = Number(raw?.dorsal ?? raw?.number) || 1;
+  const available = raw?.available !== undefined
+    ? Boolean(raw.available)
+    : raw?.status !== 'injured' && raw?.status !== 'red_card' && raw?.status !== 'blue_card';
+  const status = raw?.status || (available ? 'available' : 'injured');
+
+  return stampEntity(
+    {
+      id: raw?.id || `p_${Math.random().toString(36).slice(2, 10)}`,
+      name: String(raw?.name || 'Jugador').trim().slice(0, 24),
+      dorsal,
+      number: dorsal,
+      available,
+      status,
+      primaryPos: pPos,
+      primarySlot: pPos,
+      secondaryPos: sec,
+      isGK: pPos === 'P',
+      skills,
+      traits: {
+        finalizacion: skills.gol * 2,
+        balon_parado: skills.balonParado * 2,
+        intensidad_def: skills.defensa * 2,
+        salida: skills.pase * 2,
+        velocidad: skills.ritmo * 2,
+        juego_aereo: t.juego_aereo || 6,
+        vision: Math.max(4, Math.min(10, Math.round((skills.pase + skills.unoVsUno)))),
+      },
+    },
+    raw?.team_id || teamId
+  );
+}
+
+export function buildMatrixFromPlayers(players, existingMatrix = {}) {
+  const matrix = {};
+  (players || []).forEach((p) => {
+    const prev = existingMatrix?.[p.id] || {};
+    const row = {};
+    F7_POSITIONS.forEach((pos) => {
+      if (prev[pos] !== undefined) {
+        row[pos] = Number(prev[pos]) || 5;
+      } else if (pos === p.primaryPos) {
+        row[pos] = 9;
+      } else if ((p.secondaryPos || []).includes(pos)) {
+        row[pos] = 7;
+      } else {
+        row[pos] = p.primaryPos === 'P' ? 2 : 4;
+      }
+    });
+    matrix[p.id] = row;
+  });
+  return matrix;
+}
+
 export function createSeedPlayers(teamId = DEFAULT_TEAM_ID) {
   const raw = [
     {
-      id: 'p_akon', name: 'Akon', number: 1, primarySlot: 'P', isGK: true,
-      traits: { finalizacion: 2, balon_parado: 5, intensidad_def: 7, salida: 8, velocidad: 6, juego_aereo: 8, vision: 7 },
+      id: 'p_akon', name: 'Akon', dorsal: 1, primaryPos: 'P', secondaryPos: [],
+      skills: { ritmo: 3, gol: 1, defensa: 4, pase: 4, unoVsUno: 2, balonParado: 3 },
       apt: { P: 10, DI: 2, C: 3, DD: 2, EI: 2, ED: 2, DC: 1 },
     },
     {
-      id: 'p_pepe', name: 'Pepe', number: 4, primarySlot: 'C', isGK: false,
-      traits: { finalizacion: 4, balon_parado: 6, intensidad_def: 9, salida: 8, velocidad: 6, juego_aereo: 9, vision: 7 },
+      id: 'p_pepe', name: 'Pepe', dorsal: 4, primaryPos: 'C', secondaryPos: ['DI', 'DD'],
+      skills: { ritmo: 3, gol: 2, defensa: 5, pase: 4, unoVsUno: 3, balonParado: 3 },
       apt: { P: 3, DI: 7, C: 10, DD: 7, EI: 4, ED: 4, DC: 4 },
     },
     {
-      id: 'p_dani', name: 'Dani', number: 3, primarySlot: 'DI', isGK: false,
-      traits: { finalizacion: 5, balon_parado: 8, intensidad_def: 8, salida: 8, velocidad: 8, juego_aereo: 6, vision: 8 },
+      id: 'p_dani', name: 'Dani', dorsal: 3, primaryPos: 'DI', secondaryPos: ['EI', 'C'],
+      skills: { ritmo: 4, gol: 3, defensa: 4, pase: 4, unoVsUno: 3, balonParado: 4 },
       apt: { P: 1, DI: 10, C: 6, DD: 6, EI: 8, ED: 5, DC: 4 },
     },
     {
-      id: 'p_mael', name: 'Mael', number: 2, primarySlot: 'DD', isGK: false,
-      traits: { finalizacion: 5, balon_parado: 5, intensidad_def: 9, salida: 7, velocidad: 8, juego_aereo: 7, vision: 6 },
+      id: 'p_mael', name: 'Mael', dorsal: 2, primaryPos: 'DD', secondaryPos: ['ED', 'C'],
+      skills: { ritmo: 4, gol: 2, defensa: 5, pase: 4, unoVsUno: 3, balonParado: 3 },
       apt: { P: 1, DI: 6, C: 7, DD: 10, EI: 5, ED: 7, DC: 4 },
     },
     {
-      id: 'p_luc', name: 'Luc', number: 9, primarySlot: 'DC', isGK: false,
-      traits: { finalizacion: 9, balon_parado: 6, intensidad_def: 6, salida: 7, velocidad: 7, juego_aereo: 9, vision: 8 },
+      id: 'p_luc', name: 'Luc', dorsal: 9, primaryPos: 'DC', secondaryPos: ['EI', 'ED'],
+      skills: { ritmo: 4, gol: 5, defensa: 3, pase: 3, unoVsUno: 4, balonParado: 3 },
       apt: { P: 1, DI: 3, C: 6, DD: 3, EI: 7, ED: 7, DC: 10 },
     },
     {
-      id: 'p_jairo', name: 'Jairo', number: 11, primarySlot: 'EI', isGK: false,
-      traits: { finalizacion: 9, balon_parado: 9, intensidad_def: 7, salida: 8, velocidad: 9, juego_aereo: 6, vision: 8 },
+      id: 'p_jairo', name: 'Jairo', dorsal: 11, primaryPos: 'EI', secondaryPos: ['DC', 'ED'],
+      skills: { ritmo: 5, gol: 4, defensa: 3, pase: 4, unoVsUno: 5, balonParado: 5 },
       apt: { P: 1, DI: 5, C: 4, DD: 4, EI: 10, ED: 8, DC: 9 },
     },
     {
-      id: 'p_enzo', name: 'Enzo', number: 7, primarySlot: 'ED', isGK: false,
-      traits: { finalizacion: 8, balon_parado: 7, intensidad_def: 7, salida: 7, velocidad: 9, juego_aereo: 6, vision: 7 },
+      id: 'p_enzo', name: 'Enzo', dorsal: 7, primaryPos: 'ED', secondaryPos: ['EI', 'DC'],
+      skills: { ritmo: 5, gol: 4, defensa: 3, pase: 3, unoVsUno: 4, balonParado: 4 },
       apt: { P: 1, DI: 4, C: 4, DD: 6, EI: 8, ED: 10, DC: 8 },
     },
     {
-      id: 'p_nelson', name: 'Nelson', number: 10, primarySlot: 'C', isGK: false,
-      traits: { finalizacion: 7, balon_parado: 8, intensidad_def: 7, salida: 9, velocidad: 6, juego_aereo: 7, vision: 9 },
+      id: 'p_nelson', name: 'Nelson', dorsal: 10, primaryPos: 'C', secondaryPos: ['DC', 'EI'],
+      skills: { ritmo: 3, gol: 3, defensa: 4, pase: 5, unoVsUno: 4, balonParado: 4 },
       apt: { P: 2, DI: 6, C: 9, DD: 6, EI: 7, ED: 7, DC: 7 },
     },
     {
-      id: 'p_fructu', name: 'Fructu', number: 6, primarySlot: 'DI', isGK: false,
-      traits: { finalizacion: 5, balon_parado: 6, intensidad_def: 8, salida: 7, velocidad: 7, juego_aereo: 7, vision: 6 },
+      id: 'p_fructu', name: 'Fructu', dorsal: 6, primaryPos: 'DI', secondaryPos: ['DD', 'C'],
+      skills: { ritmo: 4, gol: 2, defensa: 4, pase: 4, unoVsUno: 3, balonParado: 3 },
       apt: { P: 2, DI: 9, C: 7, DD: 8, EI: 6, ED: 5, DC: 4 },
     },
     {
-      id: 'p_montes', name: 'Montes', number: 8, primarySlot: 'ED', isGK: false,
-      traits: { finalizacion: 8, balon_parado: 7, intensidad_def: 6, salida: 7, velocidad: 9, juego_aereo: 5, vision: 7 },
+      id: 'p_montes', name: 'Montes', dorsal: 8, primaryPos: 'ED', secondaryPos: ['EI', 'DC'],
+      skills: { ritmo: 5, gol: 4, defensa: 3, pase: 3, unoVsUno: 4, balonParado: 3 },
       apt: { P: 1, DI: 4, C: 5, DD: 5, EI: 9, ED: 9, DC: 8 },
     },
   ];
 
-  const players = raw.map((p) =>
-    stampEntity(
-      {
-        id: p.id,
-        name: p.name,
-        number: p.number,
-        primarySlot: p.primarySlot,
-        isGK: p.isGK,
-        status: 'available', // 'available' | 'benched' | 'injured' | 'blue_card' | 'red_card'
-        traits: p.traits,
-      },
-      teamId
-    )
-  );
-
+  const players = raw.map((p) => normalizePlayer({ ...p, available: true, status: 'available' }, teamId));
   const matrix = {};
   raw.forEach((p) => {
     matrix[p.id] = { ...p.apt };

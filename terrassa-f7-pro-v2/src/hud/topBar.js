@@ -1,7 +1,7 @@
 /**
- * Barra superior v2.2 — fiel al boceto vertical permanente:
- *   Izquierda: Selector esquema propio + ojo (`teamVisible`) + indicador de parte/modo (`1, 2, 3, 4, P`)
- *   Centro:    `TERRASSA [X]-[Y] [RIVAL]` (clic para sumar/restar/anular gol) + Play/Pausa + `00:00` + Reinicio parte
+ * Barra superior v2.3:
+ *   Izquierda: Selector esquema propio + ojo (`teamVisible`) + badge (`1, 2, 3, 4, P`)
+ *   Centro:    `LOCAL X-Y RIVAL` + Play/Pausa + `00:00` + Reinicio
  *   Derecha:   `RIVAL` + selector esquema rival + ojo (`rivalVisible`)
  */
 
@@ -42,7 +42,6 @@ export function renderTopBar(container, store) {
 
   container.innerHTML = `
     <div class="topbar-shell">
-      <!-- Izquierda: Estrategia propia + Ojo + Indicador 1/2/3/4/P -->
       <div class="topbar-left">
         <div class="topbar-pill formation-pill">
           <select class="topbar-select" data-team-formation aria-label="Esquema de nuestro equipo">${teamFormOpts}</select>
@@ -68,9 +67,8 @@ export function renderTopBar(container, store) {
         </button>
       </div>
 
-      <!-- Centro: Tiempo y marcador -->
       <div class="topbar-center">
-        <div class="topbar-score-bar">
+        <div class="topbar-score-bar ${state.match.testMode ? 'is-test-mode' : ''}">
           <button
             type="button"
             class="score-tap-btn"
@@ -109,7 +107,6 @@ export function renderTopBar(container, store) {
         </div>
       </div>
 
-      <!-- Derecha: Selector estrategia rival + Ojo -->
       <div class="topbar-right">
         <div class="topbar-pill formation-pill rival-pill">
           <span class="rival-lbl">RIVAL</span>

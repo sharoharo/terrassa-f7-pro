@@ -1,12 +1,21 @@
 /**
  * Adaptador de persistencia Local-First sobre IndexedDB (con respaldo en localStorage).
- * Todas las entidades llevan `id` (UUID), `team_id` y `updated_at` para permitir
- * conectar Supabase (Auth + RLS + JSONB) en Fase 2 sin tocar la UI.
+ * DB v2 con stores separados:
+ *   - matches:         partidos
+ *   - players:         plantilla persistente (NO se borra al resetear partidos)
+ *   - matchTelemetry:  telemetría táctica y de voz por partido
+ *   - playbook:        biblioteca conceptual de jugadas
+ *   - meta:            metadatos (activeMatchId, audioPrefs, etc.)
+ *
+ * Todas las entidades llevan `id` (UUID), `team_id` y `updated_at` para futura
+ * sincronización con Supabase (Auth + RLS + JSONB).
  */
 
 const DB_NAME = 'terrassa_f7_pro_v2_db';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 const STORE_MATCHES = 'matches';
+const STORE_PLAYERS = 'players';
+const STORE_TELEMETRY = 'matchTelemetry';
 const STORE_PLAYBOOK = 'playbook';
 const STORE_META = 'meta';
 
@@ -23,6 +32,12 @@ function openDatabase() {
       const db = req.result;
       if (!db.objectStoreNames.contains(STORE_MATCHES)) {
         db.createObjectStore(STORE_MATCHES, { keyPath: 'id' });
+      }
+      if (!db.objectStoreNames.contains(STORE_PLAYERS)) {
+        db.createObjectStore(STORE_PLAYERS, { keyPath: 'id' });
+      }
+      if (!db.objectStoreNames.contains(STORE_TELEMETRY)) {
+        db.createObjectStore(STORE_TELEMETRY, { keyPath: 'id' });
       }
       if (!db.objectStoreNames.contains(STORE_PLAYBOOK)) {
         db.createObjectStore(STORE_PLAYBOOK, { keyPath: 'id' });
@@ -49,9 +64,16 @@ function txPromise(db, storeName, mode, op) {
 function readFallback() {
   try {
     const raw = localStorage.getItem(FALLBACK_KEY);
-    return raw ? JSON.parse(raw) : { matches: {}, playbook: {}, meta: {} };
+    const parsed = raw ? JSON.parse(raw) : {};
+    return {
+      matches: parsed.matches || {},
+      players: parsed.players || {},
+      matchTelemetry: parsed.matchTelemetry || {},
+      playbook: parsed.playbook || {},
+      meta: parsed.meta || {},
+    };
   } catch {
-    return { matches: {}, playbook: {}, meta: {} };
+    return { matches: {}, players: {}, matchTelemetry: {}, playbook: {}, meta: {} };
   }
 }
 
@@ -80,6 +102,7 @@ export class StorageAdapter {
     return this.driver;
   }
 
+  // ---- Matches ----
   async saveMatch(matchDoc) {
     if (!matchDoc || !matchDoc.id) return null;
     const stamped = { ...matchDoc, updated_at: new Date().toISOString() };
@@ -131,6 +154,93 @@ export class StorageAdapter {
     }
   }
 
+  // ---- Persistent Players Store (never wiped on match reset) ----
+  async savePlayers(players) {
+    const list = Array.isArray(players) ? players : [];
+    const now = new Date().toISOString();
+    if (this.db) {
+      const tx = this.db.transaction(STORE_PLAYERS, 'readwrite');
+      const store = tx.objectStore(STORE_PLAYERS);
+      store.clear();
+      list.forEach((p) => {
+        if (!p?.id) return;
+        store.put({ ...p, updated_at: p.updated_at || now });
+      });
+      await new Promise((resolve, reject) => {
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      });
+    } else {
+      const fb = readFallback();
+      fb.players = {};
+      list.forEach((p) => {
+        if (p?.id) fb.players[p.id] = { ...p, updated_at: p.updated_at || now };
+      });
+      writeFallback(fb);
+    }
+  }
+
+  async loadPlayers() {
+    if (this.db) {
+      const items = await txPromise(this.db, STORE_PLAYERS, 'readonly', (s) => s.getAll());
+      return Array.isArray(items) ? items : [];
+    }
+    return Object.values(readFallback().players || {});
+  }
+
+  // ---- Match Telemetry Store ----
+  async addTelemetryEvent(event) {
+    if (!event?.id) return null;
+    const stamped = { ...event, timestamp: event.timestamp || new Date().toISOString() };
+    if (this.db) {
+      await txPromise(this.db, STORE_TELEMETRY, 'readwrite', (s) => s.put(stamped));
+    } else {
+      const fb = readFallback();
+      fb.matchTelemetry[stamped.id] = stamped;
+      writeFallback(fb);
+    }
+    return stamped;
+  }
+
+  async loadTelemetry(matchId = null) {
+    let items = [];
+    if (this.db) {
+      items = (await txPromise(this.db, STORE_TELEMETRY, 'readonly', (s) => s.getAll())) || [];
+    } else {
+      items = Object.values(readFallback().matchTelemetry || {});
+    }
+    const filtered = matchId ? items.filter((e) => e.matchId === matchId) : items;
+    return filtered.sort((a, b) => String(a.timestamp).localeCompare(String(b.timestamp)));
+  }
+
+  async clearTelemetry(matchId = null) {
+    if (this.db) {
+      if (!matchId) {
+        await txPromise(this.db, STORE_TELEMETRY, 'readwrite', (s) => s.clear());
+        return;
+      }
+      const all = await this.loadTelemetry(matchId);
+      const tx = this.db.transaction(STORE_TELEMETRY, 'readwrite');
+      const s = tx.objectStore(STORE_TELEMETRY);
+      all.forEach((ev) => s.delete(ev.id));
+      await new Promise((resolve, reject) => {
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      });
+    } else {
+      const fb = readFallback();
+      if (!matchId) {
+        fb.matchTelemetry = {};
+      } else {
+        Object.keys(fb.matchTelemetry).forEach((k) => {
+          if (fb.matchTelemetry[k]?.matchId === matchId) delete fb.matchTelemetry[k];
+        });
+      }
+      writeFallback(fb);
+    }
+  }
+
+  // ---- Playbook ----
   async savePlaybook(plays) {
     if (this.db) {
       const tx = this.db.transaction(STORE_PLAYBOOK, 'readwrite');
@@ -161,6 +271,7 @@ export class StorageAdapter {
     return Object.values(readFallback().playbook || {});
   }
 
+  // ---- Meta ----
   async setMeta(key, value) {
     if (this.db) {
       await txPromise(this.db, STORE_META, 'readwrite', (s) => s.put({ key, value }));
@@ -179,10 +290,17 @@ export class StorageAdapter {
     return readFallback().meta[key] ?? null;
   }
 
+  async clearMatchOnly(matchId = null) {
+    await this.clearTelemetry(matchId);
+    if (matchId) await this.deleteMatch(matchId);
+  }
+
   async clearAll() {
     if (this.db) {
-      const tx = this.db.transaction([STORE_MATCHES, STORE_PLAYBOOK, STORE_META], 'readwrite');
+      const tx = this.db.transaction([STORE_MATCHES, STORE_PLAYERS, STORE_TELEMETRY, STORE_PLAYBOOK, STORE_META], 'readwrite');
       tx.objectStore(STORE_MATCHES).clear();
+      tx.objectStore(STORE_PLAYERS).clear();
+      tx.objectStore(STORE_TELEMETRY).clear();
       tx.objectStore(STORE_PLAYBOOK).clear();
       tx.objectStore(STORE_META).clear();
       await new Promise((resolve, reject) => {
@@ -194,19 +312,82 @@ export class StorageAdapter {
     }
   }
 
-  /** Exporta un paquete JSON compatible con partidos + biblioteca (y futura migración Supabase). */
-  buildExportBundle(matchDoc, playbook) {
+  // ---- JSON Export / Import Helpers ----
+  buildExportBundle(matchDoc, playbook, players = null, telemetry = null) {
     return JSON.stringify(
       {
         schema: 'terrassa-f7-pro/v2',
         exported_at: new Date().toISOString(),
         team_id: matchDoc.team_id,
         match: matchDoc,
+        players: players || matchDoc.players || [],
         playbook,
+        matchTelemetry: telemetry || [],
       },
       null,
       2
     );
+  }
+
+  buildPlayersExportJSON(players, teamId) {
+    return JSON.stringify(
+      {
+        schema: 'terrassa-f7-players/v1',
+        exported_at: new Date().toISOString(),
+        team_id: teamId,
+        players: players || [],
+      },
+      null,
+      2
+    );
+  }
+
+  parsePlayersImportJSON(rawString) {
+    const parsed = JSON.parse(rawString);
+    const list = Array.isArray(parsed)
+      ? parsed
+      : Array.isArray(parsed?.players)
+        ? parsed.players
+        : Array.isArray(parsed?.match?.players)
+          ? parsed.match.players
+          : null;
+    if (!list) throw new Error('JSON de plantilla no válido.');
+    return list;
+  }
+
+  buildRivalExportJSON(rival) {
+    return JSON.stringify(
+      {
+        schema: 'terrassa-f7-rival/v1',
+        exported_at: new Date().toISOString(),
+        rival: {
+          name: rival?.name || 'RIVAL',
+          color: rival?.color || '#0ea5e9',
+          formation: rival?.formation || '2-3-1',
+          style: rival?.style || { block: 'mid', buildUp: 'short', transitions: 'fast' },
+          threats: Array.isArray(rival?.threats) ? rival.threats : [],
+        },
+      },
+      null,
+      2
+    );
+  }
+
+  parseRivalImportJSON(rawString) {
+    const parsed = JSON.parse(rawString);
+    const r = parsed?.rival || (parsed?.name && parsed?.formation ? parsed : null);
+    if (!r) throw new Error('JSON de rival no válido.');
+    return {
+      name: String(r.name || 'RIVAL').slice(0, 28),
+      color: String(r.color || '#0ea5e9'),
+      formation: String(r.formation || '2-3-1'),
+      style: {
+        block: ['high', 'mid', 'low'].includes(r.style?.block) ? r.style.block : 'mid',
+        buildUp: ['short', 'direct', 'wide'].includes(r.style?.buildUp) ? r.style.buildUp : 'short',
+        transitions: ['fast', 'controlled'].includes(r.style?.transitions) ? r.style.transitions : 'fast',
+      },
+      threats: Array.isArray(r.threats) ? r.threats : [],
+    };
   }
 
   parseImportBundle(rawString) {
@@ -214,11 +395,13 @@ export class StorageAdapter {
     if (parsed?.schema === 'terrassa-f7-pro/v2' && parsed.match) {
       return {
         match: parsed.match,
+        players: Array.isArray(parsed.players) ? parsed.players : parsed.match.players || null,
         playbook: Array.isArray(parsed.playbook) ? parsed.playbook : null,
+        telemetry: Array.isArray(parsed.matchTelemetry) ? parsed.matchTelemetry : null,
       };
     }
     if (parsed?.match && parsed?.parts) {
-      return { match: parsed, playbook: null };
+      return { match: parsed, players: parsed.players || null, playbook: null, telemetry: null };
     }
     throw new Error('Archivo JSON no compatible con Terrassa F7 Pro v2.');
   }

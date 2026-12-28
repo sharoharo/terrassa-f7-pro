@@ -1,9 +1,9 @@
 /**
- * Service Worker de Terrassa F7 Pro (Sideline Tablet v2.2).
+ * Service Worker de Terrassa F7 Pro (Sideline Tablet v2.3).
  * Estrategia cache-first del app shell para funcionamiento 100% offline a pie de campo.
  */
 
-const CACHE_NAME = 'terrassa-f7-pro-v2.2-shell-v1';
+const CACHE_NAME = 'terrassa-f7-pro-v2.3-shell-v1';
 
 const APP_SHELL = [
   '../',
@@ -16,6 +16,10 @@ const APP_SHELL = [
   '../src/utils/exportPng.js',
   '../src/data/defaults.js',
   '../src/services/storageAdapter.js',
+  '../src/services/matchAutomations.js',
+  '../src/services/tacticalMetrics.js',
+  '../src/services/voiceNormalizer.js',
+  '../src/services/speechTemplates.js',
   '../src/services/voiceCoach.js',
   '../src/services/voiceCommands.js',
   '../src/engines/lineupEngine.js',
@@ -65,7 +69,6 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) {
-    // External fonts: network-first with silent cache fallback
     event.respondWith(
       fetch(request)
         .then((res) => {
@@ -78,7 +81,6 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // App shell: stale-while-revalidate for instant sideline launch + fresh updates
   event.respondWith(
     caches.match(request).then((cached) => {
       const networkFetch = fetch(request)

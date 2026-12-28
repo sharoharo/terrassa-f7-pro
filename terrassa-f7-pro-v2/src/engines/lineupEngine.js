@@ -1,64 +1,103 @@
 /**
- * Motor puro de alineaciones (sin cajas negras).
- * Cruza:
- *   - aptitudes por posición (matrix[playerId][slot])
- *   - rasgos/actitudes del jugador (traits)
- *   - equidad de partes/minutos jugados (history)
- *   - normativa de competición (competitionRules)
- *
- * Devuelve { starters, bench, warnings, rationale }.
+ * Motor puro de alineaciones (sin cajas negras) — Terrassa F7 Pro v2.3.
+ * Prioridad estricta tanto en generación como en relevos por tarjeta azul/lesión:
+ *   1) Mínimo de 2 partes (equidad / urgencia reglamentaria)
+ *   2) Posición principal (`primaryPos`)
+ *   3) Posición secundaria (`secondaryPos[]`)
+ *   4) Habilidad clave de la posición (`skills` 1–5)
  */
 
 import { FORMATIONS, DEFAULT_LINEUP_WEIGHTS } from '../data/defaults.js';
 
-const SLOT_TRAIT_PROFILES = {
-  P:  { salida: 0.4, juego_aereo: 0.35, vision: 0.25 },
-  C:  { intensidad_def: 0.35, salida: 0.3, juego_aereo: 0.2, vision: 0.15 },
-  DI: { intensidad_def: 0.35, velocidad: 0.25, salida: 0.25, balon_parado: 0.15 },
-  DD: { intensidad_def: 0.35, velocidad: 0.25, salida: 0.25, juego_aereo: 0.15 },
-  EI: { velocidad: 0.35, finalizacion: 0.25, balon_parado: 0.2, vision: 0.2 },
-  ED: { velocidad: 0.35, finalizacion: 0.3, salida: 0.15, vision: 0.2 },
-  DC: { finalizacion: 0.4, juego_aereo: 0.25, intensidad_def: 0.15, velocidad: 0.2 },
+export const POSITION_KEY_SKILL = {
+  P:  ['defensa', 'pase'],
+  C:  ['defensa', 'pase'],
+  DI: ['defensa', 'ritmo'],
+  DD: ['defensa', 'ritmo'],
+  EI: ['ritmo', 'unoVsUno'],
+  ED: ['ritmo', 'unoVsUno'],
+  DC: ['gol', 'unoVsUno'],
 };
 
-function computeTraitScore(player, slot) {
-  const weights = SLOT_TRAIT_PROFILES[slot] || SLOT_TRAIT_PROFILES.C;
-  let total = 0;
-  let wSum = 0;
-  Object.entries(weights).forEach(([trait, w]) => {
-    total += (Number(player.traits?.[trait]) || 5) * w;
-    wSum += w;
-  });
-  return wSum > 0 ? total / wSum : 5;
+function clampSkill(val, fallback = 3) {
+  const n = Number(val);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(1, Math.min(5, Math.round(n)));
 }
 
-export function scorePlayerForSlot({ player, matrix, slot, playedCount = 0, benchedLast = false, weights = DEFAULT_LINEUP_WEIGHTS }) {
-  const apt = Number(matrix?.[player.id]?.[slot]) || 4; // 1..10
-  const trait = computeTraitScore(player, slot);         // 1..10
-  const fairness = Math.max(1, 10 - playedCount * 2.3) + (benchedLast ? 3.2 : 0);
+export function getPlayerKeySkillScore(player, slot) {
+  const keys = POSITION_KEY_SKILL[slot] || ['pase', 'defensa'];
+  if (player?.skills) {
+    const vals = keys.map((k) => clampSkill(player.skills[k], 3));
+    const avg = vals.reduce((a, b) => a + b, 0) / vals.length; // 1..5
+    const abpBonus = clampSkill(player.skills.balonParado, 3) >= 4 ? 0.25 : 0;
+    return Math.min(5, Math.round((avg + abpBonus) * 10) / 10);
+  }
+  // Fallback legacy traits (1..10 -> 1..5)
+  const t = player?.traits || {};
+  const map = {
+    ritmo: (t.velocidad || 6) / 2,
+    gol: (t.finalizacion || 6) / 2,
+    defensa: (t.intensidad_def || 6) / 2,
+    pase: (t.salida || 6) / 2,
+    unoVsUno: ((t.velocidad || 6) + (t.vision || 6)) / 4,
+    balonParado: (t.balon_parado || 6) / 2,
+  };
+  const vals = keys.map((k) => map[k] || 3);
+  return Math.round((vals.reduce((a, b) => a + b, 0) / vals.length) * 10) / 10;
+}
 
+export function getPositionMatchRank(player, slot) {
+  const pPos = player?.primaryPos || player?.primarySlot || '';
+  const sec = Array.isArray(player?.secondaryPos) ? player.secondaryPos : [];
+  if (pPos === slot) return 2; // exact primaryPos
+  if (sec.includes(slot)) return 1; // secondaryPos
+  return 0;
+}
+
+export function scorePlayerForSlot({
+  player,
+  matrix,
+  slot,
+  playedCount = 0,
+  benchedLast = false,
+  weights = DEFAULT_LINEUP_WEIGHTS,
+}) {
+  const posRank = getPositionMatchRank(player, slot); // 2 | 1 | 0
+  const keySkill = getPlayerKeySkillScore(player, slot); // 1..5
+  const apt = Number(matrix?.[player.id]?.[slot]) || (posRank === 2 ? 9 : posRank === 1 ? 7 : 4);
+  const fairness = Math.max(1, 10 - playedCount * 2.3) + (benchedLast ? 2.8 : 0);
+
+  // Explicit strict hierarchy weighting:
+  //   primaryPos (+14), secondaryPos (+7), keySkill (1..5 -> up to +5), fairness/apt tiebreak
+  const posBonus = posRank === 2 ? 14 : posRank === 1 ? 7 : 0;
   const total =
-    apt * (weights.aptitude ?? 0.45) +
-    fairness * (weights.fairness ?? 0.35) +
-    trait * (weights.traits ?? 0.20);
+    posBonus +
+    keySkill * 1.15 +
+    apt * (weights.aptitude ?? 0.35) +
+    fairness * (weights.fairness ?? 0.35);
 
   return {
     total: Math.round(total * 100) / 100,
+    posRank,
+    keySkill,
     apt,
-    trait: Math.round(trait * 10) / 10,
+    trait: keySkill,
     fairness: Math.round(fairness * 10) / 10,
   };
 }
 
 export function isPlayerSelectable(player, rules) {
   if (!player) return false;
+  if (player.available === false) return false;
   if (player.status === 'injured' || player.status === 'red_card') return false;
   if (player.status === 'blue_card' && rules?.blueCard?.locksRestOfMatch !== false) return false;
   return true;
 }
 
 /**
- * Genera una alineación óptima y explicable para un tramo dado.
+ * Genera una alineación óptima y explicable para un tramo dado:
+ * 1) mínimo 2 partes, 2) primaryPos, 3) secondaryPos, 4) habilidad clave.
  */
 export function generateLineup({
   players,
@@ -81,10 +120,8 @@ export function generateLineup({
 
   const playedCounts = history.playedCounts || {};
   const lastBenchedSet = new Set(history.lastBenchedIds || []);
-
-  // Must-play urgency: players falling behind minPeriodsPerPlayer in remaining periods
   const remainingPeriods = Math.max(1, (rules?.periodsCount || 4) - periodIndex);
-  const minReq = Number(rules?.minPeriodsPerPlayer || 0);
+  const minReq = Number(rules?.minPeriodsPerPlayer ?? 2);
 
   const chosenIds = new Set();
   const starters = {};
@@ -101,7 +138,8 @@ export function generateLineup({
       .map((p) => {
         const played = Number(playedCounts[p.id] || 0);
         const need = Math.max(0, minReq - played);
-        const urgencyBoost = need >= remainingPeriods ? 6.0 : need > 0 ? 1.8 : 0;
+        // Priority #1: min periods (strictly dominates position bonuses when player is falling behind)
+        const minTier = need >= remainingPeriods ? 3 : need > 0 ? 2 : 0;
         const score = scorePlayerForSlot({
           player: p,
           matrix,
@@ -112,18 +150,31 @@ export function generateLineup({
         });
         return {
           player: p,
-          score: { ...score, total: score.total + urgencyBoost, urgencyBoost },
+          need,
+          minTier,
+          score,
         };
       })
-      .sort((a, b) => b.score.total - a.score.total);
+      .sort((a, b) => {
+        // 1) Mínimo de 2 partes (urgencia)
+        if (b.minTier !== a.minTier) return b.minTier - a.minTier;
+        if (b.need !== a.need) return b.need - a.need;
+        // 2) primaryPos (2) > secondaryPos (1) > other (0)
+        if (b.score.posRank !== a.score.posRank) return b.score.posRank - a.score.posRank;
+        // 3) Habilidad clave de la posición (1..5)
+        if (b.score.keySkill !== a.score.keySkill) return b.score.keySkill - a.score.keySkill;
+        // 4) Tiebreak por equidad / aptitud
+        return b.score.total - a.score.total;
+      });
 
     if (candidates.length > 0) {
       const pick = candidates[0];
       chosenIds.add(pick.player.id);
       starters[slot] = pick.player.id;
-      const reasonParts = [`apt ${pick.score.apt}`];
-      if (pick.score.urgencyBoost >= 6) reasonParts.push('mín. partes');
-      else if (lastBenchedSet.has(pick.player.id)) reasonParts.push('descanso previo');
+      const posTxt = pick.score.posRank === 2 ? 'pos.1ª' : pick.score.posRank === 1 ? 'pos.2ª' : 'poliv.';
+      const reasonParts = [posTxt, `hab ${pick.score.keySkill}/5`];
+      if (pick.minTier >= 3) reasonParts.push('urg. mín. 2p');
+      else if (pick.need > 0) reasonParts.push(`faltan ${pick.need}p`);
       rationale.push(`${slot}: ${pick.player.name} (${reasonParts.join(', ')})`);
     } else {
       starters[slot] = null;
@@ -134,7 +185,6 @@ export function generateLineup({
     .filter((p) => !chosenIds.has(p.id))
     .map((p) => p.id);
 
-  // Check if any player left on bench cannot reach minPeriodsPerPlayer
   if (minReq > 0) {
     const periodsAfterThis = Math.max(0, (rules?.periodsCount || 4) - (periodIndex + 1));
     bench.forEach((pid) => {
@@ -152,30 +202,51 @@ export function generateLineup({
 
 /**
  * Sugiere en 1 toque el mejor suplente ante Tarjeta Azul o Lesión.
+ * Prioridad estricta:
+ *   1) Mínimo de 2 partes, 2) primaryPos, 3) secondaryPos, 4) habilidad clave.
  */
-export function suggestBlueCardReplacement({ lockedPlayerId, slot, benchIds, players, matrix, history = {}, weights = DEFAULT_LINEUP_WEIGHTS }) {
+export function suggestBlueCardReplacement({
+  lockedPlayerId,
+  slot,
+  benchIds,
+  players,
+  matrix,
+  history = {},
+  rules = { minPeriodsPerPlayer: 2 },
+  weights = DEFAULT_LINEUP_WEIGHTS,
+}) {
+  const minReq = Number(rules?.minPeriodsPerPlayer ?? 2);
   const candidates = (benchIds || [])
     .map((id) => players.find((p) => p.id === id))
-    .filter((p) => p && p.id !== lockedPlayerId && p.status === 'available')
+    .filter((p) => p && p.id !== lockedPlayerId && isPlayerSelectable(p, rules))
     .map((p) => {
+      const played = Number(history.playedCounts?.[p.id] || 0);
+      const need = Math.max(0, minReq - played);
       const score = scorePlayerForSlot({
         player: p,
         matrix,
-        slot: slot || p.primarySlot || 'C',
-        playedCount: Number(history.playedCounts?.[p.id] || 0),
+        slot: slot || p.primaryPos || p.primarySlot || 'C',
+        playedCount: played,
         benchedLast: false,
         weights,
       });
-      return { player: p, score };
+      return { player: p, played, need, score };
     })
-    .sort((a, b) => b.score.total - a.score.total);
+    .sort((a, b) => {
+      if (b.need !== a.need) return b.need - a.need;
+      if (b.score.posRank !== a.score.posRank) return b.score.posRank - a.score.posRank;
+      if (b.score.keySkill !== a.score.keySkill) return b.score.keySkill - a.score.keySkill;
+      return b.score.total - a.score.total;
+    });
 
   const best = candidates[0] || null;
+  const posLabel = best ? (best.score.posRank === 2 ? 'pos. principal' : best.score.posRank === 1 ? 'pos. secundaria' : 'polivalente') : '';
+  const needLabel = best?.need > 0 ? `necesita ${best.need}p · ` : '';
   return {
     suggestedPlayer: best?.player || null,
     rankedCandidates: candidates,
     reason: best
-      ? `Mejor aptitud para ${slot} (apt ${best.score.apt}/10 · rasgo ${best.score.trait})`
+      ? `Relevo óptimo en ${slot}: ${needLabel}${posLabel} · hab. clave ${best.score.keySkill}/5`
       : 'No hay suplentes disponibles en el banquillo.',
   };
 }
@@ -189,7 +260,7 @@ export function evaluateMatchWarnings({ parts, players, rules }) {
   const partList = ['part1', 'part2', 'part3', 'part4'];
 
   const counts = {};
-  players.forEach((p) => { counts[p.id] = 0; });
+  (players || []).forEach((p) => { counts[p.id] = 0; });
 
   partList.forEach((pid, idx) => {
     const part = parts?.[pid];
@@ -205,6 +276,8 @@ export function evaluateMatchWarnings({ parts, players, rules }) {
           if (part.blueCardOriginPart !== pid) {
             warnings.push(`P${idx + 1}: ${p.name} tiene tarjeta azul y está bloqueado.`);
           }
+        } else if (p.available === false) {
+          warnings.push(`P${idx + 1}: ${p.name} no está convocado/disponible.`);
         }
         seen.add(p.id);
       }
@@ -213,8 +286,8 @@ export function evaluateMatchWarnings({ parts, players, rules }) {
   });
 
   if (minReq > 0) {
-    players.forEach((p) => {
-      if (p.status === 'injured' || p.status === 'red_card') return;
+    (players || []).forEach((p) => {
+      if (p.available === false || p.status === 'injured' || p.status === 'red_card') return;
       if (p.status === 'blue_card' && rules?.blueCard?.locksRestOfMatch) return;
       if ((counts[p.id] || 0) < minReq) {
         warnings.push(`${p.name}: ${counts[p.id] || 0}/${minReq} partes planificadas (bajo mínimo).`);
