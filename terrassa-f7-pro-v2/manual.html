@@ -1,0 +1,488 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Manual Completo y Guía de Pruebas — Terrassa F7 Pro v2.4</title>
+  <style>
+    :root {
+      --bg: #0c1610;
+      --card: #122119;
+      --card-2: #16291f;
+      --border: rgba(255, 255, 255, 0.12);
+      --text: #eef6f0;
+      --muted: #a6beb0;
+      --green: #22c55e;
+      --amber: #facc15;
+      --red: #ef4444;
+      --sky: #38bdf8;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      background: linear-gradient(180deg, #0b1912 0%, #0d161b 100%);
+      color: var(--text);
+      line-height: 1.5;
+      padding: 18px 14px 48px;
+    }
+    .wrap { max-width: 880px; margin: 0 auto; }
+    .hero {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 20px 22px;
+      margin-bottom: 16px;
+    }
+    .badge {
+      display: inline-block;
+      background: rgba(34, 197, 94, 0.18);
+      border: 1px solid rgba(74, 222, 128, 0.55);
+      color: #86efac;
+      font-weight: 800;
+      font-size: 12px;
+      padding: 3px 10px;
+      border-radius: 999px;
+      margin-bottom: 8px;
+    }
+    h1 { margin: 0 0 6px; font-size: clamp(22px, 4vw, 30px); line-height: 1.2; }
+    h2 {
+      margin: 22px 0 10px;
+      font-size: 19px;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 6px;
+      color: #fde68a;
+    }
+    h3 { margin: 14px 0 6px; font-size: 15px; color: #bae6fd; }
+    p, li { font-size: 14px; color: var(--text); }
+    .muted { color: var(--muted); font-size: 13px; }
+    .toolbar {
+      position: sticky;
+      top: 10px;
+      z-index: 20;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      background: rgba(12, 22, 16, 0.94);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 10px 12px;
+      margin-bottom: 16px;
+      backdrop-filter: blur(10px);
+    }
+    .btn {
+      appearance: none;
+      border: 1px solid var(--border);
+      background: rgba(255, 255, 255, 0.08);
+      color: var(--text);
+      padding: 7px 12px;
+      border-radius: 999px;
+      font-size: 12.5px;
+      font-weight: 700;
+      cursor: pointer;
+      text-decoration: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+    .btn.primary { background: var(--green); color: #052e16; border-color: transparent; }
+    .btn.warn { border-color: rgba(250, 204, 21, 0.5); color: #fef08a; }
+    .progress-wrap {
+      flex: 1 1 160px;
+      min-width: 140px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--muted);
+    }
+    .bar {
+      flex: 1;
+      height: 8px;
+      background: rgba(255, 255, 255, 0.1);
+      border-radius: 999px;
+      overflow: hidden;
+    }
+    .bar > span {
+      display: block;
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, var(--green), var(--amber));
+      transition: width 0.2s ease;
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 14px 16px;
+      margin-bottom: 12px;
+    }
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+    }
+    .map-grid {
+      display: grid;
+      grid-template-columns: 1fr 1.6fr 1fr;
+      gap: 8px;
+      margin-top: 8px;
+    }
+    .map-box {
+      background: var(--card-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px;
+      font-size: 12.5px;
+    }
+    .map-box.span-full { grid-column: 1 / -1; text-align: center; }
+    .map-box.pitch {
+      border-color: rgba(74, 222, 128, 0.45);
+      background: rgba(22, 101, 52, 0.28);
+      text-align: center;
+    }
+    .map-box strong { color: #fef08a; display: block; margin-bottom: 3px; }
+    ul.checks { list-style: none; padding: 0; margin: 6px 0 0; display: flex; flex-direction: column; gap: 6px; }
+    ul.checks label {
+      display: flex;
+      align-items: flex-start;
+      gap: 9px;
+      padding: 7px 9px;
+      border-radius: 9px;
+      background: rgba(255, 255, 255, 0.035);
+      border: 1px solid rgba(255, 255, 255, 0.06);
+      cursor: pointer;
+      font-size: 13.5px;
+    }
+    ul.checks input[type="checkbox"] {
+      width: 17px;
+      height: 17px;
+      margin-top: 2px;
+      accent-color: var(--green);
+      flex-shrink: 0;
+    }
+    ul.checks input:checked + span {
+      color: var(--muted);
+      text-decoration: line-through;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+      margin-top: 8px;
+    }
+    th, td {
+      padding: 8px 9px;
+      text-align: left;
+      border-bottom: 1px solid var(--border);
+      vertical-align: top;
+    }
+    th { color: #fde68a; font-size: 12px; text-transform: uppercase; letter-spacing: 0.03em; }
+    code {
+      background: rgba(255, 255, 255, 0.09);
+      padding: 1px 5px;
+      border-radius: 5px;
+      font-size: 0.92em;
+      color: #fde68a;
+    }
+    .note-box {
+      border-left: 3px solid var(--sky);
+      background: rgba(56, 189, 248, 0.09);
+      padding: 9px 12px;
+      border-radius: 0 9px 9px 0;
+      font-size: 13px;
+      margin-top: 10px;
+    }
+    @media (max-width: 680px) {
+      .grid-2, .map-grid { grid-template-columns: 1fr; }
+    }
+    @media print {
+      @page { margin: 12mm; size: A4 portrait; }
+      body {
+        background: #ffffff !important;
+        color: #111827 !important;
+        padding: 0 !important;
+      }
+      .toolbar { display: none !important; }
+      .hero, .card, .map-box {
+        background: #ffffff !important;
+        border: 1px solid #cbd5e1 !important;
+        color: #111827 !important;
+        break-inside: avoid;
+      }
+      .map-box.pitch { background: #ecfdf5 !important; border-color: #16a34a !important; }
+      .badge { background: #dcfce7 !important; color: #14532d !important; border-color: #16a34a !important; }
+      h1, h2, h3, strong, .map-box strong, th { color: #0f172a !important; }
+      h2 { border-bottom-color: #94a3b8 !important; }
+      p, li, td, .muted { color: #1f2937 !important; }
+      code { background: #f1f5f9 !important; color: #0f172a !important; border: 1px solid #e2e8f0; }
+      ul.checks label { background: #f8fafc !important; border-color: #e2e8f0 !important; }
+      ul.checks input:checked + span { text-decoration: none !important; color: #1f2937 !important; }
+      .note-box { background: #eff6ff !important; border-left-color: #0284c7 !important; color: #1e293b !important; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header class="hero">
+      <span class="badge">Terrassa F7 Pro · v2.4</span>
+      <h1>Manual Completo y Guía de Pruebas</h1>
+      <p class="muted" style="margin:0;">
+        Referencia práctica de todas las funciones de la PWA <strong>Terrassa F7 Pro (Sideline Tablet v2.4)</strong> — 100 % offline-first, orientación vertical permanente, Wake Lock, Matriz P1–P4, animación de jugadas, alias de voz, histórico y Supabase opcional.
+      </p>
+      <div class="note-box">
+        <strong>Consejo antes de empezar:</strong> abre la app en Chrome (Android) o Safari (iPad/iPhone), comprueba que abajo a la izquierda aparece <code>v2.4</code> y pulsa <strong>Añadir a pantalla de inicio</strong> para usarla como app independiente offline.
+      </div>
+    </header>
+
+    <nav class="toolbar" aria-label="Acciones del manual">
+      <a class="btn primary" href="./index.html">← Abrir App</a>
+      <button type="button" class="btn" id="btn-print">Imprimir / Guardar PDF</button>
+      <button type="button" class="btn warn" id="btn-reset-checks">Reiniciar casillas</button>
+      <div class="progress-wrap">
+        <div class="bar"><span id="prog-fill"></span></div>
+        <span id="prog-text">0/0</span>
+      </div>
+    </nav>
+
+    <section class="card">
+      <h2 style="margin-top:0;">1. Mapa visual de la interfaz</h2>
+      <div class="map-grid">
+        <div class="map-box span-full">
+          <strong>Barra superior</strong>
+          Esquema propio + Ojo · Badge <code>1–4 / P</code> · Marcador <code>TERRASSA X-Y RIVAL</code> + Play/Pausa + <code>00:00</code> + Reinicio · Rival + Esquema + Ojo
+        </div>
+        <div class="map-box">
+          <strong>Rail izquierdo</strong>
+          1. Libreta (Notas <code>180°</code>)<br/>
+          2. Trazos: <code>Libre</code>, <code>Discont.</code>, <code>Curva</code>, <code>Flecha</code>, <code>Mover</code><br/>
+          3. Audio/Seguridad: <code>?</code>, Altavoz, Candado<br/>
+          4. Fases: <code>T-DF</code>, <code>DEF</code>, <code>T-OF</code>, <code>ATA</code>, <code>SAL</code>, <code>ABP</code>, <code>FASE</code>
+        </div>
+        <div class="map-box pitch">
+          <strong>Campo F7 vertical (capas z-index)</strong>
+          <code>z-1</code> SVG Campo vertical<br/>
+          <code>z-4</code> Overlays (Carriles, Presión, Red)<br/>
+          <code>z-8</code> Vectores editables por nodos<br/>
+          <code>z-12</code> Fichas, balón, conos y halos Peligro<br/>
+          <code>z-24</code> Popovers contextuales<br/>
+          <code>z-32</code> Panel de notas girado <code>180°</code>
+        </div>
+        <div class="map-box">
+          <strong>Rail derecho</strong>
+          1. <code>ASSISTANT</code> (alertas y métricas)<br/>
+          2. <code>Jugadas</code> y <code>Jugadores</code><br/>
+          3. <code>Deshacer</code>, <code>Rehacer</code>, <code>Intercambiar</code>, <code>⚙ Ajustes</code><br/>
+          4. Capas: <code>Nombres</code>, <code>Red</code>, <code>Presión</code>, <code>Carriles</code>
+        </div>
+        <div class="map-box span-full">
+          <strong>Franja inferior</strong>
+          <code>v2.4</code> / <code>TEST 90s</code> · <code>BANQUILLO</code> (suplentes + <code>Aplicar X</code>) · <code>Explicar</code> · <code>Mic</code> (tap-to-talk)
+        </div>
+      </div>
+      <p class="muted" style="margin-bottom:0;">
+        <strong>Arranque limpio:</strong> al iniciar sin simular nada, la app entra en <code>P</code>, <code>0-0</code>, <code>00:00</code>, con 0 flechas, 0 goles, 0 amenazas y 0 eventos de telemetría. La plantilla de jugadores sí se conserva en <code>IndexedDB</code>.
+      </p>
+    </section>
+
+    <section class="card">
+      <h2 style="margin-top:0;">2. Resumen de las 6 pestañas de ⚙ Ajustes</h2>
+      <div class="grid-2">
+        <div>
+          <h3>Partido / Test</h3>
+          <p class="muted">Datos del partido, <code>Archivar acta</code>, <code>Nuevo Partido</code> (conservar/limpiar rival), <code>Cargar Simulación (Test 4 × 90 s)</code>, presets (<code>1:00</code>–<code>20 min</code>), <code>Auto-pausar al acabar parte</code>, <code>Pre-aviso</code> (default <code>15 s</code>), voz y JSON total.</p>
+          <h3>Histórico</h3>
+          <p class="muted">Actas archivadas (<code>OFICIAL</code> vs <code>TEST</code>) con parciales y métricas <code>IIT/TRR/TAR/TTD/NCR/VSR</code>. Marca <code>Incluir partidos TEST</code> para mostrar simulacros.</p>
+          <h3>Rival y JSON</h3>
+          <p class="muted">Nombre rival, esquema, estilo/bloque, visibilidad y <code>Exportar / Copiar / Importar JSON</code> ligero del rival.</p>
+        </div>
+        <div>
+          <h3>Normativa F7</h3>
+          <p class="muted">Perfiles <code>Liga F7</code>, <code>Torneo</code>, <code>Amistoso</code> y <code>Personalizado</code>, mínimo de partes por jugador, ventanas de cambio (<code>break_1..3</code>, <code>live_4</code>) y reglas de tarjeta azul.</p>
+          <h3>Plantilla</h3>
+          <p class="muted">Tabla clásica de aptitudes, altas/bajas, estados de partido y respaldo JSON de jugadores.</p>
+          <h3>Sync Nube (opcional)</h3>
+          <p class="muted">Adaptador REST a Supabase (<code>URL</code>, <code>Team ID</code>, <code>Anon Key</code>, <code>Access Token</code>, Push/Pull). 100 % desactivado/offline si no lo configuras.</p>
+        </div>
+      </div>
+    </section>
+
+    <h2>3. Protocolo completo de pruebas (10 bloques)</h2>
+
+    <section class="card">
+      <h3>Bloque 1 — Arranque limpio, layout y pantallas</h3>
+      <ul class="checks">
+        <li><label><input type="checkbox" data-check="b1-1" /><span>Al abrir se ve <code>v2.4</code>, badge <code>P</code>, <code>0-0</code>, <code>00:00</code> y cero flechas o peligros residuales.</span></label></li>
+        <li><label><input type="checkbox" data-check="b1-2" /><span>En móvil vertical (~390 px) no hay scroll ni recortes en barra superior, rails ni barra inferior (<code>Explicar</code> + <code>Mic</code>).</span></label></li>
+        <li><label><input type="checkbox" data-check="b1-3" /><span>En tablet vertical (~768 px) los rails laterales nunca tapan líneas blancas del campo.</span></label></li>
+        <li><label><input type="checkbox" data-check="b1-4" /><span>Toca el badge <code>P</code> y cambia a <code>1</code>, <code>2</code>, <code>3</code>, <code>4</code> y vuelta a <code>P</code>.</span></label></li>
+        <li><label><input type="checkbox" data-check="b1-5" /><span>Pulsa ambos iconos <strong>Ojo</strong> (equipo y rival): ocultan/muestran fichas sin perder formación ni marcas de peligro.</span></label></li>
+        <li><label><input type="checkbox" data-check="b1-6" /><span>Pulsa <strong>Intercambiar (⇅)</strong> en el rail derecho para voltear la orientación del rival.</span></label></li>
+      </ul>
+    </section>
+
+    <section class="card">
+      <h3>Bloque 2 — Pizarra vectorial editable por nodos</h3>
+      <ul class="checks">
+        <li><label><input type="checkbox" data-check="b2-1" /><span>Traza una <code>Flecha</code>, una <code>Curva</code>, una <code>Discont.</code> y un dibujo <code>Libre</code>.</span></label></li>
+        <li><label><input type="checkbox" data-check="b2-2" /><span>Pulsa encima de una flecha/curva y verifica nodos editables (inicio, comba, fin) y popover contextual.</span></label></li>
+        <li><label><input type="checkbox" data-check="b2-3" /><span>Arrastra un nodo para deformar y arrastra el cuerpo para mover la flecha entera.</span></label></li>
+        <li><label><input type="checkbox" data-check="b2-4" /><span>Prueba color, grosor (<code>2px</code>, <code>3.5px</code>, <code>5px</code>), <code>Discont.</code>, <code>Flecha</code>, <code>Invertir</code>, <code>Duplicar</code> y eliminar.</span></label></li>
+        <li><label><input type="checkbox" data-check="b2-5" /><span>Comprueba <code>Deshacer</code> y <code>Rehacer</code> sobre el historial vectorial.</span></label></li>
+        <li><label><input type="checkbox" data-check="b2-6" /><span>Activa el <strong>Candado</strong> del rail izquierdo y confirma que bloquea arrastre y dibujo. Luego desbloquéalo.</span></label></li>
+      </ul>
+    </section>
+
+    <section class="card">
+      <h3>Bloque 3 — Capas tácticas, fases y anti-colisión</h3>
+      <ul class="checks">
+        <li><label><input type="checkbox" data-check="b3-1" /><span>Activa y desactiva <code>Nombres</code>, <code>Red</code>, <code>Presión</code> y <code>Carriles</code>.</span></label></li>
+        <li><label><input type="checkbox" data-check="b3-2" /><span>Alterna fases (<code>ABP</code>, <code>SAL</code>, <code>ATA</code>, <code>T-OF</code>, <code>DEF</code>, <code>T-DF</code>) y límpialas con <code>FASE</code>.</span></label></li>
+        <li><label><input type="checkbox" data-check="b3-3" /><span>Acerca una ficha con etiqueta de <code>Peligro</code> al balón central y verifica que salta limpiamente <strong>por encima</strong> del halo sin tapar <code>DC</code>/<code>C</code> ni el balón.</span></label></li>
+      </ul>
+    </section>
+
+    <section class="card">
+      <h3>Bloque 4 — Plantilla, habilidades, aliases[] y Matriz P1–P4</h3>
+      <ul class="checks">
+        <li><label><input type="checkbox" data-check="b4-1" /><span>En <code>Jugadores → Editar</code>, cambia nombre/dorsal/posición, ajusta una habilidad (1–5) y añade un <code>Alias de voz</code> (ej. <code>miel, mayel</code>).</span></label></li>
+        <li><label><input type="checkbox" data-check="b4-2" /><span>Recarga la app y comprueba que los cambios persisten en <code>IndexedDB</code>.</span></label></li>
+        <li><label><input type="checkbox" data-check="b4-3" /><span>Prueba <code>Exportar JSON</code> y <code>Copiar JSON</code> de la plantilla.</span></label></li>
+        <li><label><input type="checkbox" data-check="b4-4" /><span>En <code>ASSISTANT → Partes 1–4</code>, quita un titular con un toque en <code>✓</code> y confirma que intenta añadir con 7 titulares avisa <code>Parte completa (7 titulares)</code>.</span></label></li>
+        <li><label><input type="checkbox" data-check="b4-5" /><span>Con un hueco libre, asigna a otro jugador desde la Matriz <code>P1–P4</code> y prueba <code>Equilibrar 1–4</code>.</span></label></li>
+      </ul>
+    </section>
+
+    <section class="card">
+      <h3>Bloque 5 — Rival, Peligro y tarjetas / sustituciones</h3>
+      <ul class="checks">
+        <li><label><input type="checkbox" data-check="b5-1" /><span>Abre <code>ASSISTANT → Estilo rival</code>: comprueba la lista táctil de los 7 rivales (<code>#1 P</code> .. <code>#7 DC</code>).</span></label></li>
+        <li><label><input type="checkbox" data-check="b5-2" /><span>Activa <code>● Peligro ON</code> y tags (<code>Velocidad</code>, <code>Gol</code>, <code>1v1</code>, <code>ABP</code>, <code>Peligro</code>) y verifica los halos en el campo.</span></label></li>
+        <li><label><input type="checkbox" data-check="b5-3" /><span>En <code>PARTE 1</code>, pulsa una ficha de Terrassa y marca <code>AZUL</code>: debe sugerir relevo en 1 toque y bloquear al sancionado (<code>AZ</code>).</span></label></li>
+        <li><label><input type="checkbox" data-check="b5-4" /><span>Haz un cambio manual desde el <code>BANQUILLO</code> (en P1–P3 queda programado con <code>Aplicar 1</code>; en P4 es en vivo).</span></label></li>
+        <li><label><input type="checkbox" data-check="b5-5" /><span>En <code>Ajustes → Rival y JSON</code> prueba exportar/copiar el JSON ligero del rival.</span></label></li>
+      </ul>
+    </section>
+
+    <section class="card">
+      <h3>Bloque 6 — Notas 180°, Jugadas y Modo Explicación</h3>
+      <ul class="checks">
+        <li><label><input type="checkbox" data-check="b6-1" /><span>Pulsa la libreta del rail izquierdo: el panel de notas se abre <strong>girado 180°</strong> y persiste por parte.</span></label></li>
+        <li><label><input type="checkbox" data-check="b6-2" /><span>En <code>Jugadas</code>, pulsa <code>▶ Reproducir</code> en <code>ABP-COR-01-CORTO</code> y comprueba la animación paso a paso cada 1,4 s.</span></label></li>
+        <li><label><input type="checkbox" data-check="b6-3" /><span>Toca el campo o pulsa <code>Escape</code> durante la reproducción para confirmar que se detiene.</span></label></li>
+        <li><label><input type="checkbox" data-check="b6-4" /><span>Guarda una jugada nueva desde la pizarra y cárgala para verificar que se resuelve a los 7 titulares.</span></label></li>
+        <li><label><input type="checkbox" data-check="b6-5" /><span>Pulsa <code>Explicar</code> en la barra inferior: oculta barra superior/rails, candado activo, alto contraste y controles grandes abajo.</span></label></li>
+      </ul>
+    </section>
+
+    <section class="card">
+      <h3>Bloque 7 — Simulación 4 × 90 s, Wake Lock y cronómetro</h3>
+      <ul class="checks">
+        <li><label><input type="checkbox" data-check="b7-1" /><span>En <code>Ajustes → Partido / Test</code> pulsa <code>Cargar Simulación (Test 4 × 90 s)</code>: pasa a <code>1</code>, muestra <code>TEST 90s</code> (3 suplentes sin recorte en móvil) y 2 rivales con <code>Peligro</code>.</span></label></li>
+        <li><label><input type="checkbox" data-check="b7-2" /><span>Abre <code>ASSISTANT</code> y verifica la sugerencia activa y las métricas <code>IIT / TRR / TAR / TTD / NCR / VSR</code>.</span></label></li>
+        <li><label><input type="checkbox" data-check="b7-3" /><span>Pulsa <strong>Play</strong> y comprueba Wake Lock (en Chrome/Android la pantalla no se apaga).</span></label></li>
+        <li><label><input type="checkbox" data-check="b7-4" /><span>Bloquea la pantalla 10–15 s y vuelve: el cronómetro ha sumado exactamente los segundos reales.</span></label></li>
+        <li><label><input type="checkbox" data-check="b7-5" /><span>Registra 2 goles rivales para ver la alerta de racha en contra.</span></label></li>
+        <li><label><input type="checkbox" data-check="b7-6" /><span>Con <code>Pre-aviso</code> = <code>15 s</code>, al llegar a <code>01:15</code> dispara aviso único (<code>Quedan 15 s de Parte 1</code>).</span></label></li>
+        <li><label><input type="checkbox" data-check="b7-7" /><span>Al llegar a <code>01:30</code> con <code>Auto-pausar</code> ON: pausa y avisa una sola vez. Repite en P2 con <code>Auto-pausar</code> OFF y comprueba el botón <code>Fin parte</code>.</span></label></li>
+        <li><label><input type="checkbox" data-check="b7-8" /><span>Descarta 2 alertas suaves en la misma parte para comprobar el cooldown adaptativo <strong>+50 %</strong>.</span></label></li>
+      </ul>
+    </section>
+
+    <section class="card">
+      <h3>Bloque 8 — Histórico, Archivar acta y Reset limpio</h3>
+      <ul class="checks">
+        <li><label><input type="checkbox" data-check="b8-1" /><span>Pulsa <code>Archivar acta</code> en <code>Partido / Test</code> y comprueba en <code>Histórico</code> que se separa <code>TEST</code> de <code>OFICIAL</code>.</span></label></li>
+        <li><label><input type="checkbox" data-check="b8-2" /><span>Pulsa <code>Nuevo Partido</code>: resetea marcador/reloj/flechas/telemetría a <code>0</code> conservando plantilla y audio.</span></label></li>
+        <li><label><input type="checkbox" data-check="b8-3" /><span>Prueba <code>Exportar PNG</code> (<code>ASSISTANT</code>) y <code>Exportar todo JSON</code> (<code>Ajustes</code>).</span></label></li>
+      </ul>
+    </section>
+
+    <section class="card">
+      <h3>Bloque 9 — Voz offline tap-to-talk (es-ES)</h3>
+      <ul class="checks">
+        <li><label><input type="checkbox" data-check="b9-1" /><span>Pulsa <code>?</code> en el rail izquierdo y toca 2–3 chips de ejemplo para ejecutarlos sin micrófono.</span></label></li>
+        <li><label><input type="checkbox" data-check="b9-2" /><span>Pulsa <code>Mic</code> (1 toque abre, otro cierra) y verifica la píldora en vivo <code>Escuchando... / Oído: ...</code>.</span></label></li>
+        <li><label><input type="checkbox" data-check="b9-3" /><span>Desliza (&gt;28 px) desde <code>Mic</code> para comprobar cancelación (<code>Voz cancelada</code>).</span></label></li>
+        <li><label><input type="checkbox" data-check="b9-4" /><span>Prueba un alias de jugador y una frase natural (<em>«entra el diez por el cuatro»</em>, <em>«portero el uno»</em>).</span></label></li>
+        <li><label><input type="checkbox" data-check="b9-5" /><span>Prueba una acción crítica (<em>«gol nuestro»</em> o <em>«tarjeta azul dorsal 3»</em>) y usa el chip <code>Deshacer</code> de 4 s.</span></label></li>
+      </ul>
+    </section>
+
+    <section class="card">
+      <h3>Bloque 10 — Modo avión y Sync Nube opcional</h3>
+      <ul class="checks">
+        <li><label><input type="checkbox" data-check="b10-1" /><span>Activa <strong>Modo Avión</strong> y recarga la PWA: debe funcionar completa en offline.</span></label></li>
+        <li><label><input type="checkbox" data-check="b10-2" /><span>Comprueba que <code>Ajustes → Sync Nube</code> permanece desactivada y sin errores de red si no se configura.</span></label></li>
+        <li><label><input type="checkbox" data-check="b10-3" /><span><em>(Opcional)</em> Tras crear proyecto Supabase y ejecutar <code>docs/supabase-schema.sql</code>, prueba Push y Pull.</span></label></li>
+      </ul>
+    </section>
+
+    <section class="card">
+      <h2 style="margin-top:0;">4. Comandos de voz offline (es-ES)</h2>
+      <table>
+        <thead>
+          <tr><th>Categoría</th><th>Ejemplos</th><th>Acción</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><strong>Sugerencias y test</strong></td><td><code>aplica sugerencia</code>, <code>descarta</code>, <code>modo prueba 90 segundos</code>, <code>calla</code></td><td>Aplica/descarta en ASSISTANT, activa 4×90 s o silencia ya.</td></tr>
+          <tr><td><strong>Esquemas y visibilidad</strong></td><td><code>nuestro esquema 1-2-3</code>, <code>esquema rival 3-3</code>, <code>oculta/muestra rival</code>, <code>oculta/muestra equipo</code>, <code>bloque alto</code></td><td>Cambia formación respetando sancionados/peligros o visibilidad.</td></tr>
+          <tr><td><strong>Reloj y partes</strong></td><td><code>inicio primera parte</code>, <code>pausa</code>, <code>reanuda</code>, <code>minuto</code>, <code>añade 2 minutos</code>, <code>corrige minuto 10</code>, <code>fin parte</code>, <code>modo pizarra</code></td><td>Control completo del cronómetro y modos <code>1–4 / P</code>.</td></tr>
+          <tr><td><strong>Consultas (prioridad alta)</strong></td><td><code>resultado</code>, <code>cómo vamos</code>, <code>léeme notas</code>, <code>chuleta</code>, <code>quién falta</code>, <code>cambios listos</code>, <code>repite</code></td><td>Saltan la cola y responden incluso en Explicación silenciada.</td></tr>
+          <tr><td><strong>Críticas (Deshacer 4 s)</strong></td><td><code>gol nuestro</code>, <code>gol rival</code>, <code>anula gol</code>, <code>tarjeta azul dorsal 3</code>, <code>lesión dorsal 4</code>, <code>entra el diez por el cuatro</code>, <code>portero el uno</code></td><td>Ejecutan y ofrecen 4 s para deshacer (registra <code>undone_4s</code>).</td></tr>
+          <tr><td><strong>Pizarra y notas</strong></td><td><code>limpiar flechas</code>, <code>deshacer</code>, <code>peligro dorsal 7</code>, <code>quita peligro dorsal 7</code>, <code>fase salida</code>, <code>nota: [texto]</code>, <code>modo explicación</code>, <code>paso siguiente/anterior</code></td><td>Acciones rápidas de pizarra, marcas rivales y secuencias.</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section class="card">
+      <h2 style="margin-top:0;">5. Atajos en PC y solución rápida de problemas</h2>
+      <ul>
+        <li><strong>Atajos PC:</strong> <code>Ctrl/Cmd + Z</code> (Deshacer), <code>Ctrl/Cmd + Shift + Z</code> (Rehacer), <code>Escape</code> (para animación / sale de Explicación / cierra paneles), <code>Supr/Backspace</code> (borra trazo o ficha).</li>
+        <li><strong>Si aún ves <code>v2.3</code>:</strong> espera ~1 min tras desplegar GitHub Pages y recarga dos veces. Desde <code>v2.4</code> saldrá el banner automático <em>«Nueva versión lista · Actualizar»</em>.</li>
+        <li><strong>Si el micrófono no responde:</strong> verifica <code>https://</code>, concede permiso de micrófono e instala <strong>Español (España)</strong> para dictado offline en tu móvil/tablet.</li>
+        <li><strong>Pestaña <code>Sync Nube</code> en móvil:</strong> desliza horizontalmente la fila de pestañas en <code>Ajustes</code>.</li>
+      </ul>
+    </section>
+  </div>
+
+  <script>
+    const KEY = 'terrassa_f7_manual_v24_checks';
+    const boxes = Array.from(document.querySelectorAll('input[data-check]'));
+    const fill = document.getElementById('prog-fill');
+    const txt = document.getElementById('prog-text');
+
+    function load() {
+      try {
+        const saved = JSON.parse(localStorage.getItem(KEY) || '{}');
+        boxes.forEach((b) => { b.checked = Boolean(saved[b.dataset.check]); });
+      } catch {}
+      updateProgress();
+    }
+    function save() {
+      const obj = {};
+      boxes.forEach((b) => { if (b.checked) obj[b.dataset.check] = 1; });
+      try { localStorage.setItem(KEY, JSON.stringify(obj)); } catch {}
+      updateProgress();
+    }
+    function updateProgress() {
+      const done = boxes.filter((b) => b.checked).length;
+      const total = boxes.length;
+      const pct = total ? Math.round((done / total) * 100) : 0;
+      fill.style.width = `${pct}%`;
+      txt.textContent = `${done}/${total}`;
+    }
+
+    boxes.forEach((b) => b.addEventListener('change', save));
+    document.getElementById('btn-print').addEventListener('click', () => window.print());
+    document.getElementById('btn-reset-checks').addEventListener('click', () => {
+      if (!confirm('¿Reiniciar todas las casillas del manual?')) return;
+      boxes.forEach((b) => { b.checked = false; });
+      save();
+    });
+    load();
+  </script>
+</body>
+</html>

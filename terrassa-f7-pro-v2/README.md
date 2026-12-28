@@ -2,6 +2,8 @@
 
 Pizarra táctica y asistente de banquillo para Fútbol 7 (F7), 100 % offline-first (`IndexedDB` + `sw.js`), orientación **vertical permanente**, **rails externos CSS Grid**, notas giradas 180°, Wake Lock, matriz interactiva P1–P4, animación de jugadas, alias de voz, histórico de actas y sync opcional con Supabase.
 
+- **Manual completo y checklist interactivo**: [`manual.html`](./manual.html) *(con casillas guardadas y botón Imprimir/PDF)* · [`MANUAL.md`](./MANUAL.md)
+
 ## Novedades de `v2.4`
 - **Wake Lock automático (`src/services/wakeLock.js`)**: mantiene la pantalla encendida mientras el cronómetro corre y se reactiva al volver de segundo plano (`visibilitychange`).
 - **Actualización PWA visible**: cuando hay un nuevo Service Worker en espera, muestra un banner superior (*«Nueva versión lista · Actualizar»*) conectado a `SKIP_WAITING`.

@@ -3,6 +3,7 @@
 Pizarra táctica y asistente de banquillo **100 % offline-first** para Fútbol 7 (F7), diseñada para tablet y móvil en **orientación vertical permanente** (`100dvh`, sin scroll) con **rails externos CSS Grid** que nunca tapan las líneas ni las fichas del campo.
 
 - **Abrir en tablet / móvil (GitHub Pages)**: https://sharoharo.github.io/terrassa-f7-pro/terrassa-f7-pro-v2/
+- **Manual completo y checklist de pruebas**: [`manual.html` (web interactiva + PDF)](https://sharoharo.github.io/terrassa-f7-pro/terrassa-f7-pro-v2/manual.html) · [`MANUAL.md`](./terrassa-f7-pro-v2/MANUAL.md)
 - **Documentación detallada y tests**: [`terrassa-f7-pro-v2/README.md`](./terrassa-f7-pro-v2/README.md)
 
 ## Evolución de versiones
