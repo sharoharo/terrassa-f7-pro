@@ -40,7 +40,7 @@ export function renderPartNotes(container, store) {
           return `
             <div class="notes-pending-row">
               <span>${escapeHtml(sub.slot)}: ${escapeHtml(pOut?.name || '?')} → <strong>${escapeHtml(pIn?.name || '?')}</strong></span>
-              <button type="button" class="notes-x" data-action="subs:cancel:${targetPart.id}:${sub.id}">×</button>
+              <button type="button" class="notes-x" data-action="subs:cancel:${targetPart.id}:${sub.id}" title="Cancelar cambio" aria-label="Cancelar cambio">${icon('close', 'hud-ico-2xs')}</button>
             </div>
           `;
         }).join('')}

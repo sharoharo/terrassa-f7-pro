@@ -114,7 +114,7 @@ export class LineupVideoModal {
     const playBtn = this.container.querySelector('[data-lv-action="stop"]');
     if (playBtn) {
       playBtn.dataset.lvAction = 'play';
-      playBtn.textContent = '▶ Reproducir en vivo';
+      playBtn.innerHTML = `${icon('play', 'hud-ico-sm')}<span>Reproducir en vivo</span>`;
     }
   }
 
@@ -150,7 +150,7 @@ export class LineupVideoModal {
     const playBtn = this.container.querySelector('[data-lv-action="play"]');
     if (playBtn) {
       playBtn.dataset.lvAction = 'stop';
-      playBtn.textContent = '■ Detener';
+      playBtn.innerHTML = `${icon('stop', 'hud-ico-sm')}<span>Detener</span>`;
     }
 
     const startMs = performance.now();
@@ -210,7 +210,7 @@ export class LineupVideoModal {
 
     if (bar) bar.hidden = false;
     if (doneRow) doneRow.hidden = true;
-    if (exportBtn) { exportBtn.disabled = true; exportBtn.textContent = 'Grabando…'; }
+    if (exportBtn) { exportBtn.disabled = true; exportBtn.innerHTML = `${icon('film', 'hud-ico-sm')}<span>Grabando…</span>`; }
 
     this._recording = true;
     const ctrl = { cancelled: false };
@@ -236,7 +236,7 @@ export class LineupVideoModal {
     } finally {
       this._recording = false;
       this._recordCtrl = null;
-      if (exportBtn) { exportBtn.disabled = false; exportBtn.textContent = '🎬 Crear vídeo'; }
+      if (exportBtn) { exportBtn.disabled = false; exportBtn.innerHTML = `${icon('film', 'hud-ico-sm')}<span>Crear vídeo</span>`; }
     }
   }
 
@@ -273,13 +273,13 @@ export class LineupVideoModal {
     const canShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
 
     const statusHtml = payload.ok
-      ? `<div class="lv-status is-ok">✓ <strong>Parte 1 lista (7/7)</strong> · Sistema ${escapeHtml(payload.formationId)} · Duración ~${timing.totalSec}s</div>`
+      ? `<div class="lv-status is-ok"><span class="ico-inline">${icon('check', 'hud-ico-xs')}<span><strong>Parte 1 lista (7/7)</strong> · Sistema ${escapeHtml(payload.formationId)} · ~${timing.totalSec}s</span></span></div>`
       : `
         <div class="lv-status is-warn">
-          <span>⚠ Faltan <strong>${payload.missingCount}</strong> titular(es) en <strong>Parte 1</strong> (${payload.count}/7).</span>
+          <span class="ico-inline">${icon('alert', 'hud-ico-xs')}<span>Faltan <strong>${payload.missingCount}</strong> titular(es) en <strong>Parte 1</strong> (${payload.count}/7).</span></span>
           <div class="lv-status-actions">
             <button type="button" class="chip-btn sm-chip" data-lv-action="goPart1">Ir a Parte 1</button>
-            <button type="button" class="chip-btn sm-chip is-active" data-lv-action="autoP1">Autogenerar P1</button>
+            <button type="button" class="chip-btn sm-chip is-active ico-inline" data-lv-action="autoP1">${icon('sparkles', 'hud-ico-2xs')}<span>Autogenerar P1</span></button>
           </div>
         </div>
       `;
@@ -289,10 +289,10 @@ export class LineupVideoModal {
       <section class="lv-sheet" role="document" aria-label="Vídeo de presentación de alineación">
         <header class="cfg-head">
           <div>
-            <h2>🎬 Vídeo Inicio de Partido</h2>
+            <h2 class="ico-inline" style="margin:0;font-family:var(--font-display);font-size:20px;">${icon('film', 'hud-ico')}<span>Vídeo Inicio de Partido</span></h2>
             <p class="muted-xs">Presentación 9:16 con «llumetes» de estadio · 100 % offline</p>
           </div>
-          <button type="button" class="icon-btn-sm" data-lv-action="close">${icon('close', 'hud-ico-sm')}</button>
+          <button type="button" class="icon-btn-sm" data-lv-action="close" aria-label="Cerrar">${icon('close', 'hud-ico-sm')}</button>
         </header>
 
         ${statusHtml}
@@ -317,8 +317,8 @@ export class LineupVideoModal {
             </label>
 
             <div class="lv-btns">
-              <button type="button" class="btn-primary full-w" data-lv-action="play" ${payload.ok ? '' : 'disabled'}>▶ Reproducir en vivo</button>
-              <button type="button" class="btn-secondary full-w" data-lv-action="export" ${payload.ok ? '' : 'disabled'}>🎬 Crear vídeo</button>
+              <button type="button" class="btn-primary full-w" data-lv-action="play" ${payload.ok ? '' : 'disabled'}>${icon('play', 'hud-ico-sm')}<span>Reproducir en vivo</span></button>
+              <button type="button" class="btn-secondary full-w" data-lv-action="export" ${payload.ok ? '' : 'disabled'}>${icon('film', 'hud-ico-sm')}<span>Crear vídeo</span></button>
             </div>
 
             <div id="lv-progress-wrap" class="lv-progress-wrap" hidden>
@@ -327,8 +327,8 @@ export class LineupVideoModal {
             </div>
 
             <div id="lv-done-row" class="lv-done-row" hidden>
-              <button type="button" class="btn-primary sm-btn" data-lv-action="download">⬇ Descargar</button>
-              ${canShare ? '<button type="button" class="btn-secondary sm-btn" data-lv-action="share">Compartir</button>' : ''}
+              <button type="button" class="btn-primary sm-btn" data-lv-action="download">${icon('download', 'hud-ico-xs')}<span>Descargar</span></button>
+              ${canShare ? `<button type="button" class="btn-secondary sm-btn" data-lv-action="share">${icon('share', 'hud-ico-xs')}<span>Compartir</span></button>` : ''}
             </div>
           </div>
         </div>

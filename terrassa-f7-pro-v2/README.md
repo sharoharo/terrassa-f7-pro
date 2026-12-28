@@ -1,9 +1,14 @@
-# Terrassa F7 Pro — Sideline Tablet v2.7 (PWA)
+# Terrassa F7 Pro — Sideline Tablet v2.8 (PWA)
 
-Pizarra táctica avanzada y asistente de banquillo para Fútbol 7 (F7), 100 % offline-first (`IndexedDB` + `sw.js`), orientación **vertical permanente**, **rails externos CSS Grid**, **Limpiar pizarra (1 toque)**, **voz natural configurable**, **avisos por voz cada ¼ de parte**, **ventana de cambios en Parte 4**, **análisis reactivo del rival**, **bloqueo manual de roles (`🔒 Rol`)**, **voz `«¿qué hago?»`** y **12 jugadas multi-paso editables**.
+Pizarra táctica avanzada y asistente de banquillo para Fútbol 7 (F7), 100 % offline-first (`IndexedDB` + `sw.js`), orientación **vertical permanente**, **rails externos CSS Grid**, **botones profesionales con iconografía SVG optimizada**, **vídeo de inicio de partido 9:16**, **Limpiar pizarra (1 toque)**, **voz natural configurable**, **avisos por voz cada ¼ de parte**, **ventana de cambios en Parte 4**, **análisis reactivo del rival**, **bloqueo manual de roles (`🔒 Rol`)**, **voz `«¿qué hago?»`** y **12 jugadas multi-paso editables**.
 
 - **Manual de análisis y algoritmos**: [`algoritmos.html`](./algoritmos.html) *(imprimible/PDF y cacheado offline)* · [`ALGORITMOS.md`](./ALGORITMOS.md)
 - **Manual completo y checklist interactivo**: [`manual.html`](./manual.html) *(con casillas guardadas y botón Imprimir/PDF)* · [`MANUAL.md`](./MANUAL.md)
+
+## Novedades de `v2.8` (Botones Profesionales e Iconografía SVG)
+- **Botones táctiles profesionales**: superficies de cristal oscuro en capas, borde especular sutil, feedback de pulsación (`scale(0.95)`), foco accesible y contraste mejorado en todos los controles.
+- **23 iconos SVG nuevos (`src/hud/icons.js`)**: `eraser` (propio de `Limpiar pizarra`), `film`, `edit`, `copy`, `refresh`, `check`, `minus`, `stop`, `star`/`starFill`, `share`, `upload`, `save`, `shield`, `swap`, `cpu`, `target`, `bookmark`, `info`, `dashLine` y `exit`.
+- **Optimización de espacio**: `playEditorBar` compacto, popovers de flecha/rival más estrechos con iconos, tira de acciones compacta en tarjetas de `Jugadas` (`Favorita`, `Editar`, `Clonar`, `Eliminar`), `Jugadores`, `Ajustes` y modal de **`Vídeo P1`**.
 
 ## Novedades de `v2.7`
 - **Limpiar pizarra (1 toque + `Deshacer`)**: elimina flechas, zonas, conos, fases, capas, jugada activa y oculta al rival dejando solo los 7 jugadores locales.
@@ -11,6 +16,7 @@ Pizarra táctica avanzada y asistente de banquillo para Fútbol 7 (F7), 100 % of
 - **Voz más natural (offline)**: priorización automática de voces `Natural`/`Neural`/`Enhanced`/`Google`, soporte `voiceschanged`, selector de voz del dispositivo, velocidad (`Lenta / Natural / Ágil`) y botón `Probar voz` en Ajustes.
 - **Avisos cada ¼ de parte por voz**: configurable en Ajustes (`25% / 50% / 75% / final`), p. ej. 20 min → `Parte 1: 5 min`, `10 min`, `15 min`, `final`.
 - **Ventana de cambios en vivo en Parte 4**: configurable (`33% / 50% / 65%` o desactivada) con sugerencias para equilibrar minutos respetando al portero natural y aplicando en 1 toque (`Deshacer` disponible).
+- **Vídeo Inicio de Partido 9:16 («llumetes»)**: genera y exporta en offline la presentación de la alineación de Parte 1 con focos de estadio y audio opcional.
 
 ## Novedades de `v2.6` (Análisis Reactivo del Rival, 🔒 Rol y «¿Qué hago?»)
 - **Jugadas etiquetadas contra el rival (`rankPlaysForRival`)**: filtro **`Vs <esquema>`** en `Jugadas` y sección **`JUGADAS RECOMENDADAS VS RIVAL`** en `ASSISTANT`.

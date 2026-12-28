@@ -1,4 +1,4 @@
-# Terrassa F7 Pro — Sideline Tablet v2.7 (PWA)
+# Terrassa F7 Pro — Sideline Tablet v2.8 (PWA)
 
 Pizarra táctica avanzada y asistente de banquillo **100 % offline-first** para Fútbol 7 (F7), diseñada para tablet y móvil en **orientación vertical permanente** (`100dvh`, sin scroll) con **rails externos CSS Grid** que nunca tapan las líneas ni las fichas del campo.
 
@@ -9,12 +9,18 @@ Pizarra táctica avanzada y asistente de banquillo **100 % offline-first** para 
 
 ## Evolución de versiones
 
-### `v2.7` (actual — Limpiar Pizarra, Voz Natural, ¼ de Parte y Ventana P4)
+### `v2.8` (actual — Botones Profesionales e Iconografía Optimizada)
+- **Sistema de botones táctiles profesionales**: superficies de cristal oscuro en capas, borde especular superior sutil, feedback táctil al pulsar (`scale(0.95)`), anillos de foco accesibles (`:focus-visible`) y contraste reforzado en variantes ámbar, verde, azul y peligro.
+- **23 nuevos iconos SVG unificados (`src/hud/icons.js`)**: `eraser` (dedicado a `Limpiar pizarra` para diferenciarlo de borrar), `film`, `edit`, `copy`, `refresh`, `check`, `minus`, `stop`, `star`/`starFill`, `share`, `upload`, `save`, `shield`, `swap`, `cpu`, `target`, `bookmark`, `info`, `dashLine` y `exit`.
+- **Optimización de espacio en móvil/tablet**: sustitución de emojis/caracteres ASCII por iconos vectoriales limpios en barra superior (`shield` rival), rails externos, barra inferior, `playEditorBar` (diseño ultracompacto en una línea), popovers de flechas/rival, tarjetas de `Jugadas` (tira de iconos favorita/editar/clonar/eliminar), `Jugadores`, `Ajustes` y modal de **`Vídeo P1`**.
+
+### `v2.7` (Limpiar Pizarra, Voz Natural, ¼ de Parte, Ventana P4 y Vídeo Inicio de Partido)
 - **Botón `Limpiar pizarra` (1 toque + `Deshacer`)**: en el rail derecho, elimina flechas, zonas, conos, fases, capas (`Carriles`, `Presión`, `Red`, `Roles`), jugada activa y oculta al rival dejando **solo los 7 jugadores locales**.
 - **Campo base más limpio**: eliminadas las líneas verticales discontinuas (*tramlines*) para que no se confundan al activar **`Carriles`**.
 - **Speaker más natural (offline)**: selección inteligente de voces en español (`Natural`/`Neural`/`Enhanced`/`Google`), escucha de `voiceschanged`, velocidad configurable (`Lenta / Natural / Ágil`), selector de voz del dispositivo y botón **`Probar voz`** en Ajustes.
 - **Avisos de tiempo por voz cada ¼ de parte**: configurable en Ajustes (p. ej. 20 min → `Parte 1: 5 min`, `10 min`, `15 min`, `final`), con disparo único y tolerante a bloqueo de pantalla.
 - **Ventana de cambios en vivo en Parte 4**: configurable (`33% / 50% / 65%` o desactivada); sugiere cambios automáticos para equilibrar minutos respetando al portero natural (`Aplicar cambios P4`, 100 % reversible con `Deshacer`).
+- **Vídeo de inicio de partido 9:16 («llumetes»)**: genera y exporta en offline un vídeo vertical presentando la alineación de Parte 1 con focos de estadio, efectos de sonido y banquillo final.
 
 ### `v2.6` (Análisis Reactivo del Rival, 🔒 Rol y «¿Qué hago?»)
 - **Sugerencias según el rival (`vs 2-3-1`, `vs 3-3`, etc.)**: las 12 jugadas semilla incluyen metadatos `vsFormations`, `vsBlocks`, `vsTags` y `rivalTip`. Nuevo filtro **`Vs <esquema>`** en `Jugadas` y sección **`JUGADAS RECOMENDADAS VS RIVAL`** en `ASSISTANT`.

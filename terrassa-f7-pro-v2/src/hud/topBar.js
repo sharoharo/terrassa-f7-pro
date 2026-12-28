@@ -109,6 +109,7 @@ export function renderTopBar(container, store) {
 
       <div class="topbar-right">
         <div class="topbar-pill formation-pill rival-pill">
+          <span class="rival-ico-wrap" title="Rival">${icon('shield', 'hud-ico-xs')}</span>
           <span class="rival-lbl">RIVAL</span>
           <select class="topbar-select" data-rival-formation aria-label="Esquema del rival">${rivalFormOpts}</select>
           <button

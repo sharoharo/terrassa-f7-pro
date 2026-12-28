@@ -1847,3 +1847,431 @@ body:has(#play-editor-bar:not([hidden])) .layer-toast {
   .lv-canvas { max-width: 200px; }
 }
 
+/* ==========================================================================
+   v2.8 — Professional Tactical Button System & Icon-First Space Optimization
+   ========================================================================== */
+:root {
+  --btn-glass: linear-gradient(180deg, rgba(255, 255, 255, 0.11) 0%, rgba(255, 255, 255, 0.03) 100%);
+  --btn-glass-hi: linear-gradient(180deg, rgba(255, 255, 255, 0.17) 0%, rgba(255, 255, 255, 0.06) 100%);
+  --btn-amber: linear-gradient(180deg, #fde047 0%, #eab308 100%);
+  --btn-green: linear-gradient(180deg, #4ade80 0%, #16a34a 100%);
+  --btn-sky: linear-gradient(180deg, #38bdf8 0%, #0284c7 100%);
+  --btn-danger: linear-gradient(180deg, rgba(239, 68, 68, 0.30) 0%, rgba(185, 28, 28, 0.22) 100%);
+  --btn-spec: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 2px 6px rgba(0, 0, 0, 0.28);
+  --btn-ring: 0 0 0 2.5px rgba(250, 204, 21, 0.62);
+}
+
+/* Crisp uniform icon helpers */
+.hud-ico-2xs { width: 11px; height: 11px; display: inline-flex; flex-shrink: 0; }
+.hud-ico-2xs svg {
+  width: 100%; height: 100%; fill: none; stroke: currentColor;
+  stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round;
+}
+.hud-ico svg, .hud-ico-sm svg, .hud-ico-xs svg, .rail-ico svg, .rail-ico-sm svg {
+  stroke-width: 1.95;
+}
+.ico-inline {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+}
+
+/* Global tactile press & keyboard focus */
+button, .file-btn, .link-btn {
+  transition: background 130ms ease, border-color 130ms ease, color 130ms ease, transform 90ms ease, box-shadow 130ms ease;
+}
+button:active:not(:disabled), .file-btn:active, .link-btn:active {
+  transform: scale(0.95) translateY(0.5px);
+}
+button:focus-visible, .file-btn:focus-within, .link-btn:focus-visible, select:focus-visible {
+  outline: none;
+  box-shadow: var(--btn-ring);
+}
+
+/* Top bar pro capsule polish */
+.topbar-pill, .topbar-score-bar {
+  background: linear-gradient(180deg, rgba(16, 28, 36, 0.94) 0%, rgba(9, 17, 23, 0.94) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+.topbar-eye-btn {
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  background: var(--btn-glass);
+}
+.topbar-eye-btn:hover:not(:disabled) { background: var(--btn-glass-hi); border-color: rgba(255, 255, 255, 0.24); }
+.topbar-eye-btn.is-off {
+  background: var(--btn-danger);
+  border-color: rgba(248, 113, 113, 0.48);
+  color: #fecaca;
+}
+.rival-ico-wrap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #7dd3fc;
+  padding-left: 2px;
+}
+.topbar-mode-badge {
+  border-radius: 9px;
+  border: 1px solid rgba(255, 255, 255, 0.32);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.42);
+}
+.topbar-mode-badge.is-pizarra {
+  background: var(--btn-amber);
+  border-color: rgba(254, 240, 138, 0.72);
+  color: #0f172a;
+}
+.topbar-mode-badge.is-part {
+  background: linear-gradient(180deg, #e2e8f0 0%, #94a3b8 100%);
+  color: #0f172a;
+}
+.clock-play-btn, .clock-reset-btn {
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+.clock-play-btn:hover:not(:disabled), .clock-reset-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.16);
+}
+.clock-play-btn.is-running {
+  background: var(--btn-danger);
+  border-color: rgba(248, 113, 113, 0.55);
+  color: #fee2e2;
+}
+
+/* External rails — sharper squircle broadcast hardware look */
+.rail-note-btn {
+  border-radius: 10px;
+  background: linear-gradient(180deg, rgba(18, 30, 38, 0.94) 0%, rgba(10, 18, 24, 0.94) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: 0 6px 14px rgba(0, 0, 0, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+.rail-note-btn.is-active {
+  background: var(--btn-amber);
+  color: #0f172a;
+  border-color: rgba(254, 240, 138, 0.75);
+}
+.rail-group, .rail-tabs-wrap {
+  border-radius: 12px;
+  background: linear-gradient(180deg, rgba(15, 26, 34, 0.94) 0%, rgba(9, 16, 22, 0.94) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.10);
+}
+.rail-tool-btn {
+  border-radius: 8px;
+  border: 1px solid transparent;
+}
+.rail-tool-btn:hover:not(:disabled):not(.is-active) {
+  background: rgba(255, 255, 255, 0.09);
+  border-color: rgba(255, 255, 255, 0.12);
+  color: #fff;
+}
+.rail-tool-btn.is-active {
+  background: var(--btn-amber);
+  border-color: rgba(254, 240, 138, 0.72);
+  box-shadow: 0 2px 8px rgba(234, 179, 8, 0.36);
+}
+.rail-circle-btn, .rail-lock-btn {
+  border-radius: 8px;
+  border: 1px solid transparent;
+}
+.rail-circle-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.12);
+  border-color: rgba(255, 255, 255, 0.18);
+}
+.rail-lock-btn {
+  background: var(--btn-glass);
+  border-color: rgba(255, 255, 255, 0.12);
+}
+.rail-lock-btn.is-locked {
+  background: linear-gradient(180deg, #ef4444 0%, #b91c1c 100%);
+  border-color: #fecaca;
+}
+.rail-assistant-btn {
+  border-radius: 11px;
+  background: linear-gradient(180deg, #334155 0%, #1e293b 100%);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+}
+.rail-assistant-btn.is-active {
+  background: var(--btn-amber);
+  border-color: rgba(254, 240, 138, 0.8);
+}
+.rail-assistant-btn.has-suggestion {
+  border-color: rgba(250, 204, 21, 0.85);
+  box-shadow: 0 0 14px rgba(250, 204, 21, 0.28), inset 0 1px 0 rgba(254, 240, 138, 0.28);
+}
+.rail-big-tab {
+  border-radius: 10px;
+  background: linear-gradient(180deg, rgba(18, 30, 38, 0.94) 0%, rgba(10, 18, 24, 0.94) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: 0 5px 12px rgba(0, 0, 0, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+.rail-big-tab.is-active {
+  background: var(--btn-amber);
+  border-color: rgba(254, 240, 138, 0.78);
+  color: #0f172a;
+}
+.rail-big-tab.is-active svg { stroke: #0f172a; }
+.rail-phase-tab, .rail-overlay-tab {
+  border-radius: 7px;
+  border: 1px solid transparent;
+}
+.rail-phase-tab:hover:not(.is-active), .rail-overlay-tab:hover:not(.is-active) {
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+}
+.rail-overlay-tab.is-active {
+  background: linear-gradient(180deg, #ffffff 0%, #e2e8f0 100%);
+  color: #0f172a;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.28);
+}
+
+/* Bottom dock squircle buttons */
+.bottom-explain-btn, .bottom-mic-btn {
+  border-radius: 10px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+.bottom-explain-btn {
+  background: linear-gradient(180deg, rgba(14, 116, 144, 0.36) 0%, rgba(12, 74, 110, 0.26) 100%);
+  border: 1px solid rgba(56, 189, 248, 0.56);
+  color: #e0f2fe;
+}
+.bottom-explain-btn:hover { background: linear-gradient(180deg, rgba(56, 189, 248, 0.36) 0%, rgba(14, 116, 144, 0.32) 100%); }
+.bottom-mic-btn {
+  background: linear-gradient(180deg, rgba(234, 179, 8, 0.24) 0%, rgba(161, 98, 7, 0.20) 100%);
+  border: 1px solid rgba(250, 204, 21, 0.62);
+  color: #fef08a;
+}
+.bottom-mic-btn:hover { background: linear-gradient(180deg, rgba(250, 204, 21, 0.32) 0%, rgba(202, 138, 4, 0.26) 100%); }
+.bench-cancel-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+.apply-subs-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  background: var(--btn-green);
+  color: #052e16;
+  box-shadow: 0 2px 8px rgba(34, 197, 94, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+}
+
+/* Primary / Secondary / Danger / Chip / Icon button system */
+.btn-primary, .btn-secondary, .btn-danger {
+  border-radius: 10px;
+  box-shadow: var(--btn-spec);
+  letter-spacing: 0.01em;
+}
+.btn-primary {
+  background: var(--btn-amber);
+  border: 1px solid rgba(254, 240, 138, 0.65);
+  color: #0f172a;
+}
+.btn-primary:hover:not(:disabled) {
+  filter: brightness(1.06);
+}
+.btn-secondary {
+  background: var(--btn-glass);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: #f8fafc;
+}
+.btn-secondary:hover:not(:disabled) {
+  background: var(--btn-glass-hi);
+  border-color: rgba(255, 255, 255, 0.28);
+}
+.btn-danger {
+  background: var(--btn-danger);
+  border: 1px solid rgba(248, 113, 113, 0.50);
+  color: #fecaca;
+}
+.btn-danger:hover:not(:disabled) {
+  background: linear-gradient(180deg, rgba(239, 68, 68, 0.42) 0%, rgba(185, 28, 28, 0.32) 100%);
+  border-color: rgba(252, 165, 165, 0.72);
+}
+
+.chip-btn {
+  border-radius: 8px;
+  background: var(--btn-glass);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.09);
+}
+.chip-btn:hover:not(:disabled):not(.is-active) {
+  background: var(--btn-glass-hi);
+  border-color: rgba(255, 255, 255, 0.26);
+}
+.chip-btn.is-active {
+  background: var(--btn-amber);
+  border-color: rgba(254, 240, 138, 0.7);
+  color: #0f172a;
+}
+
+.icon-btn-sm, .icon-btn-xs {
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.10);
+}
+.icon-btn-sm.is-active {
+  background: var(--btn-amber);
+  border-color: rgba(254, 240, 138, 0.7);
+  color: #0f172a;
+}
+.icon-btn-xs.star-btn {
+  color: rgba(255, 255, 255, 0.55);
+}
+.icon-btn-xs.star-btn.is-fav {
+  color: var(--amber);
+  background: rgba(250, 204, 21, 0.16);
+  border-color: rgba(250, 204, 21, 0.45);
+}
+
+/* Compact icon buttons inside contextual popovers */
+.ctx-ico-chip {
+  height: 28px;
+  min-width: 32px;
+  padding: 0 7px;
+  border-radius: 8px;
+  background: var(--btn-glass);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: #f1f5f9;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.ctx-ico-chip:hover:not(:disabled) {
+  background: var(--btn-glass-hi);
+  border-color: rgba(255, 255, 255, 0.28);
+}
+.ctx-ico-chip.is-active {
+  background: #f8fafc;
+  border-color: #fff;
+  color: #0f172a;
+}
+.ctx-ico-chip.is-danger {
+  background: var(--btn-danger);
+  border-color: rgba(248, 113, 113, 0.46);
+  color: #fca5a5;
+}
+
+/* Compact Play Editor Bar buttons */
+.pe-btn, .pe-btn-xs {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: var(--btn-glass);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.10);
+}
+.pe-btn.is-save {
+  background: var(--btn-green);
+  border-color: rgba(134, 239, 172, 0.65);
+  color: #052e16;
+}
+.pe-btn.is-adapt {
+  background: var(--btn-sky);
+  border-color: rgba(125, 211, 252, 0.72);
+  color: #082f49;
+}
+.pe-btn.is-done {
+  background: linear-gradient(180deg, #ffffff 0%, #e2e8f0 100%);
+  border-color: #fff;
+  color: #0f172a;
+}
+@media (max-width: 440px) {
+  .pe-lbl-hide-xs { display: none; }
+  .play-editor-bar { gap: 3px 4px; padding: 4px 6px; }
+  .pe-btn, .pe-btn-xs { padding: 4px 6px; }
+}
+
+/* Explanation mode polished exit button */
+.explain-btn-lg {
+  gap: 5px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+.stepper-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: var(--btn-glass);
+}
+.stepper-btn.is-plus {
+  background: var(--btn-green);
+  border-color: rgba(134, 239, 172, 0.6);
+  color: #052e16;
+}
+.p4-cell {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.notes-x {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  background: rgba(185, 28, 28, 0.12);
+}
+.play-card-top .icon-btn-xs {
+  flex-shrink: 0;
+}
+.play-card-top {
+  gap: 4px;
+}
+.cfg-tab {
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: var(--btn-glass);
+}
+.cfg-tab.is-active {
+  background: linear-gradient(180deg, #ffffff 0%, #e2e8f0 100%);
+  color: #0f172a;
+  border-color: #fff;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.25);
+}
+.rival-lbl { margin-left: -1px; }
+@media (max-width: 600px) {
+  .rival-ico-wrap { padding-left: 1px; }
+}
+
+/* Subtle dark glass scrollbars for drawers and modals */
+.drawer-sheet, .cfg-sheet, .lv-sheet, .matrix-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.24) transparent;
+}
+.drawer-sheet::-webkit-scrollbar,
+.cfg-sheet::-webkit-scrollbar,
+.lv-sheet::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+.drawer-sheet::-webkit-scrollbar-thumb,
+.cfg-sheet::-webkit-scrollbar-thumb,
+.lv-sheet::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.22);
+  border-radius: 999px;
+}
+.drawer-sheet::-webkit-scrollbar-track,
+.cfg-sheet::-webkit-scrollbar-track,
+.lv-sheet::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* Prevent toast from crowding 2-row EDIT bar on narrow phones */
+body:has(#play-editor-bar.is-editing:not([hidden])) .layer-toast {
+  top: calc(116px + var(--safe-t));
+}
+
+/* Slightly taller breathing room for right-rail overlay labels on ~607px height */
+@media (max-height: 660px) {
+  .rail-overlays { gap: 1px; padding: 2px; }
+  .rail-overlay-tab span { font-size: 7.5px; letter-spacing: 0.02em; }
+}
+
+
+

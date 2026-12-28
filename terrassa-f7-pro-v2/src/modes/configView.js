@@ -163,10 +163,10 @@ function buildSquadTab(store) {
       <div class="cfg-card-head-row">
         <h2>Matriz de aptitudes (1–10)</h2>
         <div class="chip-row">
-          <button type="button" class="btn-secondary sm-btn" data-action="players:exportJson">${icon('download', 'hud-ico-xs')}<span>Exportar plantilla</span></button>
-          <button type="button" class="btn-secondary sm-btn" data-action="players:copyJson">Copiar JSON</button>
+          <button type="button" class="btn-secondary sm-btn" data-action="players:exportJson">${icon('download', 'hud-ico-xs')}<span>Exportar</span></button>
+          <button type="button" class="btn-secondary sm-btn" data-action="players:copyJson">${icon('copy', 'hud-ico-xs')}<span>Copiar</span></button>
           <label class="btn-secondary sm-btn file-btn">
-            <span>Importar JSON</span>
+            ${icon('upload', 'hud-ico-xs')}<span>Importar</span>
             <input type="file" id="cfg-import-players" accept="application/json" hidden />
           </label>
         </div>
@@ -182,7 +182,7 @@ function buildSquadTab(store) {
         <input type="text" name="name" placeholder="Nuevo jugador" required maxlength="18" />
         <input type="number" name="number" placeholder="#" min="1" max="99" value="${players.length + 1}" />
         <select name="primarySlot">${slots.map((s) => `<option value="${s}">${s}</option>`).join('')}</select>
-        <button type="submit" class="btn-primary">+ Añadir</button>
+        <button type="submit" class="btn-primary">${icon('plus', 'hud-ico-xs')}<span>Añadir</span></button>
       </form>
     </div>
   `;
@@ -255,10 +255,10 @@ function buildScoutingTab(store) {
           <span>Mostrar fichas del rival sobre el campo (<code>rivalVisible</code>)</span>
         </label>
         <div class="chip-row">
-          <button type="button" class="btn-secondary sm-btn" data-action="rival:exportJson">${icon('download', 'hud-ico-xs')}<span>Exportar rival JSON</span></button>
-          <button type="button" class="btn-secondary sm-btn" data-action="rival:copyJson">Copiar rival</button>
+          <button type="button" class="btn-secondary sm-btn" data-action="rival:exportJson">${icon('download', 'hud-ico-xs')}<span>Exportar</span></button>
+          <button type="button" class="btn-secondary sm-btn" data-action="rival:copyJson">${icon('copy', 'hud-ico-xs')}<span>Copiar</span></button>
           <label class="btn-secondary sm-btn file-btn">
-            <span>Importar rival JSON</span>
+            ${icon('upload', 'hud-ico-xs')}<span>Importar</span>
             <input type="file" id="cfg-import-rival" accept="application/json" hidden />
           </label>
         </div>
@@ -320,8 +320,8 @@ function buildSyncTab(store) {
         <span>Activar sincronización con Supabase</span>
       </label>
       <div class="chip-row">
-        <button type="button" class="btn-primary sm-btn" data-action="sync:pushAll">Subir plantilla + partido + jugadas</button>
-        <button type="button" class="btn-secondary sm-btn" data-action="sync:pullPlayers">Bajar plantilla</button>
+        <button type="button" class="btn-primary sm-btn" data-action="sync:pushAll">${icon('upload', 'hud-ico-xs')}<span>Subir todo</span></button>
+        <button type="button" class="btn-secondary sm-btn" data-action="sync:pullPlayers">${icon('download', 'hud-ico-xs')}<span>Bajar plantilla</span></button>
       </div>
     </div>
   `;
@@ -342,7 +342,7 @@ function buildDataTab(store) {
           <span>Mantener rival actual al resetear</span>
         </label>
         <div class="form-row-2">
-          <button type="button" class="btn-secondary" data-action="match:archive">${icon('book', 'hud-ico-sm')}<span>Archivar acta</span></button>
+          <button type="button" class="btn-secondary" data-action="match:archive">${icon('bookmark', 'hud-ico-sm')}<span>Archivar acta</span></button>
           <button type="button" class="btn-primary" data-action="match:newReset">${icon('reset', 'hud-ico-sm')}<span>Nuevo Partido</span></button>
         </div>
         <button type="button" class="btn-secondary full-w is-test-trigger" data-action="match:loadTest90">
@@ -382,9 +382,9 @@ function buildDataTab(store) {
       <div class="cfg-card">
         <h2>Asistente de voz (offline es-ES)</h2>
         <div class="chip-row">
-          <button type="button" class="chip-btn ${store.state.voice.mode === 'off' ? 'is-active' : ''}" data-action="voice:mode:off">Audio: No</button>
-          <button type="button" class="chip-btn ${store.state.voice.mode === 'alerts' ? 'is-active' : ''}" data-action="voice:mode:alerts">Sí (Alertas)</button>
-          <button type="button" class="chip-btn ${store.state.voice.mode === 'all' ? 'is-active' : ''}" data-action="voice:mode:all">Sí (Todo)</button>
+          <button type="button" class="chip-btn ico-inline ${store.state.voice.mode === 'off' ? 'is-active' : ''}" data-action="voice:mode:off">${icon('volumeOff', 'hud-ico-2xs')}<span>Off</span></button>
+          <button type="button" class="chip-btn ico-inline ${store.state.voice.mode === 'alerts' ? 'is-active' : ''}" data-action="voice:mode:alerts">${icon('alert', 'hud-ico-2xs')}<span>Alertas</span></button>
+          <button type="button" class="chip-btn ico-inline ${store.state.voice.mode === 'all' ? 'is-active' : ''}" data-action="voice:mode:all">${icon('volume', 'hud-ico-2xs')}<span>Todo</span></button>
         </div>
         <label class="cfg-switch">
           <input type="checkbox" data-voice-mute-explain ${store.state.voice.muteInExplain ? 'checked' : ''} />
@@ -420,14 +420,14 @@ function buildDataTab(store) {
           <button type="button" class="chip-btn sm-chip ${Math.abs((store.state.voice.voiceRate || 0.98) - 0.88) < 0.04 ? 'is-active' : ''}" data-action="voice:rate:0.88">Lenta</button>
           <button type="button" class="chip-btn sm-chip ${Math.abs((store.state.voice.voiceRate || 0.98) - 0.98) < 0.04 ? 'is-active' : ''}" data-action="voice:rate:0.98">Natural</button>
           <button type="button" class="chip-btn sm-chip ${Math.abs((store.state.voice.voiceRate || 0.98) - 1.1) < 0.04 ? 'is-active' : ''}" data-action="voice:rate:1.10">Ágil</button>
-          <button type="button" class="btn-secondary sm-btn" data-action="voice:test">Probar voz</button>
+          <button type="button" class="btn-secondary sm-btn" data-action="voice:test">${icon('volume', 'hud-ico-xs')}<span>Probar</span></button>
         </div>
         <button type="button" class="btn-secondary full-w" style="margin-top:6px;" data-action="drawer:voiceHelp">
           ${icon('help', 'hud-ico-sm')}<span>Ver guía de comandos de voz</span>
         </button>
         <div class="chip-row" style="margin-top:6px;">
-          <a class="btn-secondary sm-btn link-btn" href="./algoritmos.html" target="_blank" rel="noopener">Manual de Algoritmos</a>
-          <a class="btn-secondary sm-btn link-btn" href="./manual.html" target="_blank" rel="noopener">Manual de Pruebas</a>
+          <a class="btn-secondary sm-btn link-btn" href="./algoritmos.html" target="_blank" rel="noopener">${icon('cpu', 'hud-ico-xs')}<span>Algoritmos</span></a>
+          <a class="btn-secondary sm-btn link-btn" href="./manual.html" target="_blank" rel="noopener">${icon('info', 'hud-ico-xs')}<span>Manual</span></a>
         </div>
       </div>
 
@@ -439,9 +439,9 @@ function buildDataTab(store) {
           <div>duración parte: <code>${formatDurationShort(store.getPeriodDurationSec())}${match.testMode ? ' (TEST)' : ''}</code></div>
         </div>
         <div class="chip-row">
-          <button type="button" class="btn-secondary" data-action="data:exportJson">${icon('download', 'hud-ico-sm')}<span>Exportar todo JSON</span></button>
+          <button type="button" class="btn-secondary" data-action="data:exportJson">${icon('download', 'hud-ico-sm')}<span>Exportar todo</span></button>
           <label class="btn-secondary file-btn">
-            <span>Importar todo JSON</span>
+            ${icon('upload', 'hud-ico-sm')}<span>Importar todo</span>
             <input type="file" id="cfg-import-json" accept="application/json" hidden />
           </label>
         </div>

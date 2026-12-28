@@ -239,7 +239,7 @@ export function renderRightRail(container, store) {
           title="Limpiar pizarra (quita flechas, zonas, fases, carriles y rival; deja solo locales)"
           aria-label="Limpiar pizarra"
         >
-          ${icon('trash', 'rail-ico-sm')}
+          ${icon('eraser', 'rail-ico-sm')}
         </button>
         <button
           type="button"
@@ -269,6 +269,7 @@ export function renderRightRail(container, store) {
           class="rail-overlay-tab is-zoom-tab ${state.ui.pitchZoom && state.ui.pitchZoom !== 'full' ? 'is-active' : ''}"
           data-action="pitch:cycleZoom"
           title="Zoom medio campo (Completo / ½ Ataque / ½ Defensa)"
+          aria-label="Zoom medio campo"
         >
           <span>${state.ui.pitchZoom === 'attack' ? '½ AT' : state.ui.pitchZoom === 'defense' ? '½ DF' : '½'}</span>
         </button>

@@ -33,18 +33,18 @@ export function renderPlayEditorBar(container, store) {
     container.hidden = false;
     container.className = 'play-editor-bar is-editing';
     container.innerHTML = `
-      <span class="pe-tag">EDIT</span>
+      <span class="pe-tag ico-inline">${icon('edit', 'hud-ico-2xs')}<span>EDIT</span></span>
       <strong class="pe-code">${escapeHtml(play.code)}</strong>
       <div class="pe-steps">
-        <button type="button" class="pe-btn-xs" data-action="pe:prevStep" ${total > 1 ? '' : 'disabled'} title="Paso anterior">◀</button>
+        <button type="button" class="pe-btn-xs" data-action="pe:prevStep" ${total > 1 ? '' : 'disabled'} title="Paso anterior" aria-label="Paso anterior">${icon('prev', 'hud-ico-xs')}</button>
         <span class="pe-step-num">${idx + 1}/${total}</span>
-        <button type="button" class="pe-btn-xs" data-action="pe:nextStep" ${total > 1 ? '' : 'disabled'} title="Paso siguiente">▶</button>
+        <button type="button" class="pe-btn-xs" data-action="pe:nextStep" ${total > 1 ? '' : 'disabled'} title="Paso siguiente" aria-label="Paso siguiente">${icon('next', 'hud-ico-xs')}</button>
       </div>
-      <button type="button" class="pe-btn is-save" data-action="pe:saveStep" title="Guardar estado actual del campo en este paso">Guardar paso</button>
-      <button type="button" class="pe-btn" data-action="pe:addStep" title="Añadir nuevo fotograma a partir del campo actual">+ Paso</button>
-      ${total > 1 ? '<button type="button" class="pe-btn is-danger" data-action="pe:delStep" title="Eliminar este paso">−</button>' : ''}
-      <button type="button" class="pe-btn" data-action="pe:testAnim" title="Reproducir animación">▶</button>
-      <button type="button" class="pe-btn is-done" data-action="pe:done">Listo</button>
+      <button type="button" class="pe-btn is-save" data-action="pe:saveStep" title="Guardar estado actual del campo en este paso" aria-label="Guardar paso">${icon('save', 'hud-ico-xs')}<span class="pe-lbl-hide-xs">Guardar</span></button>
+      <button type="button" class="pe-btn" data-action="pe:addStep" title="Añadir nuevo fotograma a partir del campo actual" aria-label="Añadir paso">${icon('plus', 'hud-ico-xs')}<span class="pe-lbl-hide-xs">Paso</span></button>
+      ${total > 1 ? `<button type="button" class="pe-btn is-danger" data-action="pe:delStep" title="Eliminar este paso" aria-label="Eliminar paso">${icon('minus', 'hud-ico-xs')}</button>` : ''}
+      <button type="button" class="pe-btn" data-action="pe:testAnim" title="Reproducir animación" aria-label="Reproducir animación">${icon('play', 'hud-ico-xs')}</button>
+      <button type="button" class="pe-btn is-done" data-action="pe:done" title="Terminar edición" aria-label="Listo">${icon('check', 'hud-ico-xs')}</button>
     `;
     return;
   }
@@ -55,17 +55,16 @@ export function renderPlayEditorBar(container, store) {
     const curShape = state.ui.zoneShape || 'rect';
     const zonesCount = store.getActiveBoard().zones?.length || 0;
     const lblBtns = ZONE_LABELS.map(
-      (lbl) => `<button type="button" class="pe-chip ${curLabel === lbl ? 'is-active' : ''}" data-action="zone:label:${lbl}">${lbl || 'Sin texto'}</button>`
+      (lbl) => `<button type="button" class="pe-chip ${curLabel === lbl ? 'is-active' : ''}" data-action="zone:label:${lbl}">${lbl || 'Libre'}</button>`
     ).join('');
     container.hidden = false;
     container.className = 'play-editor-bar is-zone';
     container.innerHTML = `
-      <span class="pe-tag is-zone-tag">ZONA</span>
-      <span class="pe-hint">Arrastra:</span>
+      <span class="pe-tag is-zone-tag ico-inline">${icon('grid', 'hud-ico-2xs')}<span>ZONA</span></span>
       <div class="pe-chips">${lblBtns}</div>
-      <button type="button" class="pe-btn" data-action="zone:toggleShape">${curShape === 'ellipse' ? 'Óvalo' : 'Rect.'}</button>
-      ${zonesCount ? `<button type="button" class="pe-btn is-danger" data-action="zone:clear">Limpiar (${zonesCount})</button>` : ''}
-      <button type="button" class="pe-btn is-done" data-action="tool:move">OK</button>
+      <button type="button" class="pe-btn" data-action="zone:toggleShape" title="Cambiar forma">${curShape === 'ellipse' ? 'Óvalo' : 'Rect.'}</button>
+      ${zonesCount ? `<button type="button" class="pe-btn is-danger ico-inline" data-action="zone:clear" title="Borrar zonas" aria-label="Limpiar zonas">${icon('eraser', 'hud-ico-xs')}<span>${zonesCount}</span></button>` : ''}
+      <button type="button" class="pe-btn is-done" data-action="tool:move" title="Listo" aria-label="OK">${icon('check', 'hud-ico-xs')}</button>
     `;
     return;
   }
@@ -85,10 +84,10 @@ export function renderPlayEditorBar(container, store) {
     container.innerHTML = `
       <strong class="pe-code">${escapeHtml(play.code)}</strong>
       <span class="pe-step-num">${idx + 1}/${total}</span>
-      ${total > 1 ? `<button type="button" class="pe-btn-xs" data-action="step:prev">◀</button><button type="button" class="pe-btn-xs" data-action="step:next">▶</button>` : ''}
-      <button type="button" class="pe-btn is-adapt" data-action="play:readapt" title="Re-asignar roles automáticamente a los 7 titulares en el campo">↻ Adaptar 7</button>
-      <button type="button" class="pe-btn" data-action="play:edit:${play.id}">Editar</button>
-      <button type="button" class="pe-btn-xs" data-action="play:clearActive" title="Ocultar barra">${icon('close', 'hud-ico-xs')}</button>
+      ${total > 1 ? `<button type="button" class="pe-btn-xs" data-action="step:prev" title="Paso anterior" aria-label="Paso anterior">${icon('prev', 'hud-ico-xs')}</button><button type="button" class="pe-btn-xs" data-action="step:next" title="Paso siguiente" aria-label="Paso siguiente">${icon('next', 'hud-ico-xs')}</button>` : ''}
+      <button type="button" class="pe-btn is-adapt ico-inline" data-action="play:readapt" title="Re-asignar roles automáticamente a los 7 titulares en el campo" aria-label="Adaptar 7">${icon('refresh', 'hud-ico-xs')}<span>7</span></button>
+      <button type="button" class="pe-btn-xs" data-action="play:edit:${play.id}" title="Editar jugada" aria-label="Editar jugada">${icon('edit', 'hud-ico-xs')}</button>
+      <button type="button" class="pe-btn-xs" data-action="play:clearActive" title="Ocultar barra" aria-label="Ocultar barra">${icon('close', 'hud-ico-xs')}</button>
     `;
     return;
   }

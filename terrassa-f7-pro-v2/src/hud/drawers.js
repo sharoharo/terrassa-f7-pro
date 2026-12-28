@@ -123,17 +123,17 @@ function buildScoreDrawer(store) {
       <div class="score-stepper-card">
         <span class="stepper-team" style="color:${state.match.homeColor}">${escapeHtml(state.match.homeName)}</span>
         <div class="stepper-ctrl">
-          <button type="button" class="stepper-btn" data-action="score:sub:home">−1</button>
+          <button type="button" class="stepper-btn" data-action="score:sub:home" aria-label="Restar gol local">${icon('minus', 'hud-ico-sm')}</button>
           <strong>${s.team}</strong>
-          <button type="button" class="stepper-btn is-plus" data-action="score:add:home">+1</button>
+          <button type="button" class="stepper-btn is-plus" data-action="score:add:home" aria-label="Sumar gol local">${icon('plus', 'hud-ico-sm')}</button>
         </div>
       </div>
       <div class="score-stepper-card">
         <span class="stepper-team" style="color:${state.match.rival.color}">${escapeHtml(state.match.rival.name)}</span>
         <div class="stepper-ctrl">
-          <button type="button" class="stepper-btn" data-action="score:sub:away">−1</button>
+          <button type="button" class="stepper-btn" data-action="score:sub:away" aria-label="Restar gol rival">${icon('minus', 'hud-ico-sm')}</button>
           <strong>${s.rival}</strong>
-          <button type="button" class="stepper-btn is-plus" data-action="score:add:away">+1</button>
+          <button type="button" class="stepper-btn is-plus" data-action="score:add:away" aria-label="Sumar gol rival">${icon('plus', 'hud-ico-sm')}</button>
         </div>
       </div>
     </div>
@@ -143,8 +143,8 @@ function buildScoreDrawer(store) {
     </div>
     <footer class="drawer-foot">
       <div class="form-row-2">
-        <button type="button" class="btn-secondary" data-action="score:undoLast">Anular último</button>
-        <button type="button" class="btn-primary" data-action="drawer:goal">+ Gol con autor</button>
+        <button type="button" class="btn-secondary" data-action="score:undoLast">${icon('undo', 'hud-ico-xs')}<span>Anular último</span></button>
+        <button type="button" class="btn-primary" data-action="drawer:goal">${icon('plus', 'hud-ico-xs')}<span>Gol con autor</span></button>
       </div>
     </footer>
   `;
@@ -188,8 +188,8 @@ function buildAssistantDrawer(store) {
             <p class="auto-sug-detail">${escapeHtml(sug.detail)}</p>
             <div class="auto-sug-actions">
               <button type="button" class="ctx-btn-primary sm-btn" data-action="sug:apply:${escapeHtml(sug.id)}">${escapeHtml(sug.actionLabel || 'Aplicar')}</button>
-              ${sug.recommendedPlayId ? `<button type="button" class="chip-btn sm-chip is-active" data-action="play:apply:${escapeHtml(sug.recommendedPlayId)}:0">Cargar ${escapeHtml(sug.recommendedPlayCode || 'jugada')}</button>` : ''}
-              <button type="button" class="chip-btn" data-action="sug:dismiss:${escapeHtml(sug.id)}">Descartar</button>
+              ${sug.recommendedPlayId ? `<button type="button" class="chip-btn sm-chip is-active ico-inline" data-action="play:apply:${escapeHtml(sug.recommendedPlayId)}:0">${icon('play', 'hud-ico-2xs')}<span>${escapeHtml(sug.recommendedPlayCode || 'jugada')}</span></button>` : ''}
+              <button type="button" class="chip-btn sm-chip" data-action="sug:dismiss:${escapeHtml(sug.id)}" title="Descartar">${icon('close', 'hud-ico-2xs')}</button>
             </div>
           </div>
         `
@@ -209,7 +209,7 @@ function buildAssistantDrawer(store) {
                 <strong>${escapeHtml(rp.code)} · ${escapeHtml(rp.title)}</strong>
                 <small>${escapeHtml((rp.matchReasons || []).join(' · '))}</small>
               </div>
-              <button type="button" class="chip-btn sm-chip is-active" data-action="play:apply:${escapeHtml(rp.id)}:0">Cargar</button>
+              <button type="button" class="chip-btn sm-chip is-active ico-inline" data-action="play:apply:${escapeHtml(rp.id)}:0" title="Cargar jugada">${icon('play', 'hud-ico-2xs')}<span>Cargar</span></button>
             </div>
           `
           )
@@ -233,12 +233,12 @@ function buildAssistantDrawer(store) {
       <div class="pending-box">
         <div class="pending-head">
           <strong>${isLiveWin ? `Cambios listos en vivo (${pendingSubs.length})` : `Programados para descanso / siguiente parte (${pendingSubs.length})`}</strong>
-          <button type="button" class="apply-subs-btn sm" data-action="subs:apply:${activePart.id}">${isLiveWin ? 'Aplicar en vivo' : `Aplicar ${pendingSubs.length}`}</button>
+          <button type="button" class="apply-subs-btn sm" data-action="subs:apply:${activePart.id}">${icon('check', 'hud-ico-2xs')}<span>${isLiveWin ? 'Aplicar en vivo' : `Aplicar ${pendingSubs.length}`}</span></button>
         </div>
         ${pendingSubs.map((sub) => {
           const pOut = store.getPlayerById(sub.outPlayerId);
           const pIn = store.getPlayerById(sub.inPlayerId);
-          return `<div class="pending-item"><span>${escapeHtml(sub.slot)}: ${escapeHtml(pOut?.name || '?')} → <strong>${escapeHtml(pIn?.name || '?')}</strong></span><button type="button" class="notes-x" data-action="subs:cancel:${activePart.id}:${sub.id}">×</button></div>`;
+          return `<div class="pending-item"><span>${escapeHtml(sub.slot)}: ${escapeHtml(pOut?.name || '?')} → <strong>${escapeHtml(pIn?.name || '?')}</strong></span><button type="button" class="notes-x" data-action="subs:cancel:${activePart.id}:${sub.id}" aria-label="Cancelar cambio">${icon('close', 'hud-ico-2xs')}</button></div>`;
         }).join('')}
       </div>
     `
@@ -263,7 +263,7 @@ function buildAssistantDrawer(store) {
       ${rivalPlaysHtml}
       <div class="strategy-foot">
         <span class="strategy-rec">Sugiere <strong>${rec.recommendedFormation}</strong> · fase <strong>${rec.recommendedPhase}</strong></span>
-        <button type="button" class="ctx-btn-primary" data-action="strategy:apply">Aplicar a pizarra</button>
+        <button type="button" class="ctx-btn-primary ico-inline" data-action="strategy:apply">${icon('check', 'hud-ico-xs')}<span>Aplicar</span></button>
       </div>
     </div>
 
@@ -283,13 +283,13 @@ function buildAssistantDrawer(store) {
     </div>
 
     <div class="assistant-actions-grid">
-      <button type="button" class="btn-secondary" data-action="explain:toggle">${icon('present', 'hud-ico-sm')}<span>Modo Explicación</span></button>
+      <button type="button" class="btn-secondary" data-action="explain:toggle">${icon('present', 'hud-ico-sm')}<span>Explicación</span></button>
       <button type="button" class="btn-secondary" data-action="drawer:lineup">${icon('grid', 'hud-ico-sm')}<span>Partes 1–4</span></button>
-      <button type="button" class="btn-secondary" data-action="drawer:rivalStyle">${icon('sliders', 'hud-ico-sm')}<span>Estilo rival</span></button>
-      <button type="button" class="btn-secondary" data-action="drawer:voiceHelp">${icon('help', 'hud-ico-sm')}<span>Comandos voz</span></button>
-      <a class="btn-secondary link-btn" href="./algoritmos.html" target="_blank" rel="noopener">${icon('notebook', 'hud-ico-sm')}<span>Algoritmos</span></a>
+      <button type="button" class="btn-secondary" data-action="drawer:rivalStyle">${icon('shield', 'hud-ico-sm')}<span>Estilo rival</span></button>
+      <button type="button" class="btn-secondary" data-action="drawer:voiceHelp">${icon('mic', 'hud-ico-sm')}<span>Comandos voz</span></button>
+      <a class="btn-secondary link-btn" href="./algoritmos.html" target="_blank" rel="noopener">${icon('cpu', 'hud-ico-sm')}<span>Algoritmos</span></a>
       <button type="button" class="btn-secondary" data-action="action:exportPng">${icon('download', 'hud-ico-sm')}<span>Exportar PNG</span></button>
-      <button type="button" class="btn-danger" data-action="vec:clear">${icon('trash', 'hud-ico-sm')}<span>Limpiar flechas</span></button>
+      <button type="button" class="btn-danger" data-action="vec:clear">${icon('eraser', 'hud-ico-sm')}<span>Limpiar flechas</span></button>
     </div>
   `;
 }
@@ -394,7 +394,7 @@ function buildPlayersDrawer(store) {
               </div>
             </div>
             <div class="pi-right">
-              <button type="button" class="chip-btn sm-chip ${isEditing ? 'is-active' : ''}" data-action="player:edit:${p.id}">${isEditing ? 'Cerrar' : 'Editar'}</button>
+              <button type="button" class="icon-btn-sm ${isEditing ? 'is-active' : ''}" data-action="player:edit:${p.id}" title="${isEditing ? 'Cerrar edición' : 'Editar jugador'}" aria-label="${isEditing ? 'Cerrar edición' : 'Editar jugador'}">${icon(isEditing ? 'check' : 'edit', 'hud-ico-xs')}</button>
               <select class="status-sel" data-player-status-cfg="${p.id}" aria-label="Estado de ${escapeHtml(p.name)}" style="border-color:${stMeta.color}">
                 ${Object.entries(PLAYER_STATUS_META)
                   .filter(([k]) => k !== 'benched')
@@ -415,22 +415,22 @@ function buildPlayersDrawer(store) {
       <button type="button" class="icon-btn-sm" data-action="drawer:close">${icon('close', 'hud-ico-sm')}</button>
     </header>
     <div class="players-io-bar">
-      <button type="button" class="btn-secondary sm-btn" data-action="players:exportJson">${icon('download', 'hud-ico-xs')}<span>Exportar JSON</span></button>
-      <button type="button" class="btn-secondary sm-btn" data-action="players:copyJson">Copiar JSON</button>
+      <button type="button" class="btn-secondary sm-btn" data-action="players:exportJson">${icon('download', 'hud-ico-xs')}<span>Exportar</span></button>
+      <button type="button" class="btn-secondary sm-btn" data-action="players:copyJson">${icon('copy', 'hud-ico-xs')}<span>Copiar</span></button>
       <label class="btn-secondary sm-btn file-btn">
-        <span>Importar JSON</span>
+        ${icon('upload', 'hud-ico-xs')}<span>Importar</span>
         <input type="file" id="drawer-import-players" accept="application/json" hidden />
       </label>
     </div>
     <p class="muted-xs">Persistente en <code>players</code> (no se borra al resetear partido). Prioridad de relevos: 1) mín. 2 partes → 2) <code>primaryPos</code> → 3) <code>secondaryPos</code> → 4) habilidad clave.</p>
     <div class="players-info-list">${rows}</div>
     <details class="save-play-details" style="margin-top:8px;">
-      <summary>+ Añadir nuevo jugador</summary>
+      <summary class="ico-inline">${icon('plus', 'hud-ico-xs')}<span>Añadir nuevo jugador</span></summary>
       <form id="cfg-add-player-form" class="add-player-row" style="margin-top:6px;">
         <input type="text" name="name" placeholder="Nombre" required maxlength="18" />
         <input type="number" name="number" placeholder="#" min="1" max="99" value="${state.match.players.length + 1}" />
         <select name="primarySlot">${F7_POSITIONS.map((s) => `<option value="${s}">${s}</option>`).join('')}</select>
-        <button type="submit" class="btn-primary sm-btn">Añadir</button>
+        <button type="submit" class="btn-primary sm-btn">${icon('plus', 'hud-ico-xs')}<span>Añadir</span></button>
       </form>
     </details>
     <footer class="drawer-foot">
@@ -460,7 +460,7 @@ function buildLineupDrawer(store) {
           <span class="mini-tag ${isLive ? 'is-live' : 'is-break'}">${isLive ? 'VIVO' : 'DESC'}</span>
         </div>
         <span class="part-card-meta">${escapeHtml(part.formationId)} · ${hg}–${ag}</span>
-        ${part.pendingSubs?.length ? `<span class="part-card-sub">⇄ ${part.pendingSubs.length} cambio(s) prog.</span>` : `<span class="part-card-sub">${part.notes ? 'Con notas' : 'Sin notas'}</span>`}
+        ${part.pendingSubs?.length ? `<span class="part-card-sub ico-inline">${icon('swap', 'hud-ico-2xs')}<span>${part.pendingSubs.length} cambio(s) prog.</span></span>` : `<span class="part-card-sub">${part.notes ? 'Con notas' : 'Sin notas'}</span>`}
       </button>
     `;
   }).join('');
@@ -473,7 +473,7 @@ function buildLineupDrawer(store) {
       const cells = [1, 2, 3, 4]
         .map((n) => {
           const on = stats.partsPlayed.includes(n);
-          return `<td><button type="button" class="p4-cell ${on ? 'is-on' : ''}" data-action="matrix:togglePart:${p.id}:${n}" title="Asignar/quitar ${escapeHtml(p.name)} en Parte ${n}">${on ? '✓' : '·'}</button></td>`;
+          return `<td><button type="button" class="p4-cell ${on ? 'is-on' : ''}" data-action="matrix:togglePart:${p.id}:${n}" title="Asignar/quitar ${escapeHtml(p.name)} en Parte ${n}">${on ? icon('check', 'hud-ico-2xs') : '·'}</button></td>`;
         })
         .join('');
       const okMin = blocked || stats.partsCount >= minReq;
@@ -515,7 +515,7 @@ function buildLineupDrawer(store) {
           ${icon('sparkles', 'hud-ico-sm')}<span>Autogenerar P1–4</span>
         </button>
         <button type="button" class="btn-primary" data-action="video:open">
-          ${icon('play', 'hud-ico-sm')}<span>Vídeo P1</span>
+          ${icon('film', 'hud-ico-sm')}<span>Vídeo P1</span>
         </button>
       </div>
     </footer>
@@ -579,7 +579,7 @@ function buildPlaybookDrawer(store) {
         .filter((a) => a.role !== 'CIERRE' && a.playerId)
         .slice(0, 5)
         .map(
-          (a) => `<button type="button" class="role-preview-chip ${a.locked ? 'is-locked-chip' : ''}" data-action="play:toggleLock:${play.id}:${a.role}:${a.playerId}" title="Pulsa para ${a.locked ? 'desbloquear' : 'fijar 🔒'} a ${escapeHtml(a.playerName)} en ${escapeHtml(a.role)} (${escapeHtml(a.reason)})"><strong>${escapeHtml(a.roleShort)}${a.locked ? '🔒' : ''}</strong> ${escapeHtml(a.playerName)}${a.reason ? ` <em class="rp-why">${escapeHtml(a.reason)}</em>` : ''}</button>`
+          (a) => `<button type="button" class="role-preview-chip ${a.locked ? 'is-locked-chip' : ''}" data-action="play:toggleLock:${play.id}:${a.role}:${a.playerId}" title="Pulsa para ${a.locked ? 'desbloquear' : 'fijar'} a ${escapeHtml(a.playerName)} en ${escapeHtml(a.role)} (${escapeHtml(a.reason)})"><strong>${escapeHtml(a.roleShort)}</strong>${a.locked ? icon('lock', 'hud-ico-2xs') : ''} ${escapeHtml(a.playerName)}${a.reason ? ` <em class="rp-why">${escapeHtml(a.reason)}</em>` : ''}</button>`
         )
         .join('');
 
@@ -591,7 +591,7 @@ function buildPlaybookDrawer(store) {
             .join('');
           return `
             <div class="play-lock-row">
-              <span>${escapeHtml(a.roleShort)}${curLock ? ' 🔒' : ''}</span>
+              <span class="ico-inline">${escapeHtml(a.roleShort)}${curLock ? icon('lock', 'hud-ico-2xs') : ''}</span>
               <select data-role-lock-play="${play.id}" data-role-lock-role="${a.role}">
                 <option value="" ${!curLock ? 'selected' : ''}>Auto (por habilidades)</option>
                 ${opts}
@@ -605,13 +605,13 @@ function buildPlaybookDrawer(store) {
         .map(
           (st, idx) => `
           <button type="button" class="chip-btn sm-chip" data-action="play:apply:${play.id}:${idx}">
-            ${idx === 0 ? (activePart ? 'Aplicar a los 7' : 'Cargar') : `Paso ${idx + 1}`}
+            ${idx === 0 ? (activePart ? 'Aplicar 7' : 'Cargar') : `P${idx + 1}`}
           </button>
         `
         )
         .join('');
       const animBtn = hasMulti
-        ? `<button type="button" class="chip-btn sm-chip is-active" data-action="play:animate:${play.id}">▶ Reproducir</button>`
+        ? `<button type="button" class="chip-btn sm-chip is-active ico-inline" data-action="play:animate:${play.id}" title="Reproducir secuencia">${icon('play', 'hud-ico-2xs')}<span>Animar</span></button>`
         : '';
 
       return `
@@ -620,8 +620,10 @@ function buildPlaybookDrawer(store) {
             <span class="phase-badge">${escapeHtml(play.phase)}</span>
             <strong class="play-code">${escapeHtml(play.code)}</strong>
             ${play.isSeed ? '<span class="seed-tag">EJ</span>' : '<span class="seed-tag is-custom">PROPIA</span>'}
-            <button type="button" class="star-btn ${play.favorite ? 'is-fav' : ''}" data-action="play:fav:${play.id}">${play.favorite ? '★' : '☆'}</button>
-            <button type="button" class="icon-btn-xs" data-action="play:delete:${play.id}" title="Eliminar">${icon('trash', 'hud-ico-xs')}</button>
+            <button type="button" class="icon-btn-xs star-btn ${play.favorite ? 'is-fav' : ''}" data-action="play:fav:${play.id}" title="Favorita" aria-label="Favorita">${icon(play.favorite ? 'starFill' : 'star', 'hud-ico-xs')}</button>
+            <button type="button" class="icon-btn-xs" data-action="play:edit:${play.id}" title="Editar pasos, flechas y zonas en la pizarra" aria-label="Editar jugada">${icon('edit', 'hud-ico-xs')}</button>
+            <button type="button" class="icon-btn-xs" data-action="play:clone:${play.id}" title="Duplicar jugada" aria-label="Duplicar jugada">${icon('copy', 'hud-ico-xs')}</button>
+            <button type="button" class="icon-btn-xs is-danger" data-action="play:delete:${play.id}" title="Eliminar" aria-label="Eliminar jugada">${icon('trash', 'hud-ico-xs')}</button>
           </div>
           <p class="play-title">${escapeHtml(play.title)}</p>
           ${rivalFitHtml}
@@ -630,11 +632,9 @@ function buildPlaybookDrawer(store) {
           <div class="play-actions">
             ${animBtn}
             ${stepBtns}
-            <button type="button" class="chip-btn sm-chip" data-action="play:edit:${play.id}" title="Editar pasos, flechas y zonas en la pizarra">✎ Editar</button>
-            <button type="button" class="chip-btn sm-chip" data-action="play:clone:${play.id}" title="Duplicar jugada">Clonar</button>
           </div>
           <details class="play-meta-edit">
-            <summary>🔒 Fijar roles (${lockCount})</summary>
+            <summary class="ico-inline">${icon('lock', 'hud-ico-2xs')}<span>Fijar roles (${lockCount})</span></summary>
             <div class="play-locks-grid">${lockRows}</div>
             ${lockCount ? `<button type="button" class="chip-btn sm-chip is-danger" style="margin-top:6px;" data-action="play:clearLocks:${play.id}">Quitar bloqueos (${lockCount})</button>` : ''}
           </details>
@@ -647,7 +647,7 @@ function buildPlaybookDrawer(store) {
               </div>
               <input type="text" name="title" value="${escapeHtml(play.title)}" maxlength="48" />
               <input type="text" name="notes" value="${escapeHtml(play.notes || '')}" maxlength="140" placeholder="Consigna breve..." />
-              <button type="submit" class="btn-secondary sm-btn">Guardar datos</button>
+              <button type="submit" class="btn-secondary sm-btn">${icon('save', 'hud-ico-xs')}<span>Guardar datos</span></button>
             </form>
           </details>
         </article>
@@ -660,14 +660,14 @@ function buildPlaybookDrawer(store) {
       <h3>Pizarra y Jugadas (${filtered.length}/${state.playbook.length})</h3>
       <button type="button" class="icon-btn-sm" data-action="drawer:close">${icon('close', 'hud-ico-sm')}</button>
     </header>
-    <p class="muted-xs">Toca cualquier chip de rol para <strong>fijarlo (🔒)</strong> o usa <strong>Vs ${escapeHtml(rivalLabel)}</strong> para priorizar jugadas contra el rival actual.</p>
+    <p class="muted-xs">Toca cualquier rol para <strong>fijarlo</strong> o usa <strong>Vs ${escapeHtml(rivalLabel)}</strong> para priorizar jugadas contra el rival.</p>
     <div class="play-filter-row">${filterChips}</div>
     <div class="play-list">${cards || '<p class="muted-xs">Sin jugadas para este filtro.</p>'}</div>
     <div class="play-foot-actions">
-      <button type="button" class="btn-secondary sm-btn" data-action="play:restoreSeeds">Restaurar 12 ejemplos</button>
+      <button type="button" class="btn-secondary sm-btn" data-action="play:restoreSeeds">${icon('refresh', 'hud-ico-xs')}<span>Restaurar 12 ejemplos</span></button>
     </div>
     <details class="save-play-details">
-      <summary>+ Guardar pizarra actual en biblioteca</summary>
+      <summary class="ico-inline">${icon('plus', 'hud-ico-xs')}<span>Guardar pizarra actual en biblioteca</span></summary>
       <form id="save-play-form" class="mini-form" novalidate>
         <div class="form-row-2">
           <input type="text" name="code" placeholder="Ej: ABP-COR-02" required minlength="2" maxlength="20" aria-label="Código de jugada" />
@@ -675,7 +675,7 @@ function buildPlaybookDrawer(store) {
         </div>
         <input type="text" name="title" placeholder="Nombre de la jugada (obligatorio)" required maxlength="42" aria-label="Nombre de jugada" />
         <input type="text" name="notes" placeholder="Consigna breve para el briefing..." maxlength="90" />
-        <button type="submit" class="btn-primary full-w">Guardar jugada</button>
+        <button type="submit" class="btn-primary full-w">${icon('save', 'hud-ico-xs')}<span>Guardar jugada</span></button>
       </form>
     </details>
   `;
@@ -707,7 +707,7 @@ function buildRivalStyleDrawer(store) {
         <div class="rival-quick-row ${isThreat ? 'is-threat-row' : ''}">
           <div class="rq-head">
             <span class="rq-dorsal">#${num} ${escapeHtml(t.slot || 'R')}</span>
-            <button type="button" class="chip-btn sm-chip ${isThreat ? 'is-danger-tag' : ''}" data-action="rival:toggleThreat:${t.id}">${isThreat ? '● Peligro ON' : 'Marcar Peligro'}</button>
+            <button type="button" class="chip-btn sm-chip ico-inline ${isThreat ? 'is-danger-tag' : ''}" data-action="rival:toggleThreat:${t.id}">${icon('target', 'hud-ico-2xs')}<span>${isThreat ? 'Peligro ON' : 'Peligro'}</span></button>
           </div>
           ${isThreat ? `<div class="chip-row">${tagBtns}</div>` : ''}
         </div>
@@ -775,7 +775,7 @@ function buildGoalDrawer(store) {
         <input type="number" name="minute" min="1" max="60" value="${min}" required />
       </div>
       <select name="playerId">${opts}</select>
-      <button type="submit" class="btn-primary full-w">Añadir gol</button>
+      <button type="submit" class="btn-primary full-w">${icon('plus', 'hud-ico-xs')}<span>Añadir gol</span></button>
     </form>
   `;
 }
@@ -798,10 +798,10 @@ function buildMoreToolsDrawer(store) {
     <div class="style-group">
       <span class="pill-tag">AÑADIR AL CAMPO</span>
       <div class="chip-row">
-        <button type="button" class="chip-btn ${state.tool.active === 'ball' ? 'is-active' : ''}" data-action="tool:ball">Balón</button>
-        <button type="button" class="chip-btn ${state.tool.active === 'rival' ? 'is-active' : ''}" data-action="tool:rival">+Rival</button>
-        <button type="button" class="chip-btn ${state.tool.active === 'cone' ? 'is-active' : ''}" data-action="tool:cone">+Cono</button>
-        <button type="button" class="chip-btn is-danger" data-action="vec:clear">Borrar trazos</button>
+        <button type="button" class="chip-btn ico-inline ${state.tool.active === 'ball' ? 'is-active' : ''}" data-action="tool:ball">${icon('ball', 'hud-ico-xs')}<span>Balón</span></button>
+        <button type="button" class="chip-btn ico-inline ${state.tool.active === 'rival' ? 'is-active' : ''}" data-action="tool:rival">${icon('rival', 'hud-ico-xs')}<span>Rival</span></button>
+        <button type="button" class="chip-btn ico-inline ${state.tool.active === 'cone' ? 'is-active' : ''}" data-action="tool:cone">${icon('cone', 'hud-ico-xs')}<span>Cono</span></button>
+        <button type="button" class="chip-btn is-danger ico-inline" data-action="vec:clear">${icon('eraser', 'hud-ico-xs')}<span>Borrar trazos</span></button>
       </div>
     </div>
   `;

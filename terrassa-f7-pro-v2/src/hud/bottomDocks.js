@@ -56,13 +56,13 @@ export function renderBottomDocks(container, store) {
       <div class="bench-bar" role="region" aria-label="Banquillo y cambios">
         ${
           selected
-            ? `<button type="button" class="bench-label is-picking bench-cancel-btn" data-action="bench:cancel" title="Cancelar cambio">TITULAR? ×</button>`
+            ? `<button type="button" class="bench-label is-picking bench-cancel-btn" data-action="bench:cancel" title="Cancelar cambio"><span>TITULAR?</span>${icon('close', 'hud-ico-2xs')}</button>`
             : '<span class="bench-label">BANQUILLO</span>'
         }
         <div class="bench-scroll">
           ${benchChips || '<span class="muted-xs">Sin suplentes</span>'}
         </div>
-        ${pendingCount && activePart ? `<button type="button" class="apply-subs-btn" data-action="subs:apply:${activePart.id}">Aplicar ${pendingCount}</button>` : ''}
+        ${pendingCount && activePart ? `<button type="button" class="apply-subs-btn" data-action="subs:apply:${activePart.id}">${icon('check', 'hud-ico-2xs')}<span>${pendingCount}</span></button>` : ''}
       </div>
 
       <button
@@ -106,7 +106,7 @@ function renderExplainBottomBar(container, store) {
     ? `
       <div class="explain-notes-pop" role="region" aria-label="Notas del entrenador">
         <div class="explain-notes-head">
-          <span>📝 Chuleta entrenador ${stepInfo ? `· ${escapeHtml(stepInfo.step?.label || stepBadge)}` : ''}</span>
+          <span class="ico-inline">${icon('notebook', 'hud-ico-sm')}<span>Chuleta entrenador ${stepInfo ? `· ${escapeHtml(stepInfo.step?.label || stepBadge)}` : ''}</span></span>
           <button type="button" class="icon-btn-xs" data-action="explain:toggleNotes" aria-label="Cerrar notas">${icon('close', 'hud-ico-xs')}</button>
         </div>
         <p class="explain-notes-text">${escapeHtml(noteText)}</p>
@@ -144,6 +144,7 @@ function renderExplainBottomBar(container, store) {
         </button>
 
         <button type="button" class="explain-btn-lg is-exit" data-action="explain:exit" title="Salir de Modo Explicación" aria-label="Salir">
+          ${icon('exit', 'hud-ico-sm')}
           <span>Salir</span>
         </button>
       </div>

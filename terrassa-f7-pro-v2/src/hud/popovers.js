@@ -79,17 +79,17 @@ export function renderPopovers(container, store, metrics) {
       .join('');
 
     container.innerHTML = `
-      <div class="ctx-pop" style="left:${pos.left}px;top:${pos.top}px;width:268px;" role="toolbar" aria-label="Editar vector">
+      <div class="ctx-pop" style="left:${pos.left}px;top:${pos.top}px;width:248px;" role="toolbar" aria-label="Editar vector">
         <div class="ctx-row">
           <div class="ctx-colors">${colors}</div>
           <div class="ctx-widths">${widths}</div>
         </div>
-        <div class="ctx-row">
-          <button type="button" class="ctx-chip ${vec.dash || vec.type === 'dashed' ? 'is-active' : ''}" data-action="vec:toggleDash:${vec.id}">Discont.</button>
-          ${vec.type !== 'freehand' ? `<button type="button" class="ctx-chip ${vec.arrowHead !== false ? 'is-active' : ''}" data-action="vec:toggleArrow:${vec.id}">Flecha</button>` : ''}
-          ${vec.type !== 'freehand' ? `<button type="button" class="ctx-chip" data-action="vec:reverse:${vec.id}">Invertir</button>` : ''}
-          <button type="button" class="ctx-chip" data-action="vec:duplicate:${vec.id}">Duplicar</button>
-          <button type="button" class="ctx-chip is-danger" data-action="vec:delete:${vec.id}" title="Eliminar trazo" aria-label="Eliminar trazo">${icon('trash', 'hud-ico-sm')}</button>
+        <div class="ctx-row between">
+          <button type="button" class="ctx-ico-chip ${vec.dash || vec.type === 'dashed' ? 'is-active' : ''}" data-action="vec:toggleDash:${vec.id}" title="Discontinua" aria-label="Discontinua">${icon('dashLine', 'hud-ico-sm')}</button>
+          ${vec.type !== 'freehand' ? `<button type="button" class="ctx-ico-chip ${vec.arrowHead !== false ? 'is-active' : ''}" data-action="vec:toggleArrow:${vec.id}" title="Punta de flecha" aria-label="Punta de flecha">${icon('line', 'hud-ico-sm')}</button>` : ''}
+          ${vec.type !== 'freehand' ? `<button type="button" class="ctx-ico-chip" data-action="vec:reverse:${vec.id}" title="Invertir sentido" aria-label="Invertir sentido">${icon('flip', 'hud-ico-sm')}</button>` : ''}
+          <button type="button" class="ctx-ico-chip" data-action="vec:duplicate:${vec.id}" title="Duplicar trazo" aria-label="Duplicar">${icon('copy', 'hud-ico-sm')}</button>
+          <button type="button" class="ctx-ico-chip is-danger" data-action="vec:delete:${vec.id}" title="Eliminar trazo" aria-label="Eliminar trazo">${icon('trash', 'hud-ico-sm')}</button>
         </div>
       </div>
     `;
@@ -145,11 +145,11 @@ export function renderPopovers(container, store, metrics) {
       container.innerHTML = `
         <div class="ctx-pop ctx-pop-away" style="left:${pos.left}px;top:${pos.top}px;width:246px;" role="toolbar" aria-label="Rival ${escapeHtml(awayToken.slot)}">
           <div class="ctx-row between">
-            <span class="ctx-title">Rival · ${escapeHtml(awayToken.slot)}</span>
-            <button type="button" class="ctx-chip ${isThreat ? 'is-active is-danger-solid' : ''}" data-action="rival:toggleThreat:${awayToken.id}">
-              ${isThreat ? '● Peligro ON' : 'Marcar Peligro'}
+            <span class="ctx-title ico-inline">${icon('shield', 'hud-ico-xs')}<span>Rival · ${escapeHtml(awayToken.slot)}</span></span>
+            <button type="button" class="ctx-chip ico-inline ${isThreat ? 'is-active is-danger-solid' : ''}" data-action="rival:toggleThreat:${awayToken.id}">
+              ${icon('target', 'hud-ico-2xs')}<span>${isThreat ? 'Peligro ON' : 'Peligro'}</span>
             </button>
-            <button type="button" class="ctx-chip is-danger" data-action="token:delete:${awayToken.id}" title="Eliminar rival">${icon('trash', 'hud-ico-sm')}</button>
+            <button type="button" class="ctx-ico-chip is-danger" data-action="token:delete:${awayToken.id}" title="Eliminar rival" aria-label="Eliminar rival">${icon('trash', 'hud-ico-sm')}</button>
           </div>
           <div class="ctx-row wrap">${tagBtns}</div>
         </div>
