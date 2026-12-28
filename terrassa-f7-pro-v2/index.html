@@ -3,12 +3,12 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-  <meta name="description" content="Terrassa F7 Pro (Sideline Tablet v2.8) — PWA offline F7 con botones profesionales, iconos optimizados, vídeo de inicio de partido 9:16, voz natural y pizarra táctica adaptable.">
+  <meta name="description" content="Terrassa F7 Pro (Sideline Tablet v2.9) — PWA offline F7 con panel derecho desplegable por edge-swipe, iconos SVG nítidos para Asistente/Jugadores/Jugadas, barra de progreso P1–P4 y pizarra táctica vertical.">
   <meta name="theme-color" content="#154720">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="Terrassa F7">
-  <title>Terrassa F7 Pro — Sideline Tablet v2.8</title>
+  <title>Terrassa F7 Pro — Sideline Tablet v2.9</title>
   <link rel="icon" type="image/svg+xml" href="./public/icon.svg">
   <link rel="manifest" href="./public/manifest.json">
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -17,14 +17,14 @@
   <link rel="stylesheet" href="./src/styles/sideline.css">
 </head>
 <body>
-  <div id="app" class="app-root app-grid" data-mode="tactic" data-orientation="portrait" data-explain="false" data-locked="false">
-    <!-- Top bar: Formation + Eye + Mode Badge | Score + Clock | Rival Formation + Eye -->
+  <div id="app" class="app-root app-grid" data-mode="tactic" data-orientation="portrait" data-explain="false" data-locked="false" data-right-open="false">
+    <!-- Top bar: Formation + Eye + Mode Badge | Score + Clock | Rival Formation + Eye + Segmented Progress P1–P4 -->
     <header id="hud-top" class="hud-top grid-top" role="banner"></header>
 
-    <!-- External Left Rail: Notes (180°), Annotation Tools, Audio/Lock, Phases -->
+    <!-- External Left Rail: Notes (180°), Icon-Only Annotation Tools, Audio/Lock, Phases -->
     <aside id="rail-left" class="side-rail rail-left grid-rail-left" aria-label="Herramientas y fases"></aside>
 
-    <!-- Central Vertical F7 Pitch Cell (rails never overlap pitch lines) -->
+    <!-- Central Vertical F7 Pitch Cell (expanded width when right panel is collapsed) -->
     <main id="pitch-stage" class="pitch-stage grid-pitch" aria-label="Campo vertical de Fútbol 7">
       <!-- z-1: SVG pitch -->
       <div id="pitch-layer" class="layer layer-pitch" aria-hidden="true"></div>
@@ -42,10 +42,14 @@
       <div id="part-notes-layer" class="layer-notes" aria-live="polite"></div>
     </main>
 
-    <!-- External Right Rail: ASSISTANT, Jugadas, Jugadores, Edit/Config, Overlays -->
-    <aside id="rail-right" class="side-rail rail-right grid-rail-right" aria-label="Asistente, biblioteca y capas"></aside>
+    <!-- Right-edge tap/swipe handle (visible when right panel is collapsed) + scrim backdrop -->
+    <div id="rail-right-backdrop" class="rail-right-backdrop" data-rail-backdrop="true" hidden></div>
+    <div id="rail-right-handle" class="rail-right-handle-slot" aria-live="polite"></div>
 
-    <!-- Bottom Strip: BANQUILLO (changes) + subtle v2.2 badge -->
+    <!-- Collapsible Right Drawer: Asistente, Jugadas, Jugadores, Edit/Config, Overlays -->
+    <aside id="rail-right" class="side-rail rail-right rail-right-drawer" aria-label="Asistente, biblioteca y capas"></aside>
+
+    <!-- Bottom Strip: BANQUILLO (changes) + subtle version badge -->
     <footer id="hud-bottom" class="hud-bottom grid-bottom" role="contentinfo"></footer>
 
     <!-- z-35: Contextual drawers (Jugadas, Jugadores, ASSISTANT, Score, Mode Picker, Voice Help) -->

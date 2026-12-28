@@ -2609,6 +2609,241 @@ body:has(#play-editor-bar.is-editing:not([hidden])) .layer-toast {
   top: calc(134px + var(--safe-t));
 }
 
+/* ==========================================================================
+   v2.9 — Auto-Hidden Right Panel (Edge-Swipe Drawer) & Icon-Only Right Rail
+   ========================================================================== */
+
+/* Give pitch the full right-hand width while the right drawer is auto-hidden */
+.app-grid {
+  grid-template-columns: calc(var(--rail-w) + var(--safe-l)) minmax(0, 1fr) 0px;
+}
+
+/* Backdrop scrim (only visible while drawer is open; never blocks hit-testing when closed) */
+.rail-right-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 27;
+  background: rgba(0, 0, 0, 0.22);
+  backdrop-filter: blur(1px);
+  touch-action: manipulation;
+}
+.rail-right-backdrop[hidden] { display: none; }
+
+/* Discrete right-edge swipe/tap pull-tab handle (28px touch activation zone) */
+.rail-right-handle-slot {
+  position: fixed;
+  right: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 29;
+  pointer-events: none;
+}
+.rail-right-handle-slot:empty { display: none; }
+
+.rail-right-handle {
+  position: relative;
+  width: 28px;
+  height: 112px;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  padding-right: calc(4px + var(--safe-r));
+  pointer-events: auto;
+  touch-action: none;
+  background: transparent;
+}
+.rail-right-handle:focus-visible {
+  outline: none;
+}
+.rail-right-handle:focus-visible .edge-handle-pill {
+  box-shadow: var(--btn-ring);
+}
+.edge-handle-pill {
+  width: 5px;
+  height: 54px;
+  border-radius: 999px;
+  background: rgba(248, 250, 252, 0.42);
+  border: 1px solid rgba(15, 23, 42, 0.35);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.42);
+  transition: width 140ms ease, height 140ms ease, background 140ms ease, box-shadow 140ms ease;
+}
+.rail-right-handle:hover .edge-handle-pill,
+.rail-right-handle:active .edge-handle-pill {
+  width: 7px;
+  height: 64px;
+  background: rgba(250, 204, 21, 0.88);
+}
+.rail-right-handle.has-alerts .edge-handle-pill,
+.rail-right-handle.is-suggestion .edge-handle-pill {
+  background: rgba(250, 204, 21, 0.78);
+  box-shadow: 0 0 10px rgba(250, 204, 21, 0.45);
+}
+.rail-right-handle.is-critical .edge-handle-pill {
+  width: 6px;
+  background: linear-gradient(180deg, #f87171 0%, #dc2626 100%);
+  box-shadow: 0 0 12px rgba(239, 68, 68, 0.75);
+  animation: edgeCriticalPulse 1.3s ease-in-out infinite;
+}
+.edge-critical-dot {
+  position: absolute;
+  top: 22px;
+  right: calc(2px + var(--safe-r));
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #ef4444;
+  border: 1.5px solid #ffffff;
+  box-shadow: 0 0 10px rgba(239, 68, 68, 0.9);
+  animation: edgeCriticalPulse 1.3s ease-in-out infinite;
+}
+.edge-alert-dot {
+  position: absolute;
+  top: 23px;
+  right: calc(3px + var(--safe-r));
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #facc15;
+  border: 1.5px solid #0f172a;
+  box-shadow: 0 0 6px rgba(250, 204, 21, 0.85);
+}
+@keyframes edgeCriticalPulse {
+  0%, 100% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(1.16); opacity: 0.72; }
+}
+
+/* Floating Slide-Over Right Drawer (z-31: above pitch/backdrop/popovers, below drawers z-35, config z-40, toasts z-60) */
+.rail-right-drawer {
+  position: fixed;
+  top: calc(66px + var(--safe-t));
+  right: 0;
+  bottom: calc(46px + var(--safe-b));
+  width: calc(56px + var(--safe-r));
+  padding: 6px calc(5px + var(--safe-r)) 6px 5px;
+  z-index: 31;
+  background: linear-gradient(180deg, rgba(11, 24, 18, 0.95) 0%, rgba(8, 19, 14, 0.95) 100%);
+  border-left: 1px solid rgba(255, 255, 255, 0.16);
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 16px 0 0 16px;
+  box-shadow: -10px 0 28px rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(14px);
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-width: none;
+  touch-action: pan-y;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  transform: translateX(calc(100% + 14px));
+  opacity: 0;
+  pointer-events: none;
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1), opacity 180ms ease;
+}
+.rail-right-drawer::-webkit-scrollbar { display: none; }
+
+.app-grid[data-right-open="true"] .rail-right-drawer {
+  transform: translateX(0);
+  opacity: 1;
+  pointer-events: auto;
+}
+.app-grid[data-explain="true"] .rail-right-drawer,
+.app-grid[data-explain="true"] .rail-right-handle-slot,
+.app-grid[data-explain="true"] .rail-right-backdrop,
+.app-grid[data-mode="config"] .rail-right-drawer,
+.app-grid[data-mode="config"] .rail-right-handle-slot {
+  display: none !important;
+}
+
+.rail-right-stack {
+  gap: 6px;
+  justify-content: flex-start;
+  height: auto;
+  min-height: 100%;
+}
+
+.rail-close-btn {
+  width: 40px;
+  height: 26px;
+  border-radius: 8px;
+  background: var(--btn-glass);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: #e2e8f0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.rail-close-btn:hover {
+  background: var(--btn-glass-hi);
+  color: #fff;
+}
+
+.rail-primary-icons {
+  width: 44px;
+  padding: 3px 2px;
+  gap: 3px;
+}
+.rail-assistant-icon {
+  position: relative;
+}
+.rail-assistant-icon.has-critical {
+  border-color: rgba(248, 113, 113, 0.85);
+  box-shadow: 0 0 12px rgba(239, 68, 68, 0.36);
+}
+.rail-assistant-icon.has-suggestion {
+  border-color: rgba(250, 204, 21, 0.85);
+  box-shadow: 0 0 12px rgba(250, 204, 21, 0.28);
+}
+.rail-assistant-icon .rail-badge {
+  top: -3px;
+  left: -3px;
+}
+.rail-right-drawer .rail-config-pill {
+  width: 44px;
+  padding: 3px 2px;
+  gap: 2px;
+}
+.rail-right-drawer .rail-overlays {
+  width: 44px;
+  margin-top: auto;
+}
+.rail-right-drawer .rail-overlay-tab {
+  width: 38px;
+}
+
+@media (min-width: 700px) {
+  .rail-right-drawer {
+    width: calc(62px + var(--safe-r));
+    top: calc(68px + var(--safe-t));
+  }
+  .rail-primary-icons,
+  .rail-right-drawer .rail-config-pill,
+  .rail-right-drawer .rail-overlays {
+    width: 48px;
+  }
+  .rail-close-btn { width: 44px; height: 28px; }
+  .rail-right-drawer .rail-overlay-tab { width: 40px; }
+}
+
+@media (max-height: 660px) {
+  .rail-right-drawer {
+    top: calc(60px + var(--safe-t));
+    bottom: calc(42px + var(--safe-b));
+    width: calc(48px + var(--safe-r));
+    padding: 4px calc(4px + var(--safe-r)) 4px 4px;
+  }
+  .rail-primary-icons,
+  .rail-right-drawer .rail-config-pill,
+  .rail-right-drawer .rail-overlays {
+    width: 38px;
+  }
+  .rail-close-btn { width: 34px; height: 22px; }
+  .rail-right-drawer .rail-overlay-tab { width: 32px; }
+}
+
+
 
 
 

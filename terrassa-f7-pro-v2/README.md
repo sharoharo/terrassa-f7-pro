@@ -1,9 +1,15 @@
-# Terrassa F7 Pro — Sideline Tablet v2.8 (PWA)
+# Terrassa F7 Pro — Sideline Tablet v2.9 (PWA)
 
-Pizarra táctica avanzada y asistente de banquillo para Fútbol 7 (F7), 100 % offline-first (`IndexedDB` + `sw.js`), orientación **vertical permanente**, **rails externos CSS Grid**, **botones profesionales con iconografía SVG optimizada**, **vídeo de inicio de partido 9:16**, **Limpiar pizarra (1 toque)**, **voz natural configurable**, **avisos por voz cada ¼ de parte**, **ventana de cambios en Parte 4**, **análisis reactivo del rival**, **bloqueo manual de roles (`🔒 Rol`)**, **voz `«¿qué hago?»`** y **12 jugadas multi-paso editables**.
+Pizarra táctica avanzada y asistente de banquillo para Fútbol 7 (F7), 100 % offline-first (`IndexedDB` + `sw.js`), orientación **vertical permanente**, **panel derecho desplegable por *edge-swipe***, **iconos SVG nítidos (`Asistente`, `Jugadas`, `Jugadores`)**, **barra de progreso segmentada `P1–P4`**, **anotaciones solo-icono**, **vídeo de inicio de partido 9:16**, **voz natural** y **12 jugadas multi-paso editables**.
 
 - **Manual de análisis y algoritmos**: [`algoritmos.html`](./algoritmos.html) *(imprimible/PDF y cacheado offline)* · [`ALGORITMOS.md`](./ALGORITMOS.md)
 - **Manual completo y checklist interactivo**: [`manual.html`](./manual.html) *(con casillas guardadas y botón Imprimir/PDF)* · [`MANUAL.md`](./MANUAL.md)
+
+## Novedades de `v2.9` (Panel Derecho *Edge-Swipe* e Iconos Nítidos)
+- **Auto-ocultación del panel derecho**: arranca oculto para dar el máximo ancho al campo. Se abre deslizando desde el borde derecho (`≤ 32 px`, umbral `≥ 40 px`) o tocando el tirador discreto; se cierra con *swipe* a la derecha, toque fuera, `Escape` o botón de cierre.
+- **Indicador discreto `CRITICAL` en el borde**: alerta con punto/pulso rojo ante tarjeta azul, lesión o fin de parte sin abrir el panel a la fuerza.
+- **Iconos SVG diferenciados**: **Asistente** (`assistant`), **Jugadas** (`playbook`) y **Jugadores** (`squad`) solo-icono con `aria-label` y `title` en español (eliminado el texto vertical que se truncaba a `SISTAN`).
+- **Barra de progreso `P1 | P2 | P3 | P4` y herramientas de anotación solo-icono**: progreso en tiempo real con marcadores de eventos y botones táctiles de 40–44 px.
 
 ## Novedades de `v2.8` (Botones Profesionales e Iconografía SVG)
 - **Botones táctiles profesionales**: superficies de cristal oscuro en capas, borde especular sutil, feedback de pulsación (`scale(0.95)`), foco accesible y contraste mejorado en todos los controles.

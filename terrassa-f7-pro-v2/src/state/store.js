@@ -258,6 +258,7 @@ export class SidelineStore {
         rivalVisible: true,
         rivalHidden: false,
         screenLocked: false,
+        rightRailOpen: false,
         notesOpen: false,
         editingPlayerId: null,
         dismissedSuggestionIds: [],
@@ -595,6 +596,7 @@ export class SidelineStore {
     }
     if (newMode === 'config') {
       this.state.ui.activeDrawer = null;
+      this.state.ui.rightRailOpen = false;
     }
     this.notify('mode', false);
   }
@@ -609,11 +611,49 @@ export class SidelineStore {
     this.notify('config', false);
   }
 
+  setRightRailOpen(open) {
+    const next = Boolean(open);
+    if (this.state.ui.rightRailOpen === next) return false;
+    this.state.ui.rightRailOpen = next;
+    this.notify('railRight', false);
+    return true;
+  }
+
+  toggleRightRail() {
+    return this.setRightRailOpen(!this.state.ui.rightRailOpen);
+  }
+
+  getRightRailAlertSummary() {
+    const automations = this.getActiveAutomations?.() || [];
+    const warningsCount = this.getWarnings().length;
+    const activePart = this.getCurrentPart();
+    const pendingCount = activePart?.pendingSubs?.length || 0;
+    const isOvertime = this.state.match.status !== 'FIN' && this.getLiveElapsedSec() >= this.getPeriodDurationSec();
+    const criticalAuto = automations.find((a) => a.priority === 'critical');
+    const hasCritical = Boolean(
+      criticalAuto ||
+      this.state.ui.blueCardPrompt ||
+      isOvertime
+    );
+    const criticalLabel = criticalAuto?.headline
+      || (this.state.ui.blueCardPrompt ? 'Tarjeta azul pendiente de relevo' : '')
+      || (isOvertime ? 'Fin de parte alcanzado' : '');
+    const alertCount = automations.length + warningsCount + pendingCount + (isOvertime && !criticalAuto ? 1 : 0);
+    return {
+      alertCount,
+      hasCritical,
+      hasSuggestion: automations.length > 0,
+      criticalLabel,
+      automations,
+    };
+  }
+
   setDrawer(drawerId) {
     this.state.ui.activeDrawer = this.state.ui.activeDrawer === drawerId ? null : drawerId;
     if (this.state.ui.activeDrawer) {
       this.state.ui.selectedTokenId = null;
       this.state.ui.selectedVectorId = null;
+      this.state.ui.rightRailOpen = false;
     }
     this.notify('drawer', false);
   }
@@ -2445,6 +2485,7 @@ export class SidelineStore {
     this.state.ui.selectedVectorId = null;
     this.state.ui.benchSwapPlayerId = null;
     this.state.ui.activeDrawer = null;
+    this.state.ui.rightRailOpen = false;
     this.state.ui.editingPlayerId = null;
     this.state.ui.notesOpen = false;
     this.state.ui.activePlaybookId = null;
@@ -2493,6 +2534,7 @@ export class SidelineStore {
     this.state.ui.dismissedSuggestionIds = [];
     this.state.ui.blueCardPrompt = null;
     this.state.ui.activeDrawer = null;
+    this.state.ui.rightRailOpen = false;
     this.state.ui.editingPlayerId = null;
     this.state.ui.selectedTokenId = null;
     this.state.ui.selectedVectorId = null;

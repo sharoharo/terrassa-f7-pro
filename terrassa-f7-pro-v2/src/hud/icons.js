@@ -65,6 +65,11 @@ export const ICONS = {
   circleDot: `<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3" fill="currentColor"/></svg>`,
   dashLine: `<svg viewBox="0 0 24 24"><path d="M4 12h4M10 12h4M16 12h4"/></svg>`,
   exit: `<svg viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg>`,
+  assistant: `<svg viewBox="0 0 24 24"><path d="M12 3l2 5.4L19.4 10.4 14 12.4 12 17.8l-2-5.4L4.6 10.4 10 8.4Z" fill="currentColor" fill-opacity="0.22" stroke-width="1.9"/><circle cx="19" cy="18" r="1.6" fill="currentColor" stroke="none"/><path d="M5 18.5h3M6.5 17v3" stroke-width="1.9"/></svg>`,
+  playbook: `<svg viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="2.5" stroke-width="2"/><path d="M9.5 8.5l5 5M14.5 9.5v4h-4" stroke-width="1.9"/><circle cx="8.5" cy="16" r="1.5" fill="currentColor" stroke="none"/><circle cx="15.5" cy="7.5" r="1.5"/></svg>`,
+  squad: `<svg viewBox="0 0 24 24"><circle cx="12" cy="7.5" r="3.2" stroke-width="2"/><path d="M6.2 19.5c0-3.2 2.6-5.2 5.8-5.2s5.8 2 5.8 5.2" stroke-width="2"/><circle cx="5.4" cy="9.5" r="2.2"/><path d="M1.8 18.5c0-2 1.4-3.4 3.4-3.6"/><circle cx="18.6" cy="9.5" r="2.2"/><path d="M22.2 18.5c0-2-1.4-3.4-3.4-3.6"/></svg>`,
+  chevronLeft: `<svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" stroke-width="2.4"/></svg>`,
+  chevronRight: `<svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7" stroke-width="2.4"/></svg>`,
 };
 
 export function icon(name, cls = 'hud-ico') {

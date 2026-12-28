@@ -152,11 +152,11 @@ export function renderRightRail(container, store) {
   }
 
   const ov = state.overlays;
-  const automations = store.getActiveAutomations?.() || [];
-  const warningsCount = store.getWarnings().length;
-  const activePart = store.getCurrentPart();
-  const pendingCount = activePart?.pendingSubs?.length || 0;
-  const alertCount = automations.length + warningsCount + pendingCount;
+  const summary = store.getRightRailAlertSummary
+    ? store.getRightRailAlertSummary()
+    : { alertCount: 0, hasCritical: false, hasSuggestion: false };
+  const { alertCount, hasCritical, hasSuggestion } = summary;
+  const open = Boolean(state.ui.rightRailOpen);
 
   const overlayTabs = RIGHT_OVERLAYS.map(
     (o) => `
@@ -165,51 +165,62 @@ export function renderRightRail(container, store) {
         class="rail-overlay-tab ${ov[o.key] ? 'is-active' : ''}"
         data-action="overlay:${o.key}"
         title="Mostrar/ocultar ${o.label}"
+        aria-label="Capa ${o.label}"
       >
         <span>${o.label}</span>
       </button>
     `
   ).join('');
 
+  container.setAttribute?.('aria-hidden', String(!open));
   container.innerHTML = `
-    <div class="rail-stack">
-      <!-- 1. Bloque ASSISTANT (sugerencia activa con Aplicar/Descartar) -->
+    <div class="rail-stack rail-right-stack">
+      <!-- Cerrar cajón derecho -->
       <button
         type="button"
-        class="rail-assistant-btn ${state.ui.activeDrawer === 'assistant' ? 'is-active' : ''} ${automations.length > 0 ? 'has-suggestion' : alertCount > 0 ? 'has-alerts' : ''}"
-        data-action="drawer:assistant"
-        title="Asistente táctico, sugerencias y telemetría"
-        aria-label="Assistant"
+        class="rail-close-btn"
+        data-action="railRight:close"
+        title="Ocultar panel derecho (o desliza a la derecha)"
+        aria-label="Ocultar panel derecho"
       >
-        <span class="assistant-vertical">ASSISTANT</span>
-        ${alertCount > 0 ? `<span class="rail-badge ${automations.some((a) => a.priority === 'critical') ? 'is-critical' : ''}">${alertCount}</span>` : ''}
+        ${icon('chevronRight', 'rail-ico-sm')}
       </button>
 
-      <!-- 2. Biblioteca conceptual (Jugadas) + Menú completo y edición (Jugadores) -->
-      <div class="rail-pair">
+      <!-- 1. Bloque principales (iconos SVG nítidos y coherentes con rail izquierdo) -->
+      <div class="rail-group rail-primary-icons" role="group" aria-label="Asistente, jugadas y plantilla">
         <button
           type="button"
-          class="rail-big-tab ${state.ui.activeDrawer === 'playbook' ? 'is-active' : ''}"
+          class="rail-tool-btn is-icon-only rail-assistant-icon ${state.ui.activeDrawer === 'assistant' ? 'is-active' : ''} ${hasCritical ? 'has-critical' : hasSuggestion ? 'has-suggestion' : alertCount > 0 ? 'has-alerts' : ''}"
+          data-action="drawer:assistant"
+          title="Asistente táctico, sugerencias y telemetría${hasCritical ? ' (alerta crítica)' : ''}"
+          aria-label="Asistente táctico"
+        >
+          ${icon('assistant', 'rail-ico rail-ico-tool')}
+          ${alertCount > 0 ? `<span class="rail-badge ${hasCritical ? 'is-critical' : ''}">${alertCount}</span>` : ''}
+        </button>
+
+        <button
+          type="button"
+          class="rail-tool-btn is-icon-only ${state.ui.activeDrawer === 'playbook' ? 'is-active' : ''}"
           data-action="drawer:playbook"
           title="Biblioteca conceptual de jugadas"
           aria-label="Jugadas"
         >
-          ${icon('book', 'rail-ico-sm')}
-          <span class="rail-vlabel">Jugadas</span>
+          ${icon('playbook', 'rail-ico rail-ico-tool')}
         </button>
+
         <button
           type="button"
-          class="rail-big-tab ${state.ui.activeDrawer === 'players' ? 'is-active' : ''}"
+          class="rail-tool-btn is-icon-only ${state.ui.activeDrawer === 'players' ? 'is-active' : ''}"
           data-action="drawer:players"
           title="Plantilla completa y edición (posiciones, habilidades 1–5, JSON)"
           aria-label="Jugadores"
         >
-          ${icon('users', 'rail-ico-sm')}
-          <span class="rail-vlabel">Jugadores</span>
+          ${icon('squad', 'rail-ico rail-ico-tool')}
         </button>
       </div>
 
-      <!-- 3. Configuraciones y edición -->
+      <!-- 2. Configuraciones y edición -->
       <div class="rail-group rail-config-pill" role="group" aria-label="Edición y configuración">
         <button
           type="button"
@@ -260,7 +271,7 @@ export function renderRightRail(container, store) {
         </button>
       </div>
 
-      <!-- 4. Ayudas gráficas sobre el campo + Zoom medio campo -->
+      <!-- 3. Ayudas gráficas sobre el campo + Zoom medio campo -->
       <div class="rail-tabs-wrap rail-overlays" role="group" aria-label="Ayudas gráficas">
         ${overlayTabs}
         <button
@@ -276,3 +287,54 @@ export function renderRightRail(container, store) {
     </div>
   `;
 }
+
+/**
+ * Tirador discreto en el borde derecho (abre por toque o swipe desde el borde).
+ * Muestra indicador crítico si hay tarjeta azul, lesión o fin de parte pendiente.
+ */
+export function renderRightEdgeHandle(container, store) {
+  if (!container) return;
+  const { state } = store;
+  const hideHandle =
+    Boolean(state.ui.explainMode) ||
+    Boolean(state.ui.rightRailOpen) ||
+    Boolean(state.ui.activeDrawer) ||
+    state.mode === 'config';
+
+  if (hideHandle) {
+    container.innerHTML = '';
+    return;
+  }
+
+  const summary = store.getRightRailAlertSummary
+    ? store.getRightRailAlertSummary()
+    : { alertCount: 0, hasCritical: false, hasSuggestion: false, criticalLabel: '' };
+  const { alertCount, hasCritical, hasSuggestion, criticalLabel } = summary;
+  const dotCls = hasCritical ? 'is-critical' : hasSuggestion ? 'is-suggestion' : alertCount > 0 ? 'is-alerts' : '';
+  const tip = hasCritical
+    ? `Abrir panel derecho — Alerta crítica: ${criticalLabel || 'pendiente'}`
+    : alertCount > 0
+      ? `Abrir panel derecho (${alertCount} aviso${alertCount > 1 ? 's' : ''}) — o desliza desde el borde`
+      : 'Abrir panel derecho (Asistente, Jugadas, Jugadores) — o desliza desde el borde';
+
+  container.innerHTML = `
+    <button
+      id="rail-right-handle-btn"
+      type="button"
+      class="rail-right-handle ${dotCls}"
+      data-action="railRight:open"
+      title="${tip.replace(/"/g, '&quot;')}"
+      aria-label="${hasCritical ? 'Abrir panel derecho (alerta crítica)' : 'Abrir panel derecho'}"
+    >
+      <span class="edge-handle-pill"></span>
+      ${hasCritical ? '<span class="edge-critical-dot" aria-hidden="true"></span>' : alertCount > 0 ? '<span class="edge-alert-dot" aria-hidden="true"></span>' : ''}
+    </button>
+  `;
+}
+
+export function updateRightEdgeHandleOnly(store) {
+  const slot = document.getElementById('rail-right-handle');
+  if (!slot) return;
+  renderRightEdgeHandle(slot, store);
+}
+

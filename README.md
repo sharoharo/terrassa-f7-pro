@@ -1,6 +1,6 @@
-# Terrassa F7 Pro — Sideline Tablet v2.8 (PWA)
+# Terrassa F7 Pro — Sideline Tablet v2.9 (PWA)
 
-Pizarra táctica avanzada y asistente de banquillo **100 % offline-first** para Fútbol 7 (F7), diseñada para tablet y móvil en **orientación vertical permanente** (`100dvh`, sin scroll) con **rails externos CSS Grid** que nunca tapan las líneas ni las fichas del campo.
+Pizarra táctica avanzada y asistente de banquillo **100 % offline-first** para Fútbol 7 (F7), diseñada para tablet y móvil en **orientación vertical permanente** (`100dvh`, sin scroll) con **barra de progreso segmentada `P1–P4`**, **anotaciones solo-icono** y **panel derecho desplegable por *edge-swipe***.
 
 - **Abrir en tablet / móvil (GitHub Pages)**: https://sharoharo.github.io/terrassa-f7-pro/terrassa-f7-pro-v2/
 - **Manual de análisis y algoritmos**: [`algoritmos.html` (web imprimible + PDF)](https://sharoharo.github.io/terrassa-f7-pro/terrassa-f7-pro-v2/algoritmos.html) · [`ALGORITMOS.md`](./terrassa-f7-pro-v2/ALGORITMOS.md)
@@ -9,7 +9,13 @@ Pizarra táctica avanzada y asistente de banquillo **100 % offline-first** para 
 
 ## Evolución de versiones
 
-### `v2.8` (actual — Botones Profesionales e Iconografía Optimizada)
+### `v2.9` (actual — Panel Derecho *Edge-Swipe*, Iconos Nítidos y Barra `P1–P4`)
+- **Ocultación automática del panel derecho + *edge-swipe***: el panel derecho permanece colapsado por defecto dejando el máximo ancho para el campo. Se abre deslizando desde el borde derecho (`≤ 32 px`, umbral `≥ 40 px`) o pulsando el tirador discreto; se cierra con *swipe* a la derecha, toque fuera, `Escape` o botón de cierre (respetando `touch-action: pan-y` para el scroll interno y sin interferir con fichas ni el chip `Deshacer` de 4 s).
+- **Indicador discreto de alertas críticas en el borde**: si hay una tarjeta azul, lesión o fin de parte pendiente, el tirador derecho muestra un punto/pulso rojo sin abrir el cajón a la fuerza.
+- **Iconos SVG diferenciados (cero truncados tipo `SISTAN`)**: iconos nítidos solo-icono (`assistant`, `playbook`, `squad`) para **Asistente**, **Jugadas** y **Jugadores**, coherentes con las herramientas solo-icono del rail izquierdo.
+- **Barra de progreso segmentada `P1 | P2 | P3 | P4`** y **anotaciones solo-icono** (incluidas desde `9bee89e`): 4 segmentos con estados en tiempo real, marcadores de goles/azul, `TEST`, `MODO PIZARRA` y acceso rápido `Fin parte`.
+
+### `v2.8` (Botones Profesionales e Iconografía Optimizada)
 - **Sistema de botones táctiles profesionales**: superficies de cristal oscuro en capas, borde especular superior sutil, feedback táctil al pulsar (`scale(0.95)`), anillos de foco accesibles (`:focus-visible`) y contraste reforzado en variantes ámbar, verde, azul y peligro.
 - **23 nuevos iconos SVG unificados (`src/hud/icons.js`)**: `eraser` (dedicado a `Limpiar pizarra` para diferenciarlo de borrar), `film`, `edit`, `copy`, `refresh`, `check`, `minus`, `stop`, `star`/`starFill`, `share`, `upload`, `save`, `shield`, `swap`, `cpu`, `target`, `bookmark`, `info`, `dashLine` y `exit`.
 - **Optimización de espacio en móvil/tablet**: sustitución de emojis/caracteres ASCII por iconos vectoriales limpios en barra superior (`shield` rival), rails externos, barra inferior, `playEditorBar` (diseño ultracompacto en una línea), popovers de flechas/rival, tarjetas de `Jugadas` (tira de iconos favorita/editar/clonar/eliminar), `Jugadores`, `Ajustes` y modal de **`Vídeo P1`**.
