@@ -4055,6 +4055,240 @@ body:has(#play-editor-bar.is-editing:not([hidden])) .layer-toast {
   background: linear-gradient(135deg, rgba(249, 115, 22, 0.11), rgba(255, 255, 255, 0.05));
 }
 
+/* v2.20: Charla guiada (halo protagonista) */
+@keyframes guidedSpotlightPulse {
+  0%, 100% {
+    box-shadow: 0 0 0 3px rgba(250, 204, 21, 0.92), 0 0 18px 5px rgba(250, 204, 21, 0.55);
+    transform: scale(1.06);
+  }
+  50% {
+    box-shadow: 0 0 0 6px rgba(56, 189, 248, 0.92), 0 0 24px 8px rgba(56, 189, 248, 0.6);
+    transform: scale(1.13);
+  }
+}
+.pitch-token.is-guided-spotlight {
+  z-index: 26 !important;
+}
+.pitch-token.is-guided-spotlight .token-disc {
+  animation: guidedSpotlightPulse 1.25s ease-in-out infinite;
+  border-color: #fde047 !important;
+}
+.pe-btn.is-guided {
+  background: rgba(56, 189, 248, 0.2);
+  border-color: rgba(56, 189, 248, 0.5);
+  color: #bae6fd;
+}
+.play-editor-bar.is-guided-live {
+  border-color: rgba(250, 204, 21, 0.7);
+  box-shadow: 0 0 0 1px rgba(250, 204, 21, 0.3), 0 8px 24px rgba(0, 0, 0, 0.45);
+}
+
+/* v2.20: Tarjeta Charla de Descanso (60 s) */
+.break-briefing-card {
+  margin-top: 8px;
+  padding: 8px 9px;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 220px;
+  overflow-y: auto;
+}
+.ht-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.ht-title {
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: #fde047;
+}
+.break-chip.is-speak-ht {
+  background: rgba(56, 189, 248, 0.2);
+  border-color: rgba(56, 189, 248, 0.5);
+  color: #e0f2fe;
+}
+.ht-subs-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.ht-chip {
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 2px 6px;
+  border-radius: 6px;
+  line-height: 1.25;
+}
+.ht-chip.is-in {
+  background: rgba(34, 197, 94, 0.2);
+  border: 1px solid rgba(34, 197, 94, 0.5);
+  color: #bbf7d0;
+}
+.ht-chip.is-out {
+  background: rgba(249, 115, 22, 0.18);
+  border: 1px solid rgba(249, 115, 22, 0.45);
+  color: #fed7aa;
+}
+.ht-chip.is-muted {
+  background: rgba(255, 255, 255, 0.08);
+  color: rgba(255, 255, 255, 0.72);
+}
+.ht-row {
+  font-size: 11px;
+  line-height: 1.3;
+  color: rgba(255, 255, 255, 0.9);
+}
+.ht-warn-tag {
+  display: inline-block;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: rgba(239, 68, 68, 0.2);
+  border: 1px solid rgba(239, 68, 68, 0.5);
+  color: #fecaca;
+  font-size: 10.5px;
+  font-weight: 700;
+}
+.ht-cue.is-warn {
+  color: #fde68a;
+}
+.ht-play {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 4px;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+}
+.ht-play-meta {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.break-chip.is-play-load {
+  flex-shrink: 0;
+  background: rgba(34, 197, 94, 0.22);
+  border-color: rgba(34, 197, 94, 0.55);
+  color: #dcfce7;
+}
+
+/* v2.20: Buscador rápido + Favoritas + Plan de partido en Playbook */
+.play-search-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 10px;
+  padding: 5px 8px;
+  margin-bottom: 8px;
+}
+.play-search-ico {
+  color: rgba(255, 255, 255, 0.55);
+  display: inline-flex;
+  align-items: center;
+}
+.play-search-input {
+  flex: 1;
+  min-width: 0;
+  background: transparent;
+  border: 0;
+  color: #fff;
+  font-size: 12.5px;
+  outline: none;
+}
+.play-search-input::placeholder {
+  color: rgba(255, 255, 255, 0.45);
+}
+.play-search-clear {
+  background: rgba(255, 255, 255, 0.12);
+  border: 0;
+  color: #fff;
+  border-radius: 999px;
+  width: 20px;
+  height: 20px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.play-card.is-in-plan {
+  border-color: rgba(56, 189, 248, 0.58);
+  background: linear-gradient(135deg, rgba(56, 189, 248, 0.12), rgba(255, 255, 255, 0.05));
+}
+.plan-tag {
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: rgba(56, 189, 248, 0.25);
+  border: 1px solid rgba(56, 189, 248, 0.6);
+  color: #bae6fd;
+}
+.plan-btn.is-plan {
+  color: #38bdf8;
+  background: rgba(56, 189, 248, 0.2);
+}
+
+/* v2.20: Previsualización inteligente de cambio (Matchup · Normativa · ABP) */
+.ctx-pop-sub-preview {
+  pointer-events: none;
+  z-index: 29;
+  border-width: 1.5px;
+}
+.ctx-pop-sub-preview.tone-good {
+  border-color: rgba(34, 197, 94, 0.72);
+}
+.ctx-pop-sub-preview.tone-warn {
+  border-color: rgba(250, 204, 21, 0.72);
+}
+.ctx-pop-sub-preview.tone-risk {
+  border-color: rgba(239, 68, 68, 0.8);
+}
+.sub-impact-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 4px;
+}
+.ctx-impact-row {
+  margin: 2px 0 4px;
+}
+.sub-impact-chip {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 2px 6px;
+  border-radius: 6px;
+  line-height: 1.25;
+}
+.sub-impact-chip.is-good {
+  background: rgba(34, 197, 94, 0.2);
+  border: 1px solid rgba(34, 197, 94, 0.5);
+  color: #bbf7d0;
+}
+.sub-impact-chip.is-warn {
+  background: rgba(250, 204, 21, 0.2);
+  border: 1px solid rgba(250, 204, 21, 0.55);
+  color: #fef08a;
+}
+.sub-impact-chip.is-risk {
+  background: rgba(239, 68, 68, 0.24);
+  border: 1px solid rgba(239, 68, 68, 0.6);
+  color: #fecaca;
+}
+.sub-impact-chip.is-info {
+  background: rgba(56, 189, 248, 0.18);
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  color: #bae6fd;
+}
+
 
 
 

@@ -86,6 +86,7 @@ export function renderPlayEditorBar(container, store) {
     const speed = state.ui.playAnimSpeed === 0.7 ? 0.7 : 1;
     const isMirrored = Boolean(state.ui.activePlayMirrored);
     const isSpeaking = state.ui.speakingPlayId === play.id;
+    const isGuided = Boolean(state.ui.guidedBriefingActive);
     const rolesOpen = Boolean(state.ui.activePlayRolesCardOpen);
     const assignments = state.ui.activePlayAssignments || [];
     const rawStepLabel = play.steps?.[idx]?.label || '';
@@ -103,6 +104,9 @@ export function renderPlayEditorBar(container, store) {
           ${exp.detail ? `<p class="pe-roles-desc">${escapeHtml(exp.detail)}</p>` : ''}
           ${exp.tip ? `<p class="pe-roles-cue"><strong>Clave:</strong> ${escapeHtml(exp.tip)}</p>` : ''}
           <div class="pe-roles-actions">
+            <button type="button" class="pe-btn ${isGuided ? 'is-playing' : 'is-guided'} ico-inline" data-action="play:toggleGuided" title="${isGuided ? 'Detener charla guiada paso a paso' : 'Animar y narrar paso a paso iluminando protagonistas'}">
+              ${icon(isGuided ? 'stop' : 'present', 'hud-ico-2xs')}<span>${isGuided ? 'Parar charla' : 'Charla guiada'}</span>
+            </button>
             <button type="button" class="pe-btn ${isSpeaking ? 'is-playing' : 'is-speak'} ico-inline" data-action="play:speakActive" title="${isSpeaking ? 'Detener lectura en voz alta' : 'Leer explicación y reparto en voz alta'}">
               ${icon(isSpeaking ? 'stop' : 'volume', 'hud-ico-2xs')}<span>${isSpeaking ? 'Parar voz' : 'Leer jugada y roles'}</span>
             </button>
@@ -130,7 +134,7 @@ export function renderPlayEditorBar(container, store) {
       : '';
 
     container.hidden = false;
-    container.className = `play-editor-bar is-active-play ${rolesOpen ? 'has-roles-open' : ''}`;
+    container.className = `play-editor-bar is-active-play ${rolesOpen ? 'has-roles-open' : ''} ${isGuided ? 'is-guided-live' : ''}`;
     container.innerHTML = `
       <div class="pe-main-row">
         <strong class="pe-code">${escapeHtml(play.code)}</strong>
@@ -144,6 +148,7 @@ export function renderPlayEditorBar(container, store) {
                <button type="button" class="pe-btn-xs ${speed === 0.7 ? 'is-active' : ''}" data-action="play:toggleSpeed" title="Velocidad de animación (${speed}×)" aria-label="Velocidad">${speed}×</button>`
             : ''
         }
+        <button type="button" class="pe-btn ${isGuided ? 'is-active is-playing' : 'is-guided'} ico-inline" data-action="play:toggleGuided" title="${isGuided ? 'Detener charla guiada paso a paso' : 'Charla guiada: anima y narra cada paso iluminando protagonistas'}" aria-label="${isGuided ? 'Detener charla guiada' : 'Charla guiada'}">${icon(isGuided ? 'stop' : 'present', 'hud-ico-2xs')}<span>${isGuided ? 'Parar' : 'Charla'}</span></button>
         <button type="button" class="pe-btn-xs ${isMirrored ? 'is-active' : ''}" data-action="play:mirror" title="Espejo izquierda ↔ derecha${isMirrored ? ' (activo)' : ''}" aria-label="Espejo">${icon('flip', 'hud-ico-xs')}</button>
         <button type="button" class="pe-btn-xs ${isSpeaking ? 'is-active is-playing' : ''}" data-action="play:speakActive" title="${isSpeaking ? 'Detener lectura' : 'Leer explicación en voz alta'}" aria-label="${isSpeaking ? 'Detener lectura' : 'Leer explicación'}">${icon(isSpeaking ? 'stop' : 'volume', 'hud-ico-xs')}</button>
         <button type="button" class="pe-btn ${rolesOpen ? 'is-active' : ''} ico-inline" data-action="play:toggleRolesCard" title="Explicación y quién hace qué" aria-label="Ver explicación y roles">${icon('squad', 'hud-ico-2xs')}<span>Roles</span></button>

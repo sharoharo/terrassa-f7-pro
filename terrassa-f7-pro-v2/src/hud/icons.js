@@ -70,6 +70,8 @@ export const ICONS = {
   squad: `<svg viewBox="0 0 24 24"><circle cx="12" cy="7.5" r="3.2" stroke-width="2"/><path d="M6.2 19.5c0-3.2 2.6-5.2 5.8-5.2s5.8 2 5.8 5.2" stroke-width="2"/><circle cx="5.4" cy="9.5" r="2.2"/><path d="M1.8 18.5c0-2 1.4-3.4 3.4-3.6"/><circle cx="18.6" cy="9.5" r="2.2"/><path d="M22.2 18.5c0-2-1.4-3.4-3.4-3.6"/></svg>`,
   chevronLeft: `<svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" stroke-width="2.4"/></svg>`,
   chevronRight: `<svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7" stroke-width="2.4"/></svg>`,
+  search: `<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20.5 20.5l-4.2-4.2"/></svg>`,
+  plan: `<svg viewBox="0 0 24 24"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V2.8h6V4M9 10h6M9 14h4"/></svg>`,
 };
 
 export function icon(name, cls = 'hud-ico') {

@@ -5,6 +5,7 @@
  * - Botón rápido «Iniciar P(N)» para arrancar cronómetro y cerrar el descanso.
  */
 
+import { escapeHtml } from '../utils/ids.js';
 import { icon } from './icons.js';
 
 export const BREAK_PRESETS_SEC = [120, 180, 300];
@@ -30,11 +31,57 @@ export function renderBreakBanner(container, store) {
   const isUrgent = rem > 0 && rem <= 30;
   const isDone = rem <= 0;
   const pending = store.getBreakPendingSubs();
+  const briefingOpen = state.ui.breakBriefingOpen !== false;
+  const briefing = store.getHalfTimeBriefing
+    ? store.getHalfTimeBriefing(bt.fromPeriod, bt.nextPeriod)
+    : null;
 
   const presetBtns = BREAK_PRESETS_SEC.map((sec) => {
     const mins = Math.round(sec / 60);
     return `<button type="button" class="break-chip ${bt.durationSec === sec ? 'is-active' : ''}" data-action="break:preset:${sec}">${mins}m</button>`;
   }).join('');
+
+  let briefingHtml = '';
+  if (briefingOpen && briefing) {
+    const inChips = briefing.entering.length
+      ? briefing.entering.map((e) => `<span class="ht-chip is-in">⬆ #${e.dorsal} ${escapeHtml(e.name)}</span>`).join('')
+      : '<span class="ht-chip is-muted">Mismo bloque</span>';
+    const outChips = briefing.leaving.length
+      ? briefing.leaving.map((l) => `<span class="ht-chip is-out">⬇ #${l.dorsal} ${escapeHtml(l.name)}</span>`).join('')
+      : '';
+    const normHtml = briefing.normativeAlerts?.length
+      ? `<div class="ht-row ht-norm">
+           <span class="ht-warn-tag">⚠ Normativa: ${escapeHtml(briefing.normativeAlerts.slice(0, 3).map((a) => `#${a.dorsal} ${a.name} (${a.playedSoFar}/${a.minReq}p)`).join(', '))}</span>
+         </div>`
+      : '';
+    const cueSeverity = briefing.topMatchupCue?.severity === 'high' ? 'is-warn' : 'is-ok';
+    const cueHtml = briefing.topMatchupCue?.shortReason
+      ? `<div class="ht-row ht-cue ${cueSeverity}">
+           <strong>Consigna:</strong> <span>${escapeHtml(briefing.topMatchupCue.shortReason)}</span>
+         </div>`
+      : '';
+    const playHtml = briefing.recommendedPlay
+      ? `<div class="ht-row ht-play">
+           <span class="ht-play-meta"><strong>Jugada:</strong> ${escapeHtml(briefing.recommendedPlay.code)} · ${escapeHtml(briefing.recommendedPlay.title)}</span>
+           <button type="button" class="break-chip is-play-load" data-action="break:loadPlay:${briefing.recommendedPlay.id}">Cargar</button>
+         </div>`
+      : '';
+
+    briefingHtml = `
+      <div class="break-briefing-card" role="region" aria-label="Charla de descanso de 60 segundos">
+        <div class="ht-head">
+          <span class="ht-title">CHARLA 60 s · P${bt.nextPeriod}</span>
+          <button type="button" class="break-chip ico-inline is-speak-ht" data-action="break:speakBriefing" title="Leer charla del descanso en voz alta">
+            ${icon('volume', 'hud-ico-2xs')}<span>Leer charla</span>
+          </button>
+        </div>
+        <div class="ht-subs-row">${inChips}${outChips}</div>
+        ${normHtml}
+        ${cueHtml}
+        ${playHtml}
+      </div>
+    `;
+  }
 
   container.hidden = false;
   container.innerHTML = `
@@ -42,6 +89,7 @@ export function renderBreakBanner(container, store) {
       <div class="break-head">
         <span class="break-badge">DESCANSO · P${bt.fromPeriod} → P${bt.nextPeriod}</span>
         <strong id="break-countdown" class="break-time">${formatBreakCountdown(rem)}</strong>
+        <button type="button" class="break-chip ${briefingOpen ? 'is-active' : ''}" data-action="break:toggleBriefing" title="Mostrar u ocultar charla de 60 segundos">60s</button>
         <button type="button" class="ctx-close" data-action="break:dismiss" title="Ocultar descanso" aria-label="Ocultar descanso">${icon('close', 'hud-ico-xs')}</button>
       </div>
       <div class="break-controls">
@@ -60,6 +108,7 @@ export function renderBreakBanner(container, store) {
              </button>`
           : ''
       }
+      ${briefingHtml}
     </div>
   `;
 }

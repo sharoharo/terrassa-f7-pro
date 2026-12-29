@@ -172,6 +172,7 @@ function renderExplainBottomBar(container, store) {
     : '';
 
   const isPlaying = Boolean(state.ui.playAnimPlaying);
+  const isGuided = Boolean(state.ui.guidedBriefingActive);
   const isMirrored = Boolean(state.ui.activePlayMirrored);
 
   container.innerHTML = `
@@ -209,7 +210,10 @@ function renderExplainBottomBar(container, store) {
 
         ${
           state.ui.activePlaybookId
-            ? `<button type="button" class="explain-btn-lg ${state.ui.speakingPlayId === state.ui.activePlaybookId ? 'is-active' : ''}" data-action="play:speakActive" title="${state.ui.speakingPlayId === state.ui.activePlaybookId ? 'Detener lectura' : 'Leer jugada en voz alta'}" aria-label="${state.ui.speakingPlayId === state.ui.activePlaybookId ? 'Detener voz' : 'Leer jugada'}">
+            ? `<button type="button" class="explain-btn-lg ${isGuided ? 'is-active' : ''}" data-action="play:toggleGuided" title="${isGuided ? 'Detener charla guiada paso a paso' : 'Charla guiada paso a paso con voz y halo'}" aria-label="${isGuided ? 'Detener charla guiada' : 'Charla guiada'}">
+                 ${icon(isGuided ? 'stop' : 'present', 'hud-ico')}
+               </button>
+               <button type="button" class="explain-btn-lg ${state.ui.speakingPlayId === state.ui.activePlaybookId ? 'is-active' : ''}" data-action="play:speakActive" title="${state.ui.speakingPlayId === state.ui.activePlaybookId ? 'Detener lectura' : 'Leer jugada en voz alta'}" aria-label="${state.ui.speakingPlayId === state.ui.activePlaybookId ? 'Detener voz' : 'Leer jugada'}">
                  ${icon(state.ui.speakingPlayId === state.ui.activePlaybookId ? 'stop' : 'volume', 'hud-ico')}
                </button>`
             : ''

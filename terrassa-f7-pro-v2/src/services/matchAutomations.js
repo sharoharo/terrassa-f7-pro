@@ -399,3 +399,328 @@ export function evaluateMatchAutomations({
     return (b.priorityScore || 0) - (a.priorityScore || 0);
   });
 }
+
+/**
+ * Construye la tarjeta "Charla de Descanso (60 s)" entre partes:
+ *  - Quién entra (`entering`) y quién sale (`leaving`)
+ *  - Alertas de normativa de partes mínimas (respetando `strictNormative` y `periodCount`)
+ *  - Principal consigna táctica (`evaluateLineupMatchups`)
+ *  - 1 jugada recomendada contra el rival actual adaptada al 7 de la siguiente parte
+ *  - Guion hablado sin abreviaturas listo para `voiceCoach`
+ */
+export function buildHalfTimeBriefing({
+  match,
+  playbook = [],
+  fromPeriod = 1,
+  nextPeriod = 2,
+  rankPlaysFn = null,
+  normalizeSpeechFn = null,
+} = {}) {
+  if (!match) return null;
+  const rules = match.competitionRules || {};
+  const periodCount = getRulesPeriodCount({
+    ...rules,
+    periodCount: match.periodCount ?? rules.periodCount ?? rules.periodsCount,
+  });
+  const fromP = Math.max(1, Math.min(periodCount, Number(fromPeriod) || 1));
+  const nextP = Math.max(1, Math.min(periodCount, Number(nextPeriod) || Math.min(periodCount, fromP + 1)));
+  const fromPart = match.parts?.[`part${fromP}`];
+  const nextPart = match.parts?.[`part${nextP}`];
+  const players = Array.isArray(match.players) ? match.players : [];
+  const byId = new Map(players.map((p) => [p.id, p]));
+
+  const fromTokens = (fromPart?.homeTokens || []).filter((t) => t.playerId);
+  const nextTokens = (nextPart?.homeTokens || []).filter((t) => t.playerId);
+  const fromIds = new Set(fromTokens.map((t) => t.playerId));
+  const nextIds = new Set(nextTokens.map((t) => t.playerId));
+
+  // Consider pendingSubs scheduled on fromPart if not yet applied to nextPart
+  const pendingSubs = Array.isArray(fromPart?.pendingSubs) ? fromPart.pendingSubs : [];
+  const simulatedNextTokens = nextTokens.map((t) => ({ ...t }));
+  if (pendingSubs.length > 0) {
+    pendingSubs.forEach((sub) => {
+      const idx = simulatedNextTokens.findIndex((t) => t.id === sub.outTokenId || t.playerId === sub.outPlayerId);
+      if (idx >= 0 && sub.inPlayerId) {
+        simulatedNextTokens[idx].playerId = sub.inPlayerId;
+      }
+    });
+  }
+  const effectiveNextIds = new Set(simulatedNextTokens.map((t) => t.playerId).filter(Boolean));
+
+  const entering = simulatedNextTokens
+    .filter((t) => t.playerId && !fromIds.has(t.playerId))
+    .map((t) => {
+      const p = byId.get(t.playerId);
+      return p
+        ? { playerId: p.id, dorsal: p.dorsal ?? p.number, name: p.name, slot: t.slot }
+        : null;
+    })
+    .filter(Boolean);
+
+  const leaving = fromTokens
+    .filter((t) => t.playerId && !effectiveNextIds.has(t.playerId))
+    .map((t) => {
+      const p = byId.get(t.playerId);
+      return p
+        ? { playerId: p.id, dorsal: p.dorsal ?? p.number, name: p.name, slot: t.slot }
+        : null;
+    })
+    .filter(Boolean);
+
+  // Estado de normativa (partes mínimas)
+  const strictNorm = match.strictNormative !== false && rules.strictNormative !== false;
+  const minReq = Math.min(periodCount, Math.max(0, Number(rules.minPeriodsPerPlayer ?? 2)));
+  const normativeAlerts = [];
+  if (strictNorm && minReq > 0) {
+    const remainingPartsAfter = Math.max(0, periodCount - nextP + 1);
+    players
+      .filter((p) => p.available !== false && p.status === 'available')
+      .forEach((p) => {
+        let playedSoFar = 0;
+        for (let k = 1; k <= fromP; k += 1) {
+          const pt = match.parts?.[`part${k}`];
+          if ((pt?.homeTokens || []).some((t) => t.playerId === p.id)) playedSoFar += 1;
+        }
+        const plannedNext = effectiveNextIds.has(p.id) ? 1 : 0;
+        const stillNeeded = Math.max(0, minReq - playedSoFar);
+        if (stillNeeded > 0 && (stillNeeded >= remainingPartsAfter || !plannedNext)) {
+          normativeAlerts.push({
+            playerId: p.id,
+            dorsal: p.dorsal ?? p.number,
+            name: p.name,
+            playedSoFar,
+            minReq,
+            plannedNext: Boolean(plannedNext),
+            urgent: stillNeeded >= remainingPartsAfter && !plannedNext,
+          });
+        }
+      });
+  }
+
+  // Emparejamiento y consigna clave para el 7 de la siguiente parte
+  const matchup = evaluateLineupMatchups({
+    homeTokens: simulatedNextTokens,
+    awayTokens: nextPart?.awayTokens || fromPart?.awayTokens || [],
+    players,
+    rival: match.rival,
+  });
+  const topGap = matchup?.gaps?.[0] || null;
+  const topMatchupCue = topGap
+    ? {
+        shortReason: topGap.shortReason,
+        detail: topGap.detail,
+        severity: topGap.severity,
+        score: matchup.score,
+      }
+    : {
+        shortReason: 'Bloque equilibrado para la siguiente parte',
+        detail: 'Sin desajustes críticos detectados en los duelos actuales.',
+        severity: 'ok',
+        score: matchup?.score ?? 100,
+      };
+
+  // Jugada recomendada contra el rival actual (priorizando Plan de partido si existe)
+  let recommendedPlay = null;
+  if (typeof rankPlaysFn === 'function' && Array.isArray(playbook) && playbook.length > 0) {
+    const ranked = rankPlaysFn(playbook, match.rival || {}, {
+      activeStarters: [...effectiveNextIds],
+      players,
+    });
+    const planSet = new Set(Array.isArray(match.matchPlanPlayIds) ? match.matchPlanPlayIds : []);
+    const best = ranked.find((r) => planSet.has(r.play.id) && !r.hasKeyRoleIssue)
+      || ranked.find((r) => r.matchesRival && !r.hasKeyRoleIssue)
+      || ranked[0];
+    if (best?.play) {
+      recommendedPlay = {
+        id: best.play.id,
+        code: best.play.code,
+        title: best.play.title,
+        phase: best.play.phase,
+        reason: best.matchReasons?.join(' · ') || best.play.rivalTip || 'Mejor encaje con el siete actual',
+      };
+    }
+  }
+
+  // Guion hablado de 60 segundos sin abreviaturas
+  const speechParts = [`Descanso antes de la parte ${nextP}.`];
+  if (entering.length > 0) {
+    speechParts.push(`Entran ${entering.map((e) => e.name).join(', ')}.`);
+  }
+  if (leaving.length > 0) {
+    speechParts.push(`Descansan ${leaving.map((l) => l.name).join(', ')}.`);
+  }
+  if (topGap?.shortReason) {
+    speechParts.push(`Consigna clave: ${topGap.shortReason}.`);
+  }
+  if (normativeAlerts.some((a) => a.urgent)) {
+    const urg = normativeAlerts.filter((a) => a.urgent).map((a) => a.name).join(', ');
+    speechParts.push(`Atención normativa: ${urg} necesita minutos para el mínimo de partes.`);
+  }
+  if (recommendedPlay) {
+    speechParts.push(`Jugada recomendada: ${recommendedPlay.title}.`);
+  }
+
+  const rawSpeech = speechParts.join(' ');
+  const spokenScript = typeof normalizeSpeechFn === 'function' ? normalizeSpeechFn(rawSpeech) : rawSpeech;
+
+  return {
+    fromPeriod: fromP,
+    nextPeriod: nextP,
+    entering,
+    leaving,
+    pendingSubsCount: pendingSubs.length,
+    normativeAlerts,
+    topMatchupCue,
+    recommendedPlay,
+    spokenScript,
+  };
+}
+
+/**
+ * Previsualización inteligente de un cambio en 1 toque ANTES de confirmarlo:
+ *  1) Delta de `matchupScore` (duelos y huecos del 7 antes vs después)
+ *  2) Validador de impacto futuro en mínimo de partes (`validateSubFutureImpact`)
+ *  3) Cobertura de especialista en balón parado (`balonParado`) / lanzador fijado
+ */
+export function previewLiveSubstitutionImpact({
+  match,
+  mode = 'tactic',
+  outTokenId,
+  inPlayerId,
+  activePlay = null,
+} = {}) {
+  if (!match || !outTokenId || !inPlayerId) return null;
+  const players = Array.isArray(match.players) ? match.players : [];
+  const rules = match.competitionRules || {};
+  const periodCount = getRulesPeriodCount({
+    ...rules,
+    periodCount: match.periodCount ?? rules.periodCount ?? rules.periodsCount,
+  });
+  const isPart = typeof mode === 'string' && mode.startsWith('part');
+  const periodNum = isPart ? Math.max(1, Math.min(periodCount, Number(mode.replace('part', '')) || 1)) : 1;
+  const board = isPart ? match.parts?.[mode] : match.tacticBoard;
+  if (!board) return null;
+
+  const outToken = (board.homeTokens || []).find((t) => t.id === outTokenId);
+  const inPlayer = players.find((p) => p.id === inPlayerId);
+  const outPlayer = outToken?.playerId ? players.find((p) => p.id === outToken.playerId) : null;
+  if (!outToken || !inPlayer) return null;
+
+  const simulatedTokens = (board.homeTokens || []).map((t) =>
+    t.id === outTokenId ? { ...t, playerId: inPlayerId } : { ...t }
+  );
+
+  // 1) Impacto en matchupScore
+  const beforeMatchup = evaluateLineupMatchups({
+    homeTokens: board.homeTokens || [],
+    awayTokens: board.awayTokens || [],
+    players,
+    rival: match.rival,
+  });
+  const afterMatchup = evaluateLineupMatchups({
+    homeTokens: simulatedTokens,
+    awayTokens: board.awayTokens || [],
+    players,
+    rival: match.rival,
+  });
+  const deltaScore = Math.round(((afterMatchup?.score ?? 100) - (beforeMatchup?.score ?? 100)) * 10) / 10;
+  const beforeGapKeys = new Set((beforeMatchup?.gaps || []).map((g) => g.key));
+  const afterGapKeys = new Set((afterMatchup?.gaps || []).map((g) => g.key));
+  const resolvedGaps = (beforeMatchup?.gaps || []).filter((g) => !afterGapKeys.has(g.key));
+  const addedGaps = (afterMatchup?.gaps || []).filter((g) => !beforeGapKeys.has(g.key));
+
+  let matchupChip;
+  if (deltaScore >= 4 || resolvedGaps.length > 0) {
+    const label = resolvedGaps[0] ? `Cubre ${resolvedGaps[0].shortReason.split(':')[0]}` : `Mejora duelos (+${deltaScore})`;
+    matchupChip = { kind: 'good', text: `✓ ${label}` };
+  } else if (deltaScore <= -6 || addedGaps.length > 0) {
+    const label = addedGaps[0] ? addedGaps[0].shortReason : `Baja duelo (${deltaScore})`;
+    matchupChip = { kind: deltaScore <= -10 ? 'risk' : 'warn', text: `⚠ ${label}` };
+  } else {
+    // Compare specific slot skill (ritmo / defensa / pase) for crisp feedback
+    const skOut = outPlayer?.skills || {};
+    const skIn = inPlayer.skills || {};
+    const ritmoDiff = (Number(skIn.ritmo) || 3) - (Number(skOut.ritmo) || 3);
+    const defDiff = (Number(skIn.defensa) || 3) - (Number(skOut.defensa) || 3);
+    if (ritmoDiff >= 2) matchupChip = { kind: 'good', text: '✓ +Ritmo en campo' };
+    else if (defDiff >= 2) matchupChip = { kind: 'good', text: '✓ +Solidez defensiva' };
+    else matchupChip = { kind: 'info', text: '= Duelo equilibrado' };
+  }
+
+  // 2) Impacto futuro en normativa de mínimo de partes
+  let normative = { safe: true, atRiskPlayers: [], chipText: '✓ Normativa OK' };
+  const strictNorm = match.strictNormative !== false && rules.strictNormative !== false;
+  const minReq = Math.min(periodCount, Math.max(0, Number(rules.minPeriodsPerPlayer ?? 2)));
+  if (isPart && strictNorm && minReq > 0 && outPlayer) {
+    const validation = validateSubFutureImpact({
+      parts: match.parts,
+      players,
+      rules: { ...rules, periodCount, periodsCount: periodCount, strictNormative: true, minPeriodsPerPlayer: minReq },
+      currentPeriod: periodNum,
+      outPlayerId: outPlayer.id,
+      inPlayerId: inPlayer.id,
+    });
+    const atRisk = validation?.atRiskPlayers || [];
+    normative = {
+      safe: validation?.safe !== false,
+      atRiskPlayers: atRisk,
+      chipText: validation?.safe === false
+        ? `⚠ Mínimo partes: ${atRisk[0]?.name || outPlayer.name}`
+        : '✓ Mínimo partes OK',
+    };
+  }
+
+  // 3) Impacto en especialista de Balón Parado (ABP)
+  const outAbp = Number(outPlayer?.skills?.balonParado) || 0;
+  const isLockedTaker = Boolean(outPlayer && activePlay?.lockedRoles?.LANZADOR_ABP === outPlayer.id);
+  const afterStarters = simulatedTokens
+    .map((t) => players.find((p) => p.id === t.playerId))
+    .filter(Boolean);
+  const bestAfterAbp = [...afterStarters].sort((a, b) => (Number(b.skills?.balonParado) || 0) - (Number(a.skills?.balonParado) || 0))[0] || null;
+  const bestAfterVal = Number(bestAfterAbp?.skills?.balonParado) || 0;
+  const lostSpecialist = Boolean((outAbp >= 4 || isLockedTaker) && bestAfterVal < 4);
+  const abpChanged = Boolean((outAbp >= 4 || isLockedTaker) && outPlayer && bestAfterAbp && bestAfterAbp.id !== outPlayer.id);
+  let abpChip = null;
+  if (lostSpecialist) {
+    abpChip = {
+      kind: 'warn',
+      text: `⚠ Sale lanzador ABP${bestAfterAbp ? ` (cubre #${bestAfterAbp.dorsal ?? bestAfterAbp.number})` : ''}`,
+    };
+  } else if (abpChanged) {
+    abpChip = {
+      kind: 'info',
+      text: `✓ ABP cubierto (#${bestAfterAbp.dorsal ?? bestAfterAbp.number} ${bestAfterAbp.name})`,
+    };
+  }
+
+  const chips = [
+    matchupChip,
+    { kind: normative.safe ? 'good' : 'risk', text: normative.chipText },
+    ...(abpChip ? [abpChip] : []),
+  ];
+
+  const tone = !normative.safe || matchupChip.kind === 'risk'
+    ? 'risk'
+    : lostSpecialist || matchupChip.kind === 'warn'
+      ? 'warn'
+      : 'good';
+
+  return {
+    outPlayer: outPlayer ? { id: outPlayer.id, dorsal: outPlayer.dorsal ?? outPlayer.number, name: outPlayer.name } : null,
+    inPlayer: { id: inPlayer.id, dorsal: inPlayer.dorsal ?? inPlayer.number, name: inPlayer.name },
+    slot: outToken.slot,
+    tone,
+    deltaScore,
+    beforeScore: beforeMatchup?.score ?? 100,
+    afterScore: afterMatchup?.score ?? 100,
+    resolvedGaps,
+    addedGaps,
+    normative,
+    abpImpact: {
+      lostSpecialist,
+      bestAfter: bestAfterAbp ? { id: bestAfterAbp.id, dorsal: bestAfterAbp.dorsal ?? bestAfterAbp.number, name: bestAfterAbp.name, balonParado: bestAfterVal } : null,
+    },
+    chips,
+    summary: chips.map((c) => c.text).join(' · '),
+  };
+}

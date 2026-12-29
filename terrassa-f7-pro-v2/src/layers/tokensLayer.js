@@ -136,6 +136,11 @@ export function renderTokensLayer(container, state, board, metrics, options = {}
   };
 
   // Home team tokens (hidden cleanly when ui.teamVisible is false)
+  const spotlightSet = new Set(
+    state.ui.guidedBriefingActive && Array.isArray(state.ui.guidedSpotlightPlayerIds)
+      ? state.ui.guidedSpotlightPlayerIds
+      : []
+  );
   if (teamVisible) {
     (board.homeTokens || []).forEach((t) => {
       const m = motionFrame?.home?.get(t.id);
@@ -148,12 +153,14 @@ export function renderTokensLayer(container, state, board, metrics, options = {}
       const isSel = selectedId === t.id;
       const isPitchOrigin = pitchSwapId && pitchSwapId === t.id;
       const isSwapTarget = benchSwapActive || (pitchSwapId && pitchSwapId !== t.id);
+      const isSpotlight = Boolean(t.playerId && spotlightSet.has(t.playerId));
       const cls = [
         'pitch-token',
         'token-home',
         isSel ? 'is-selected' : '',
         isPitchOrigin ? 'is-swap-origin' : '',
         isSwapTarget ? 'is-swap-target' : '',
+        isSpotlight ? 'is-guided-spotlight' : '',
         m?.moving ? 'is-moving' : '',
         status !== 'available' ? `status-${status}` : '',
       ].filter(Boolean).join(' ');

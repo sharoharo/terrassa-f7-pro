@@ -107,7 +107,7 @@ export class VoiceCoach {
     return this.getSoftCooldownSec() * 1000;
   }
 
-  say(text, { priority = 'soft', key = null, force = false } = {}) {
+  say(text, { priority = 'soft', key = null, force = false, onDone = null } = {}) {
     const clean = String(text || '').trim();
     if (!clean) return false;
 
@@ -132,13 +132,17 @@ export class VoiceCoach {
     this.lastSpokenText = clean;
 
     if (!this.supported) {
+      if (typeof onDone === 'function') {
+        setTimeout(() => onDone({ cancelled: false, fallback: true }), 0);
+      }
       return true;
     }
 
-    const item = { text: clean, priority, rank: PRIORITY_RANK[priority] || 1 };
+    const item = { text: clean, priority, rank: PRIORITY_RANK[priority] || 1, onDone };
 
     if (isCritical || isQuery) {
       if (this.speaking) {
+        this._cancelledCurrent = true;
         try { window.speechSynthesis.cancel(); } catch { /* noop */ }
         this.speaking = false;
       }
@@ -161,6 +165,7 @@ export class VoiceCoach {
   }
 
   stopAll() {
+    this._cancelledCurrent = true;
     this.queue = [];
     this.speaking = false;
     if (this._endTimer) {
@@ -208,10 +213,19 @@ export class VoiceCoach {
     } catch { /* noop */ }
 
     this.speaking = true;
+    this._cancelledCurrent = false;
     this.onSpeakStart();
 
+    let finished = false;
     const finish = () => {
+      if (finished) return;
+      finished = true;
+      const wasCancelled = Boolean(this._cancelledCurrent);
+      this._cancelledCurrent = false;
       this.speaking = false;
+      if (typeof next.onDone === 'function') {
+        try { next.onDone({ cancelled: wasCancelled }); } catch { /* noop */ }
+      }
       if (this.queue.length > 0) {
         this._drain();
       } else {

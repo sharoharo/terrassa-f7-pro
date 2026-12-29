@@ -21,7 +21,12 @@ import { createTokenGestureController, resolveTokenHit } from './layers/tokenGes
 import { createBenchDragController } from './layers/benchDrag.js';
 import { renderTokensLayer } from './layers/tokensLayer.js';
 import { createTransitionPlan, sampleTransitionFrame } from './engines/playMotionEngine.js';
-import { buildPlayNarration, resolvePlayToLineup } from './engines/playbookEngine.js';
+import {
+  buildPlayNarration,
+  buildPlayStepNarration,
+  getStepSpotlightPlayerIds,
+  resolvePlayToLineup,
+} from './engines/playbookEngine.js';
 import { renderPopovers } from './hud/popovers.js';
 import { renderPlayEditorBar } from './hud/playEditorBar.js';
 import { renderQuickUndoPill } from './hud/quickUndoPill.js';
@@ -250,6 +255,102 @@ function startPlayAnim(playId, { forceLoop = false, fromStart = true } = {}) {
 
   // Pequeña pausa inicial para leer el Paso 1 antes de lanzar el movimiento al Paso 2
   scheduleNext(-250);
+  return true;
+}
+
+let guidedBriefingRunId = 0;
+let guidedBriefingTimer = null;
+let guidedPrevSpeed = null;
+
+function stopGuidedBriefing({ stopVoice = true } = {}) {
+  guidedBriefingRunId += 1;
+  if (guidedBriefingTimer) {
+    window.clearTimeout(guidedBriefingTimer);
+    guidedBriefingTimer = null;
+  }
+  if (guidedPrevSpeed !== null) {
+    store.state.ui.playAnimSpeed = guidedPrevSpeed;
+    guidedPrevSpeed = null;
+  }
+  if (stopVoice && store.state.ui.guidedBriefingActive) {
+    voiceCoach.stopAll();
+    store.setSpeakingPlayId(null);
+  }
+  if (store.state.ui.guidedBriefingActive || (store.state.ui.guidedSpotlightPlayerIds || []).length) {
+    store.setGuidedBriefingState({ active: false, spotlightPlayerIds: [] });
+  }
+}
+
+function startGuidedBriefing(playId) {
+  const play = store.state.playbook.find((p) => p.id === playId);
+  if (!play || !play.steps?.length) return false;
+  stopPlayAnim();
+  stopGuidedBriefing({ stopVoice: true });
+
+  const runId = ++guidedBriefingRunId;
+  guidedPrevSpeed = store.state.ui.playAnimSpeed;
+  store.state.ui.playAnimSpeed = 0.7; // Ritmo didáctico lento para que el equipo siga el movimiento
+
+  const runStep = (stepIdx) => {
+    if (runId !== guidedBriefingRunId) return;
+    const livePlay = store.state.playbook.find((p) => p.id === playId);
+    if (!livePlay || !livePlay.steps?.length) {
+      stopGuidedBriefing({ stopVoice: false });
+      return;
+    }
+    const total = livePlay.steps.length;
+    if (stepIdx >= total) {
+      stopGuidedBriefing({ stopVoice: false });
+      toast(`${livePlay.code}: charla guiada completada`, { durationMs: 2000 });
+      return;
+    }
+
+    store.applyPlayToActiveBoard(playId, stepIdx, { recordHistory: stepIdx === 0 });
+    const mirrored = Boolean(store.state.ui.activePlayMirrored);
+    const assignments = store.state.ui.activePlayAssignments || [];
+    const board = store.getActiveBoard();
+    const spotlightPlayerIds = getStepSpotlightPlayerIds(
+      livePlay,
+      stepIdx,
+      assignments,
+      board.homeTokens || [],
+      { mirrored }
+    );
+    store.setGuidedBriefingState({ active: true, spotlightPlayerIds });
+
+    const stepText = buildPlayStepNarration(livePlay, stepIdx, {
+      assignments,
+      mirrored,
+      spotlightPlayerIds,
+    });
+
+    const advance = () => {
+      if (runId !== guidedBriefingRunId) return;
+      guidedBriefingTimer = window.setTimeout(() => {
+        runStep(stepIdx + 1);
+      }, stepIdx + 1 < total ? 850 : 650);
+    };
+
+    if (voiceCoach.supported && stepText) {
+      store.setSpeakingPlayId(livePlay.id);
+      voiceCoach.say(stepText, {
+        priority: 'query',
+        force: true,
+        onDone: ({ cancelled } = {}) => {
+          if (cancelled || runId !== guidedBriefingRunId) return;
+          if (stepIdx + 1 >= total) store.setSpeakingPlayId(null);
+          advance();
+        },
+      });
+    } else {
+      // Fallback visual temporizado cuando el navegador no soporta speechSynthesis
+      guidedBriefingTimer = window.setTimeout(() => {
+        runStep(stepIdx + 1);
+      }, 3200);
+    }
+  };
+
+  runStep(0);
   return true;
 }
 
@@ -1275,9 +1376,31 @@ document.addEventListener('click', async (e) => {
   if (act.startsWith('vec:duplicate:')) { store.duplicateVector(act.slice(14)); toast('Trazo duplicado'); return; }
   if (act.startsWith('vec:delete:')) { store.deleteVector(act.slice(11)); toast('Trazo eliminado'); return; }
 
-  // Break Assistant (descanso entre partes)
+  // Break Assistant (descanso entre partes + Charla de 60 s)
   if (act === 'break:toggle') { store.toggleBreakTimer(); return; }
   if (act === 'break:dismiss') { store.dismissBreakTimer(); return; }
+  if (act === 'break:toggleBriefing') { store.toggleBreakBriefingCard(); return; }
+  if (act === 'break:speakBriefing') {
+    const briefing = store.getHalfTimeBriefing();
+    if (briefing?.spokenScript) {
+      if (!voiceCoach.supported) {
+        toast('Lectura por voz no disponible en este navegador', { durationMs: 2200 });
+      } else {
+        voiceCoach.say(briefing.spokenScript, { priority: 'query', force: true });
+        toast(`Leyendo charla descanso · P${briefing.nextPeriod}`, { durationMs: 2200 });
+      }
+    }
+    return;
+  }
+  if (act.startsWith('break:loadPlay:')) {
+    const playId = act.slice(15);
+    store.toggleBreakBriefingCard(false);
+    const res = store.applyPlayToActiveBoard(playId, 0);
+    if (res?.play) {
+      toast(`Jugada ${res.play.code} cargada y adaptada a los 7`);
+    }
+    return;
+  }
   if (act.startsWith('break:preset:')) {
     const sec = Number(act.slice(13));
     store.setBreakTimerDuration(sec);
@@ -1435,8 +1558,14 @@ document.addEventListener('click', async (e) => {
     return;
   }
 
-  // Playbook filters, editor, adaptation, mirror, playback, role sheet, ABP scenes & seed restore
+  // Playbook filters, search, match plan, editor, adaptation, mirror, playback, guided briefing, role sheet, ABP scenes & seed restore
   if (act.startsWith('play:filter:')) { store.setPlaybookFilter(act.slice(12)); return; }
+  if (act === 'play:clearSearch') { store.setPlaybookSearch(''); return; }
+  if (act.startsWith('play:plan:')) {
+    const added = store.toggleMatchPlanPlay(act.slice(10));
+    toast(added ? 'Fijada en el Plan de partido' : 'Quitada del Plan de partido');
+    return;
+  }
   if (act === 'play:restoreSeeds') {
     const count = store.restoreSeedPlaybook();
     toast(`26 ejemplos restaurados (${count} jugadas en biblioteca)`);
@@ -1444,6 +1573,7 @@ document.addEventListener('click', async (e) => {
   }
   if (act.startsWith('abp:scene:')) {
     stopPlayAnim();
+    stopGuidedBriefing();
     const tpl = store.applyAbpSceneTemplate(act.slice(10));
     if (tpl) {
       toast(`Escenario ${tpl.label} listo · dibuja trazos o guarda como jugada`, {
@@ -1470,7 +1600,20 @@ document.addEventListener('click', async (e) => {
     store.toggleActivePlayRolesCard();
     return;
   }
+  if (act === 'play:toggleGuided') {
+    if (store.state.ui.guidedBriefingActive) {
+      stopGuidedBriefing();
+      toast('Charla guiada detenida', { durationMs: 1400 });
+      return;
+    }
+    const activeId = store.state.ui.activePlaybookId || store.state.ui.editingPlayId;
+    if (activeId && startGuidedBriefing(activeId)) {
+      toast('Charla guiada iniciada · animación y voz paso a paso', { durationMs: 2200 });
+    }
+    return;
+  }
   if (act === 'play:toggleAnim') {
+    if (store.state.ui.guidedBriefingActive) stopGuidedBriefing();
     if (playAnimTimer || store.state.ui.playAnimPlaying) {
       stopPlayAnim();
       toast('Reproducción detenida');
@@ -1519,16 +1662,19 @@ document.addEventListener('click', async (e) => {
     return;
   }
   if (act === 'play:speakActive') {
+    if (store.state.ui.guidedBriefingActive) stopGuidedBriefing({ stopVoice: false });
     const activeId = store.state.ui.activePlaybookId || store.state.ui.editingPlayId;
     if (activeId) toggleSpeakPlay(activeId);
     return;
   }
   if (act.startsWith('play:speak:')) {
+    if (store.state.ui.guidedBriefingActive) stopGuidedBriefing({ stopVoice: false });
     toggleSpeakPlay(act.slice(11));
     return;
   }
   if (act === 'play:clearActive') {
     stopPlayAnim();
+    stopGuidedBriefing();
     if (store.state.ui.speakingPlayId) {
       voiceCoach.stopAll();
       store.state.ui.speakingPlayId = null;
@@ -1543,6 +1689,7 @@ document.addEventListener('click', async (e) => {
   }
   if (act.startsWith('play:edit:')) {
     stopPlayAnim();
+    stopGuidedBriefing();
     const play = store.startEditingPlay(act.slice(10), 0);
     if (play) toast(`Editando ${play.code} · mueve fichas/trazos y pulsa Guardar paso`);
     return;
@@ -1664,6 +1811,10 @@ document.addEventListener('click', async (e) => {
 
 // ---- Input / Change / Submit Listeners ----
 document.addEventListener('input', (e) => {
+  if (e.target?.dataset?.playbookSearch === 'true') {
+    store.setPlaybookSearch(e.target.value);
+    return;
+  }
   const notes = e.target.closest('textarea[data-notes-part]');
   if (notes) {
     store.updatePartNotes(notes.dataset.notesPart, notes.value);
@@ -2131,12 +2282,16 @@ function resolveHomeBenchDropTarget(clientX, clientY) {
   return best;
 }
 
+let benchDragPlayerId = null;
+
 const benchDrag = createBenchDragController({
   isLocked: () => isTouchLocked(),
   isExplainMode: () => Boolean(store.state.ui.explainMode),
   resolveHomeDropTarget: (x, y) => resolveHomeBenchDropTarget(x, y),
-  onDragStart: ({ dorsal, playerName, clientX, clientY }) => {
+  onDragStart: ({ playerId, dorsal, playerName, clientX, clientY }) => {
     clearBenchDragVisuals();
+    benchDragPlayerId = playerId || null;
+    store.setSubHoverPreview(null, null);
     if (store.state.ui.selectedTokenId || store.state.ui.selectedVectorId) {
       store.clearSelection();
     }
@@ -2163,9 +2318,12 @@ const benchDrag = createBenchDragController({
   },
   onHoverChange: (tokenId) => {
     setBenchDropHover(tokenId);
+    store.setSubHoverPreview(tokenId, benchDragPlayerId);
   },
   onDropOnHome: ({ playerId, tokenId }) => {
     clearBenchDragVisuals();
+    benchDragPlayerId = null;
+    store.setSubHoverPreview(null, null);
     const board = store.getActiveBoard();
     if (PART_IDS.includes(store.state.mode)) {
       const res = store.handleHomeTokenSwap(tokenId, playerId);
@@ -2185,6 +2343,8 @@ const benchDrag = createBenchDragController({
   },
   onDropCancel: () => {
     clearBenchDragVisuals();
+    benchDragPlayerId = null;
+    store.setSubHoverPreview(null, null);
     if (store.state.ui.benchSwapPlayerId) {
       store.state.ui.benchSwapPlayerId = null;
       store.notify('bench', false);

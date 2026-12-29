@@ -23,7 +23,7 @@ import {
   SKILL_META,
   TACTICAL_MOMENTS,
 } from '../data/defaults.js';
-import { ABP_SCENE_TEMPLATES, getPlayExplanation, rankPlaysForRival } from '../engines/playbookEngine.js';
+import { ABP_SCENE_TEMPLATES, filterPlaybookItems, getPlayExplanation, rankPlaysForRival } from '../engines/playbookEngine.js';
 import { computeStrategyRecommendation } from '../engines/strategyEngine.js';
 import { getRoundedSoftCooldownSec } from '../services/tacticalMetrics.js';
 import { PART_IDS } from '../state/store.js';
@@ -65,8 +65,21 @@ export function renderDrawer(container, store) {
   const existingSheet = prevDrawer === drawer ? container.querySelector?.('.drawer-sheet') : null;
   if (existingSheet) {
     const prevScrollTop = existingSheet.scrollTop || 0;
+    const activeEl = typeof document !== 'undefined' ? document.activeElement : null;
+    const searchSel = activeEl && activeEl.dataset?.playbookSearch === 'true'
+      ? { start: activeEl.selectionStart, end: activeEl.selectionEnd }
+      : null;
     existingSheet.innerHTML = body;
     existingSheet.scrollTop = prevScrollTop;
+    if (searchSel && typeof existingSheet.querySelector === 'function') {
+      const nextSearch = existingSheet.querySelector('[data-playbook-search="true"]');
+      if (nextSearch && typeof nextSearch.focus === 'function') {
+        nextSearch.focus();
+        if (typeof nextSearch.setSelectionRange === 'function' && searchSel.start != null) {
+          try { nextSearch.setSelectionRange(searchSel.start, searchSel.end ?? searchSel.start); } catch { /* noop */ }
+        }
+      }
+    }
     if (container.dataset) container.dataset.drawerBodySig = body;
     return;
   }
@@ -574,11 +587,13 @@ function buildLineupDrawer(store) {
 
 function buildPlaybookDrawer(store) {
   const { state } = store;
-  const activePart = store.getCurrentPart();
   const filter = state.ui.playbookFilter || 'ALL';
+  const search = state.ui.playbookSearch || '';
+  const matchPlanIds = Array.isArray(state.match.matchPlanPlayIds) ? state.match.matchPlanPlayIds : [];
+  const planSet = new Set(matchPlanIds);
   const rival = state.match.rival || {};
   const rivalLabel = rival.formation && rival.formation !== 'free' ? rival.formation : 'rival';
-  const phases = ['ALL', 'RIVAL', 'ABP', 'SAL', 'ATA', 'T-OF', 'DEF', 'T-DF'];
+  const phases = ['ALL', 'PLAN', 'FAV', 'RIVAL', 'ABP', 'SAL', 'ATA', 'T-OF', 'DEF', 'T-DF'];
 
   const board = store.getActiveBoard();
   const activeStarterIds = (board.homeTokens || []).map((t) => t.playerId).filter(Boolean);
@@ -588,23 +603,30 @@ function buildPlaybookDrawer(store) {
   });
   const rankMap = new Map(rankedList.map((r) => [r.play.id, r]));
   const matchingCount = rankedList.filter((r) => r.matchesRival).length;
+  const favCount = state.playbook.filter((p) => Boolean(p.favorite)).length;
+  const planCount = state.playbook.filter((p) => planSet.has(p.id)).length;
 
   const filterChips = phases
     .map((ph) => {
       const lbl = ph === 'ALL'
         ? `Todas (${state.playbook.length})`
-        : ph === 'RIVAL'
-          ? `Vs ${rivalLabel} (${matchingCount})`
-          : ph;
-      return `<button type="button" class="chip-btn sm-chip ${filter === ph ? 'is-active' : ''}" data-action="play:filter:${ph}">${escapeHtml(lbl)}</button>`;
+        : ph === 'PLAN'
+          ? `Plan (${planCount})`
+          : ph === 'FAV'
+            ? `★ Fav (${favCount})`
+            : ph === 'RIVAL'
+              ? `Vs ${rivalLabel} (${matchingCount})`
+              : ph;
+      return `<button type="button" class="chip-btn sm-chip ${ph === 'PLAN' ? 'is-plan-chip' : ''} ${filter === ph ? 'is-active' : ''}" data-action="play:filter:${ph}">${escapeHtml(lbl)}</button>`;
     })
     .join('');
 
-  const filtered = filter === 'ALL'
-    ? state.playbook
-    : filter === 'RIVAL'
-      ? rankedList.filter((r) => r.matchesRival).map((r) => r.play)
-      : state.playbook.filter((p) => p.phase === filter);
+  const filtered = filterPlaybookItems(state.playbook, {
+    filter,
+    search,
+    matchPlanIds,
+    rankedMap: rankMap,
+  });
 
   const starters = activeStarterIds
     .map((id) => state.match.players.find((p) => p.id === id))
@@ -615,6 +637,7 @@ function buildPlaybookDrawer(store) {
       const moment = TACTICAL_MOMENTS.find((m) => m.id === play.phase);
       const color = moment?.color || '#38bdf8';
       const hasMulti = (play.steps || []).length > 1;
+      const inPlan = planSet.has(play.id);
       const rInfo = rankMap.get(play.id);
       const preview = store.previewPlayAdaptation(play.id, 0);
       const locksObj = play.lockedRoles && typeof play.lockedRoles === 'object' ? play.lockedRoles : {};
@@ -676,11 +699,13 @@ function buildPlaybookDrawer(store) {
       const exp = getPlayExplanation(play, { mirrored: isMirroredThis });
 
       return `
-        <article class="play-card ${hasRoleAlert ? 'has-role-alert' : ''}" style="--pc:${color}">
+        <article class="play-card ${hasRoleAlert ? 'has-role-alert' : ''} ${inPlan ? 'is-in-plan' : ''}" style="--pc:${color}">
           <div class="play-card-top">
             <span class="phase-badge">${escapeHtml(play.phase)}</span>
             <strong class="play-code">${escapeHtml(play.code)}</strong>
+            ${inPlan ? '<span class="plan-tag">PLAN</span>' : ''}
             ${play.isSeed ? '<span class="seed-tag">EJ</span>' : '<span class="seed-tag is-custom">PROPIA</span>'}
+            <button type="button" class="icon-btn-xs plan-btn ${inPlan ? 'is-plan' : ''}" data-action="play:plan:${play.id}" title="${inPlan ? 'Quitar del Plan de partido' : 'Fijar en el Plan de partido'}" aria-label="Plan de partido">${icon('plan', 'hud-ico-xs')}</button>
             <button type="button" class="icon-btn-xs star-btn ${play.favorite ? 'is-fav' : ''}" data-action="play:fav:${play.id}" title="Favorita" aria-label="Favorita">${icon(play.favorite ? 'starFill' : 'star', 'hud-ico-xs')}</button>
             <button type="button" class="icon-btn-xs" data-action="play:edit:${play.id}" title="Editar pasos, flechas y zonas en la pizarra" aria-label="Editar jugada">${icon('edit', 'hud-ico-xs')}</button>
             <button type="button" class="icon-btn-xs" data-action="play:clone:${play.id}" title="Duplicar jugada" aria-label="Duplicar jugada">${icon('copy', 'hud-ico-xs')}</button>
@@ -740,9 +765,14 @@ function buildPlaybookDrawer(store) {
       <h3>Pizarra y Jugadas (${filtered.length}/${state.playbook.length})</h3>
       <button type="button" class="icon-btn-sm" data-action="drawer:close">${icon('close', 'hud-ico-sm')}</button>
     </header>
-    <p class="muted-xs">Toca cualquier rol para <strong>fijarlo</strong>, pulsa <strong>Leer</strong> para escucharla o usa <strong>Vs ${escapeHtml(rivalLabel)}</strong>.</p>
+    <p class="muted-xs">Busca al instante, marca <strong>Plan</strong> para tus jugadas del día o usa <strong>Vs ${escapeHtml(rivalLabel)}</strong>.</p>
+    <div class="play-search-bar">
+      <span class="play-search-ico">${icon('search', 'hud-ico-xs')}</span>
+      <input type="search" class="play-search-input" data-playbook-search="true" value="${escapeHtml(search)}" placeholder="Buscar jugada (córner, azul, raso, banda...)" aria-label="Buscar jugada" autocomplete="off" />
+      ${search ? `<button type="button" class="play-search-clear" data-action="play:clearSearch" title="Limpiar búsqueda" aria-label="Limpiar búsqueda">${icon('close', 'hud-ico-2xs')}</button>` : ''}
+    </div>
     <div class="play-filter-row">${filterChips}</div>
-    <div class="play-list">${cards || '<p class="muted-xs">Sin jugadas para este filtro.</p>'}</div>
+    <div class="play-list">${cards || '<p class="muted-xs">Sin jugadas para este filtro o búsqueda.</p>'}</div>
     <div class="play-foot-actions">
       <button type="button" class="btn-secondary sm-btn" data-action="play:restoreSeeds">${icon('refresh', 'hud-ico-xs')}<span>Restaurar 26 ejemplos</span></button>
     </div>

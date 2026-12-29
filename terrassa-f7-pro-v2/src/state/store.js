@@ -25,12 +25,19 @@ import {
   suggestBlueCardReplacement,
   validateSubFutureImpact,
 } from '../engines/lineupEngine.js';
-import { isSuggestionSuppressed, scoreSuggestionPriority } from '../services/matchAutomations.js';
+import {
+  buildHalfTimeBriefing,
+  isSuggestionSuppressed,
+  previewLiveSubstitutionImpact,
+  scoreSuggestionPriority,
+} from '../services/matchAutomations.js';
 import {
   ABP_SCENE_TEMPLATES,
   createSeedPlaybook,
   mergeMissingSeedPlays,
   mirrorStepHorizontally,
+  normalizeForSpeech,
+  rankPlaysForRival,
   resolvePlayToLineup,
 } from '../engines/playbookEngine.js';
 import { buildRivalChangeProposal, computeStrategyRecommendation } from '../engines/strategyEngine.js';
@@ -199,6 +206,7 @@ export function createInitialMatchDoc(teamId = DEFAULT_TEAM_ID, customPlayers = 
       rival: rivalDoc,
       players,
       matrix,
+      matchPlanPlayIds: [],
 
       tacticBoard: {
         formationId: '3-3',
@@ -271,6 +279,7 @@ export class SidelineStore {
         selectedTokenTeam: null,
         benchSwapPlayerId: null,
         pitchSwapTokenId: null,
+        subHoverPreview: null,
         activeDrawer: null, // null | 'lineup' | 'playbook' | 'players' | 'assistant' | 'rivalStyle' | 'score' | 'goal' | 'modePicker' | 'voiceHelp'
         strategyExpanded: false,
         configTab: 'data', // 'data' | 'history' | 'scouting' | 'rules' | 'squad' | 'sync'
@@ -290,6 +299,7 @@ export class SidelineStore {
         keepRivalOnReset: true,
         pitchZoom: 'full', // 'full' | 'attack' | 'defense'
         playbookFilter: 'ALL',
+        playbookSearch: '',
         editingPlayId: null,
         editingPlayStep: 0,
         zoneLabel: '2×1',
@@ -303,6 +313,8 @@ export class SidelineStore {
         playAnimLoop: false,
         playAnimSpeed: 1,
         speakingPlayId: null,
+        guidedBriefingActive: false,
+        guidedSpotlightPlayerIds: [],
         sessionDecisions: {
           entries: [],
           lastApplied: null,
@@ -312,6 +324,7 @@ export class SidelineStore {
         lastRivalAnalysis: null,
         criticalUndo: null,
         breakTimer: null,
+        breakBriefingOpen: true,
         clockResetArmedUntil: 0,
         setupWizard: null,
         showRailLabels: false,
@@ -324,6 +337,9 @@ export class SidelineStore {
 
   _normalizeMatchFormat(match) {
     if (!match) return;
+    if (!Array.isArray(match.matchPlanPlayIds)) {
+      match.matchPlanPlayIds = [];
+    }
     if (!match.competitionRules || typeof match.competitionRules !== 'object') {
       match.competitionRules = deepClone(MATCH_FORMAT_PRESETS[0]);
     }
@@ -2001,10 +2017,67 @@ export class SidelineStore {
     this.notify('strategy');
   }
 
-  // ---- Playbook Library Engine (v2.5 Editable Multi-Step + Adaptation) ----
+  // ---- Playbook Library Engine (v2.5 Editable Multi-Step + Adaptation + v2.20 Search/Plan/Guided/SubPreview) ----
   setPlaybookFilter(phase) {
     this.state.ui.playbookFilter = phase || 'ALL';
     this.notify('drawer', false);
+  }
+
+  setPlaybookSearch(query) {
+    const next = String(query ?? '');
+    if (this.state.ui.playbookSearch === next) return;
+    this.state.ui.playbookSearch = next;
+    this.notify('drawer', false);
+  }
+
+  toggleMatchPlanPlay(playId) {
+    if (!playId) return false;
+    if (!Array.isArray(this.state.match.matchPlanPlayIds)) {
+      this.state.match.matchPlanPlayIds = [];
+    }
+    const idx = this.state.match.matchPlanPlayIds.indexOf(playId);
+    let added = false;
+    if (idx >= 0) {
+      this.state.match.matchPlanPlayIds.splice(idx, 1);
+    } else {
+      this.state.match.matchPlanPlayIds.unshift(playId);
+      added = true;
+    }
+    this.notify('drawer', true);
+    return added;
+  }
+
+  setGuidedBriefingState({ active = false, spotlightPlayerIds = [] } = {}) {
+    this.state.ui.guidedBriefingActive = Boolean(active);
+    this.state.ui.guidedSpotlightPlayerIds = Array.isArray(spotlightPlayerIds) ? [...spotlightPlayerIds] : [];
+    this.notify('guidedBriefing', false);
+  }
+
+  previewSubImpact(outTokenId, inPlayerId) {
+    if (!outTokenId || !inPlayerId) return null;
+    const activePlay = this.state.ui.activePlaybookId
+      ? this.state.playbook.find((p) => p.id === this.state.ui.activePlaybookId) || null
+      : null;
+    return previewLiveSubstitutionImpact({
+      match: this.state.match,
+      mode: this.state.mode,
+      outTokenId,
+      inPlayerId,
+      activePlay,
+    });
+  }
+
+  setSubHoverPreview(tokenId, inPlayerId) {
+    const prev = this.state.ui.subHoverPreview;
+    if (!tokenId || !inPlayerId) {
+      if (!prev) return;
+      this.state.ui.subHoverPreview = null;
+      this.notify('popover', false);
+      return;
+    }
+    if (prev && prev.tokenId === tokenId && prev.inPlayerId === inPlayerId) return;
+    this.state.ui.subHoverPreview = { tokenId, inPlayerId };
+    this.notify('popover', false);
   }
 
   previewPlayAdaptation(playId, stepIndex = 0) {
@@ -2676,6 +2749,28 @@ export class SidelineStore {
     if (!this.state.ui.breakTimer) return;
     this.state.ui.breakTimer = null;
     this.notify('breakTimer', false);
+  }
+
+  toggleBreakBriefingCard(force = null) {
+    const next = typeof force === 'boolean' ? force : !(this.state.ui.breakBriefingOpen !== false);
+    this.state.ui.breakBriefingOpen = next;
+    this.notify('breakTimer', false);
+    return next;
+  }
+
+  getHalfTimeBriefing(fromPeriod = null, nextPeriod = null) {
+    const bt = this.state.ui.breakTimer;
+    const fromP = fromPeriod ?? bt?.fromPeriod ?? (Number(this.state.match.clock?.period) || 1);
+    const periodCount = this.getPeriodCount();
+    const nextP = nextPeriod ?? bt?.nextPeriod ?? Math.min(periodCount, fromP + 1);
+    return buildHalfTimeBriefing({
+      match: this.state.match,
+      playbook: this.state.playbook,
+      fromPeriod: fromP,
+      nextPeriod: nextP,
+      rankPlaysFn: rankPlaysForRival,
+      normalizeSpeechFn: normalizeForSpeech,
+    });
   }
 
   checkBreakTimerAlerts(nowMs = Date.now()) {
@@ -3945,6 +4040,11 @@ export class SidelineStore {
     this.state.ui.playAnimLoop = false;
     this.state.ui.playAnimSpeed = 1;
     this.state.ui.speakingPlayId = null;
+    this.state.ui.guidedBriefingActive = false;
+    this.state.ui.guidedSpotlightPlayerIds = [];
+    this.state.ui.playbookSearch = '';
+    this.state.ui.subHoverPreview = null;
+    this.state.ui.breakBriefingOpen = true;
     this.state.ui.selectedTokenId = null;
     this.state.ui.selectedTokenTeam = null;
     this.state.match = createInitialMatchDoc();

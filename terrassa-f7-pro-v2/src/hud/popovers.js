@@ -54,6 +54,31 @@ export function renderPopovers(container, store, metrics) {
     return;
   }
 
+  // Live substitution impact preview during bench drag hover over a home token (before confirming)
+  if (state.ui.subHoverPreview && state.ui.subHoverPreview.tokenId && state.ui.subHoverPreview.inPlayerId) {
+    const hover = state.ui.subHoverPreview;
+    const tok = (board.homeTokens || []).find((t) => t.id === hover.tokenId);
+    const impact = store.previewSubImpact
+      ? store.previewSubImpact(hover.tokenId, hover.inPlayerId)
+      : null;
+    if (tok && impact) {
+      const sp = metrics.pitchToScreen(tok.x, tok.y);
+      const pos = clampPos(sp.x, sp.y, 268, 92, metrics);
+      const chipsHtml = (impact.chips || [])
+        .map((c) => `<span class="sub-impact-chip is-${c.kind}">${escapeHtml(c.text)}</span>`)
+        .join('');
+      container.innerHTML = `
+        <div class="ctx-pop ctx-pop-sub-preview tone-${impact.tone}" style="left:${pos.left}px;top:${pos.top}px;width:268px;" role="status" aria-label="Impacto previo del cambio">
+          <div class="ctx-row between">
+            <span class="ctx-title">⬆ #${impact.inPlayer.dorsal} ${escapeHtml(impact.inPlayer.name)} por ${impact.outPlayer ? `#${impact.outPlayer.dorsal} ${escapeHtml(impact.outPlayer.name)}` : escapeHtml(impact.slot)}</span>
+          </div>
+          <div class="sub-impact-chips">${chipsHtml}</div>
+        </div>
+      `;
+      return;
+    }
+  }
+
   // Vector contextual popover
   if (state.ui.selectedVectorId) {
     const vec = (board.vectors || []).find((v) => v.id === state.ui.selectedVectorId);
@@ -109,7 +134,13 @@ export function renderPopovers(container, store, metrics) {
       const player = store.getPlayerById(homeToken.playerId);
       if (player) {
         const sp = metrics.pitchToScreen(homeToken.x, homeToken.y);
-        const pos = clampPos(sp.x, sp.y, 272, 134, metrics);
+        const rec = store.getRecommendedReplacementForToken
+          ? store.getRecommendedReplacementForToken(homeToken.id)
+          : null;
+        const subImpact = rec?.player && store.previewSubImpact
+          ? store.previewSubImpact(homeToken.id, rec.player.id)
+          : null;
+        const pos = clampPos(sp.x, sp.y, 276, subImpact ? 168 : 134, metrics);
         const statuses = ['available', 'blue_card', 'injured', 'red_card'].map(
           (st) => `
           <button type="button" class="ctx-chip ${player.status === st ? 'is-active' : ''} ${st === 'blue_card' ? 'is-blue-chip' : st === 'red_card' ? 'is-danger' : ''}" data-action="player:status:${player.id}:${st}:${homeToken.id}">
@@ -117,20 +148,22 @@ export function renderPopovers(container, store, metrics) {
           </button>
         `
         ).join('');
-        const rec = store.getRecommendedReplacementForToken
-          ? store.getRecommendedReplacementForToken(homeToken.id)
-          : null;
         const recDorsal = rec?.player ? (rec.player.dorsal ?? rec.player.number) : '';
         const recBtn = rec?.player
           ? `<button type="button" class="ctx-chip ctx-quick-sub ico-inline" data-action="token:quickSub:${homeToken.id}:${rec.player.id}" title="${escapeHtml(rec.reason || 'Relevo recomendado')}">
                ${icon('swap', 'hud-ico-2xs')}<span>#${recDorsal} ${escapeHtml(rec.player.name)}</span>
              </button>`
           : '';
+        const impactRowHtml = subImpact?.chips?.length
+          ? `<div class="sub-impact-chips ctx-impact-row" aria-label="Impacto del relevo recomendado">
+               ${subImpact.chips.map((c) => `<span class="sub-impact-chip is-${c.kind}">${escapeHtml(c.text)}</span>`).join('')}
+             </div>`
+          : '';
         const modeHint = state.mode.startsWith('part')
           ? 'Acciones rápidas y estado (propio)'
           : `Ficha propia · cambia a ${periodRangeLabel} para sanciones en vivo`;
         container.innerHTML = `
-          <div class="ctx-pop ctx-pop-home" style="left:${pos.left}px;top:${pos.top}px;width:272px;" role="toolbar" aria-label="Terrassa ${escapeHtml(player.name)}">
+          <div class="ctx-pop ctx-pop-home" style="left:${pos.left}px;top:${pos.top}px;width:276px;" role="toolbar" aria-label="Terrassa ${escapeHtml(player.name)}">
             <div class="ctx-row between">
               <span class="ctx-title">#${player.dorsal ?? player.number} ${escapeHtml(player.name)} · ${escapeHtml(homeToken.slot)}</span>
               <button type="button" class="ctx-close" data-action="popover:close">${icon('close', 'hud-ico-sm')}</button>
@@ -144,6 +177,7 @@ export function renderPopovers(container, store, metrics) {
                 ${icon('flip', 'hud-ico-2xs')}<span>Permutar</span>
               </button>
             </div>
+            ${impactRowHtml}
             <div class="ctx-row">${statuses}</div>
             <span class="ctx-sub">${modeHint}</span>
           </div>

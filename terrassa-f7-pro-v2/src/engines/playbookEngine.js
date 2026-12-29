@@ -690,7 +690,7 @@ export function mirrorSpanishSideText(text = '') {
   return out;
 }
 
-function normalizeForSpeech(text = '') {
+export function normalizeForSpeech(text = '') {
   return String(text || '')
     .replace(/🔒/g, '')
     .replace(/\b(\d+)\s*[×x]\s*(\d+)\b/gi, '$1 contra $2')
@@ -784,6 +784,175 @@ export function buildPlayNarration(play, { assignments = [], stepIndex = null, i
   }
 
   return normalizeForSpeech(parts.join(' '));
+}
+
+/**
+ * Identifica los 1–2 jugadores protagonistas del paso actual (`stepIndex`) para iluminarlos
+ * con un halo durante la Charla guiada sincronizada (animación + voz paso a paso).
+ */
+export function getStepSpotlightPlayerIds(play, stepIndex = 0, assignments = [], homeTokens = [], { mirrored = false } = {}) {
+  const rawStep = play?.steps?.[stepIndex];
+  if (!rawStep) return [];
+  const step = mirrored ? mirrorStepHorizontally(rawStep) : rawStep;
+  const tokens = Array.isArray(homeTokens) && homeTokens.length
+    ? homeTokens.filter((t) => t && t.playerId)
+    : (assignments || []).filter((a) => a && a.playerId).map((a) => ({
+        playerId: a.playerId,
+        x: a.x,
+        y: a.y,
+        playRole: a.role,
+      }));
+  if (!tokens.length) return [];
+
+  const dist = (a, b) => Math.hypot((a.x ?? 0.5) - (b.x ?? 0.5), (a.y ?? 0.5) - (b.y ?? 0.5));
+  const picked = [];
+  const addId = (pid) => {
+    if (pid && !picked.includes(pid)) picked.push(pid);
+  };
+
+  // 1) Jugador más cercano al balón en este paso
+  if (step.ball) {
+    const nearestBall = [...tokens].sort((a, b) => dist(a, step.ball) - dist(b, step.ball))[0];
+    if (nearestBall && dist(nearestBall, step.ball) <= 0.24) {
+      addId(nearestBall.playerId);
+    }
+  }
+
+  // 2) Jugador protagonista en origen o destino del primer vector clave (pase / desmarque)
+  const vecs = Array.isArray(step.vectors) ? step.vectors : [];
+  for (const v of vecs) {
+    if (picked.length >= 2) break;
+    if (v?.start) {
+      const nearStart = [...tokens].sort((a, b) => dist(a, v.start) - dist(b, v.start))[0];
+      if (nearStart && dist(nearStart, v.start) <= 0.16) addId(nearStart.playerId);
+    }
+    if (picked.length >= 2) break;
+    if (v?.end) {
+      const nearEnd = [...tokens].sort((a, b) => dist(a, v.end) - dist(b, v.end))[0];
+      if (nearEnd && dist(nearEnd, v.end) <= 0.22) addId(nearEnd.playerId);
+    }
+  }
+
+  // 3) Fallback por prioridad de rol táctico en el paso
+  if (!picked.length) {
+    const priorityRoles = stepIndex === 0
+      ? ['LANZADOR_ABP', 'SALIDA_BASE', 'APOYO_CORTO', 'RUPTURA']
+      : ['REMATE_1P', 'REMATE_2P', 'RUPTURA', 'RECHACE', 'LANZADOR_ABP'];
+    for (const role of priorityRoles) {
+      const match = (assignments || []).find((a) => a.role === role && a.playerId);
+      if (match) addId(match.playerId);
+      if (picked.length >= 2) break;
+    }
+  }
+
+  return picked.slice(0, 2);
+}
+
+/**
+ * Construye una locución breve y didáctica específica para un único paso (`stepIndex`)
+ * dentro de la Charla guiada sincronizada, respetando el espejo `⇄` y los nombres reales de los 7.
+ */
+export function buildPlayStepNarration(play, stepIndex = 0, { assignments = [], mirrored = false, spotlightPlayerIds = [] } = {}) {
+  if (!play) return '';
+  const total = Math.max(1, play.steps?.length || 1);
+  const idx = Math.max(0, Math.min(stepIndex, total - 1));
+  const step = play.steps?.[idx] || {};
+  const exp = getPlayExplanation(play, { mirrored });
+  const maybeMirror = (str) => (mirrored ? mirrorSpanishSideText(str) : str);
+  const stepLabel = maybeMirror(step.label || `Paso ${idx + 1}`);
+  const titleText = maybeMirror(play.title || '');
+  const parts = [];
+
+  if (idx === 0) {
+    parts.push(`${titleText}.`);
+    if (exp.goal) parts.push(exp.goal);
+    parts.push(`Paso 1 de ${total}: ${stepLabel}.`);
+  } else {
+    parts.push(`Paso ${idx + 1} de ${total}: ${stepLabel}.`);
+  }
+
+  // Protagonistas destacados en este paso con nombres reales
+  const validAssigns = (assignments || []).filter((a) => a && a.playerName && a.playerName !== 'Libre');
+  const spotlightSet = new Set(spotlightPlayerIds || []);
+  const focusAssigns = spotlightSet.size > 0
+    ? validAssigns.filter((a) => spotlightSet.has(a.playerId))
+    : validAssigns.filter((a) => a.role !== 'CIERRE').slice(0, 2);
+
+  if (focusAssigns.length > 0) {
+    const actorPhrases = focusAssigns
+      .slice(0, 2)
+      .map((a) => `${a.playerName} en ${ROLE_SPEECH_NAMES[a.role] || a.roleShort}`);
+    parts.push(`Atención a ${actorPhrases.join(' y ')}.`);
+  }
+
+  // En el paso intermedio o último, añade la consigna clave sin repetir todo el bloque
+  if (idx === total - 1 && exp.tip) {
+    parts.push(`Clave final: ${exp.tip}`);
+  } else if (idx === 0 && total === 1 && exp.detail) {
+    parts.push(exp.detail);
+  }
+
+  return normalizeForSpeech(parts.join(' '));
+}
+
+function foldSearchText(str = '') {
+  return String(str || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+}
+
+/**
+ * Filtra y ordena el catálogo de jugadas por filtro (`ALL` | `PLAN` | `FAV` | `RIVAL` | fase),
+ * buscador instantáneo sin tildes y prioridad del Plan de partido.
+ */
+export function filterPlaybookItems(playbook = [], { filter = 'ALL', search = '', matchPlanIds = [], rankedMap = null } = {}) {
+  const list = Array.isArray(playbook) ? playbook : [];
+  const planSet = new Set(Array.isArray(matchPlanIds) ? matchPlanIds : []);
+  const q = foldSearchText(search);
+
+  let base = list;
+  if (filter === 'PLAN') {
+    base = list.filter((p) => planSet.has(p.id));
+  } else if (filter === 'FAV') {
+    base = list.filter((p) => Boolean(p.favorite));
+  } else if (filter === 'RIVAL' && rankedMap) {
+    base = list
+      .filter((p) => rankedMap.get(p.id)?.matchesRival)
+      .sort((a, b) => (rankedMap.get(b.id)?.score || 0) - (rankedMap.get(a.id)?.score || 0));
+  } else if (filter && filter !== 'ALL') {
+    base = list.filter((p) => p.phase === filter);
+  }
+
+  if (q) {
+    const terms = q.split(/\s+/).filter(Boolean);
+    base = base.filter((p) => {
+      const seedExp = PLAY_EXPLANATIONS[p.id];
+      const haystack = foldSearchText([
+        p.code,
+        p.title,
+        p.phase,
+        p.notes,
+        p.explanation,
+        p.rivalTip,
+        seedExp?.goal,
+        seedExp?.detail,
+        seedExp?.tip,
+        ...(p.steps || []).map((s) => s?.label || ''),
+      ].filter(Boolean).join(' '));
+      return terms.every((t) => haystack.includes(t));
+    });
+  }
+
+  // En vista general (`ALL`), fija las jugadas del Plan de partido arriba del todo
+  if (filter === 'ALL' && planSet.size > 0) {
+    const inPlan = base.filter((p) => planSet.has(p.id));
+    const rest = base.filter((p) => !planSet.has(p.id));
+    return [...inPlan, ...rest];
+  }
+
+  return base;
 }
 
 /**
