@@ -1,7 +1,7 @@
 {
-  "name": "Terrassa F7 Pro — Sideline Tablet v2.12",
+  "name": "Terrassa F7 Pro — Sideline Tablet v2.13",
   "short_name": "Terrassa F7",
-  "description": "Pizarra táctica F7 offline con Deshacer a 1 toque, reinicio seguro de reloj, banquillo inteligente, acciones rápidas por doble pulso y asistente guiado de partido.",
+  "description": "Pizarra táctica F7 offline con guía visual de gestos, etiquetas opcionales en paneles, Deshacer a 1 toque, banquillo inteligente y asistente guiado de partido.",
   "start_url": "../index.html",
   "scope": "../",
   "display": "standalone",

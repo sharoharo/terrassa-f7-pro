@@ -9,12 +9,12 @@
 import { icon } from './icons.js';
 
 const LEFT_DRAW_TOOLS = [
-  { id: 'zone',     icon: 'grid',     label: 'Zona',       title: 'Dibujar zona sombreada' },
-  { id: 'freehand', icon: 'freehand', label: 'Trazo libre', title: 'Anotación a mano alzada (Libre)' },
-  { id: 'dashed',   icon: 'dashed',   label: 'Discontinua', title: 'Flecha discontinua (desmarque / pase)' },
-  { id: 'curve',    icon: 'curve',    label: 'Curva',      title: 'Flecha curva' },
-  { id: 'line',     icon: 'line',     label: 'Flecha',     title: 'Flecha recta' },
-  { id: 'move',     icon: 'move',     label: 'Mover',      title: 'Mover fichas y trazos' },
+  { id: 'zone',     icon: 'grid',     label: 'Zona',       short: 'Zona',    title: 'Dibujar zona sombreada' },
+  { id: 'freehand', icon: 'freehand', label: 'Trazo libre', short: 'Libre',   title: 'Anotación a mano alzada (Libre)' },
+  { id: 'dashed',   icon: 'dashed',   label: 'Discontinua', short: 'Pase',    title: 'Flecha discontinua (desmarque / pase)' },
+  { id: 'curve',    icon: 'curve',    label: 'Curva',      short: 'Curva',   title: 'Flecha curva' },
+  { id: 'line',     icon: 'line',     label: 'Flecha',     short: 'Flecha',  title: 'Flecha recta' },
+  { id: 'move',     icon: 'move',     label: 'Mover',      short: 'Mover',   title: 'Mover fichas y trazos' },
 ];
 
 const LEFT_PHASES = [
@@ -47,18 +47,20 @@ export function renderLeftRail(container, store) {
   const audioOn = voiceMode !== 'off';
   const locked = Boolean(state.ui.screenLocked);
   const notesOpen = Boolean(state.ui.notesOpen);
+  const showLabels = Boolean(state.ui.showRailLabels);
 
   const toolButtons = LEFT_DRAW_TOOLS.map(
     (t) => `
       <button
         type="button"
-        class="rail-tool-btn is-icon-only ${activeTool === t.id ? 'is-active' : ''}"
+        class="rail-tool-btn ${showLabels ? 'has-label' : 'is-icon-only'} ${activeTool === t.id ? 'is-active' : ''}"
         data-action="tool:${t.id}"
         title="${t.title}"
         aria-label="${t.label}"
         ${locked ? 'disabled' : ''}
       >
         ${icon(t.icon, 'rail-ico rail-ico-tool')}
+        ${showLabels ? `<span class="rail-btn-label">${t.short}</span>` : ''}
       </button>
     `
   ).join('');
@@ -80,7 +82,7 @@ export function renderLeftRail(container, store) {
   const open = Boolean(state.ui.leftRailOpen);
   container.setAttribute?.('aria-hidden', String(!open));
   container.innerHTML = `
-    <div class="rail-stack rail-left-stack">
+    <div class="rail-stack rail-left-stack ${showLabels ? 'has-labels' : ''}">
       <!-- Cerrar cajón izquierdo -->
       <button
         type="button"
@@ -90,18 +92,20 @@ export function renderLeftRail(container, store) {
         aria-label="Ocultar panel izquierdo"
       >
         ${icon('chevronLeft', 'rail-ico-sm')}
+        ${showLabels ? '<span class="rail-btn-label">Cerrar</span>' : ''}
       </button>
 
       <!-- 1. Notas de la parte (despliega panel girado 180°) -->
       <button
         type="button"
-        class="rail-note-btn ${notesOpen ? 'is-active' : ''}"
+        class="rail-note-btn ${showLabels ? 'has-label' : ''} ${notesOpen ? 'is-active' : ''}"
         data-action="notes:toggle"
         title="Notas de la parte (giradas 180° para el entrenador)"
         aria-label="Notas de la parte"
         aria-expanded="${notesOpen}"
       >
         ${icon('notebook', 'rail-ico')}
+        ${showLabels ? '<span class="rail-btn-label">Notas</span>' : ''}
       </button>
 
       <!-- 2. Anotaciones rápidas -->
@@ -113,31 +117,34 @@ export function renderLeftRail(container, store) {
       <div class="rail-group rail-audio-group" role="group" aria-label="Audio y bloqueo">
         <button
           type="button"
-          class="rail-circle-btn"
+          class="rail-circle-btn ${showLabels ? 'has-label' : ''}"
           data-action="drawer:voiceHelp"
-          title="Ayuda de comandos de voz"
-          aria-label="Ayuda de comandos de voz"
+          title="Ayuda: guía de gestos y comandos de voz"
+          aria-label="Ayuda y guía de gestos"
         >
           ${icon('help', 'rail-ico-sm')}
+          ${showLabels ? '<span class="rail-btn-label">Ayuda</span>' : ''}
         </button>
         <button
           type="button"
-          class="rail-circle-btn voice-state-${voiceMode}"
+          class="rail-circle-btn ${showLabels ? 'has-label' : ''} voice-state-${voiceMode}"
           data-action="voice:cycle"
           title="Audio: ${audioOn ? (voiceMode === 'all' ? 'Sí (Todo)' : 'Sí (Alertas)') : 'No (Off)'} — pulsa para cambiar"
           aria-label="${audioOn ? 'Audio activo' : 'Audio silenciado'}"
         >
           ${icon(audioOn ? 'volume' : 'volumeOff', 'rail-ico-sm')}
+          ${showLabels ? `<span class="rail-btn-label">${audioOn ? 'Audio' : 'Silencio'}</span>` : ''}
           <span class="voice-dot dot-${voiceMode}"></span>
         </button>
         <button
           type="button"
-          class="rail-lock-btn ${locked ? 'is-locked' : ''}"
+          class="rail-lock-btn ${showLabels ? 'has-label' : ''} ${locked ? 'is-locked' : ''}"
           data-action="screen:toggleLock"
           title="${locked ? 'Desbloquear pantalla' : 'Bloquear pantalla (anti-arrastre)'}"
           aria-label="${locked ? 'Desbloquear pantalla' : 'Bloquear pantalla'}"
         >
           ${icon(locked ? 'lock' : 'unlock', 'rail-ico-sm')}
+          ${showLabels ? `<span class="rail-btn-label">${locked ? 'Bloq.' : 'Libre'}</span>` : ''}
         </button>
       </div>
 
@@ -170,6 +177,7 @@ export function renderRightRail(container, store) {
     : { alertCount: 0, hasCritical: false, hasSuggestion: false };
   const { alertCount, hasCritical, hasSuggestion } = summary;
   const open = Boolean(state.ui.rightRailOpen);
+  const showLabels = Boolean(state.ui.showRailLabels);
 
   const overlayTabs = RIGHT_OVERLAYS.map(
     (o) => `
@@ -187,7 +195,7 @@ export function renderRightRail(container, store) {
 
   container.setAttribute?.('aria-hidden', String(!open));
   container.innerHTML = `
-    <div class="rail-stack rail-right-stack">
+    <div class="rail-stack rail-right-stack ${showLabels ? 'has-labels' : ''}">
       <!-- Cerrar cajón derecho -->
       <button
         type="button"
@@ -197,39 +205,43 @@ export function renderRightRail(container, store) {
         aria-label="Ocultar panel derecho"
       >
         ${icon('chevronRight', 'rail-ico-sm')}
+        ${showLabels ? '<span class="rail-btn-label">Cerrar</span>' : ''}
       </button>
 
       <!-- 1. Bloque principales (iconos SVG nítidos y coherentes con rail izquierdo) -->
       <div class="rail-group rail-primary-icons" role="group" aria-label="Asistente, jugadas y plantilla">
         <button
           type="button"
-          class="rail-tool-btn is-icon-only rail-assistant-icon ${state.ui.activeDrawer === 'assistant' ? 'is-active' : ''} ${hasCritical ? 'has-critical' : hasSuggestion ? 'has-suggestion' : alertCount > 0 ? 'has-alerts' : ''}"
+          class="rail-tool-btn ${showLabels ? 'has-label' : 'is-icon-only'} rail-assistant-icon ${state.ui.activeDrawer === 'assistant' ? 'is-active' : ''} ${hasCritical ? 'has-critical' : hasSuggestion ? 'has-suggestion' : alertCount > 0 ? 'has-alerts' : ''}"
           data-action="drawer:assistant"
           title="Asistente táctico, sugerencias y telemetría${hasCritical ? ' (alerta crítica)' : ''}"
           aria-label="Asistente táctico"
         >
           ${icon('assistant', 'rail-ico rail-ico-tool')}
+          ${showLabels ? '<span class="rail-btn-label">Asistente</span>' : ''}
           ${alertCount > 0 ? `<span class="rail-badge ${hasCritical ? 'is-critical' : ''}">${alertCount}</span>` : ''}
         </button>
 
         <button
           type="button"
-          class="rail-tool-btn is-icon-only ${state.ui.activeDrawer === 'playbook' ? 'is-active' : ''}"
+          class="rail-tool-btn ${showLabels ? 'has-label' : 'is-icon-only'} ${state.ui.activeDrawer === 'playbook' ? 'is-active' : ''}"
           data-action="drawer:playbook"
           title="Biblioteca conceptual de jugadas"
           aria-label="Jugadas"
         >
           ${icon('playbook', 'rail-ico rail-ico-tool')}
+          ${showLabels ? '<span class="rail-btn-label">Jugadas</span>' : ''}
         </button>
 
         <button
           type="button"
-          class="rail-tool-btn is-icon-only ${state.ui.activeDrawer === 'players' ? 'is-active' : ''}"
+          class="rail-tool-btn ${showLabels ? 'has-label' : 'is-icon-only'} ${state.ui.activeDrawer === 'players' ? 'is-active' : ''}"
           data-action="drawer:players"
           title="Plantilla completa y edición (posiciones, habilidades 1–5, JSON)"
           aria-label="Jugadores"
         >
           ${icon('squad', 'rail-ico rail-ico-tool')}
+          ${showLabels ? '<span class="rail-btn-label">Jugadores</span>' : ''}
         </button>
       </div>
 
@@ -237,50 +249,55 @@ export function renderRightRail(container, store) {
       <div class="rail-group rail-config-pill" role="group" aria-label="Edición y configuración">
         <button
           type="button"
-          class="rail-circle-btn"
+          class="rail-circle-btn ${showLabels ? 'has-label' : ''}"
           data-action="history:undo"
           ${store.canUndo() ? '' : 'disabled'}
           title="Deshacer"
           aria-label="Deshacer"
         >
           ${icon('undo', 'rail-ico-sm')}
+          ${showLabels ? '<span class="rail-btn-label">Deshacer</span>' : ''}
         </button>
         <button
           type="button"
-          class="rail-circle-btn"
+          class="rail-circle-btn ${showLabels ? 'has-label' : ''}"
           data-action="history:redo"
           ${store.canRedo() ? '' : 'disabled'}
           title="Rehacer"
           aria-label="Rehacer"
         >
           ${icon('redo', 'rail-ico-sm')}
+          ${showLabels ? '<span class="rail-btn-label">Rehacer</span>' : ''}
         </button>
         <button
           type="button"
-          class="rail-circle-btn is-clear-board"
+          class="rail-circle-btn ${showLabels ? 'has-label' : ''} is-clear-board"
           data-action="board:clearAll"
           title="Limpiar pizarra (quita flechas, zonas, fases, carriles y rival; deja solo locales)"
           aria-label="Limpiar pizarra"
         >
           ${icon('eraser', 'rail-ico-sm')}
+          ${showLabels ? '<span class="rail-btn-label">Limpiar</span>' : ''}
         </button>
         <button
           type="button"
-          class="rail-circle-btn"
+          class="rail-circle-btn ${showLabels ? 'has-label' : ''}"
           data-action="rival:flip"
           title="Intercambiar / voltear orientación rival"
           aria-label="Intercambiar orientación rival"
         >
           ${icon('swapV', 'rail-ico-sm')}
+          ${showLabels ? '<span class="rail-btn-label">Voltear</span>' : ''}
         </button>
         <button
           type="button"
-          class="rail-circle-btn"
+          class="rail-circle-btn ${showLabels ? 'has-label' : ''}"
           data-action="mode:config"
           title="Ajustes (Nuevo Partido, Test 90s, Rival, JSON)"
           aria-label="Ajustes"
         >
           ${icon('gear', 'rail-ico-sm')}
+          ${showLabels ? '<span class="rail-btn-label">Ajustes</span>' : ''}
         </button>
       </div>
 
@@ -312,6 +329,8 @@ export function renderRightEdgeHandle(container, store) {
     Boolean(state.ui.explainMode) ||
     Boolean(state.ui.rightRailOpen) ||
     Boolean(state.ui.activeDrawer) ||
+    Boolean(state.ui.setupWizard) ||
+    Boolean(state.ui.gestureGuideOpen) ||
     state.mode === 'config';
 
   if (hideHandle) {
@@ -362,6 +381,8 @@ export function renderLeftEdgeHandle(container, store) {
     Boolean(state.ui.explainMode) ||
     Boolean(state.ui.leftRailOpen) ||
     Boolean(state.ui.activeDrawer) ||
+    Boolean(state.ui.setupWizard) ||
+    Boolean(state.ui.gestureGuideOpen) ||
     state.mode === 'config';
 
   if (hideHandle) {

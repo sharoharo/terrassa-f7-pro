@@ -526,6 +526,15 @@ function buildDataTab(store) {
             <input type="number" min="0" max="60" data-clock-prewarn value="${match.preEndWarningSec ?? 15}" />
           </label>
         </div>
+        <div class="cfg-ux-bar">
+          <label class="cfg-switch">
+            <input type="checkbox" data-ux-rail-labels ${store.state.ui.showRailLabels ? 'checked' : ''} />
+            <span>Mostrar texto junto a los iconos en paneles laterales</span>
+          </label>
+          <button type="button" class="btn-secondary full-w" data-action="guide:open">
+            ${icon('help', 'hud-ico-sm')}<span>Ver guía rápida de gestos (3 tarjetas)</span>
+          </button>
+        </div>
       </div>
 
       <div class="cfg-card">

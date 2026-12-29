@@ -3,12 +3,12 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-  <meta name="description" content="Terrassa F7 Pro (Sideline Tablet v2.12) — PWA offline F7 con Deshacer a 1 toque, reinicio seguro de reloj, banquillo inteligente, acciones rápidas por doble pulso y asistente guiado de partido.">
+  <meta name="description" content="Terrassa F7 Pro (Sideline Tablet v2.13) — PWA offline F7 con guía visual de gestos, etiquetas opcionales en paneles, Deshacer a 1 toque, banquillo inteligente y asistente guiado de partido.">
   <meta name="theme-color" content="#154720">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="Terrassa F7">
-  <title>Terrassa F7 Pro — Sideline Tablet v2.12</title>
+  <title>Terrassa F7 Pro — Sideline Tablet v2.13</title>
   <link rel="icon" type="image/svg+xml" href="./public/icon.svg">
   <link rel="manifest" href="./public/manifest.json">
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -17,7 +17,7 @@
   <link rel="stylesheet" href="./src/styles/sideline.css">
 </head>
 <body>
-  <div id="app" class="app-root app-grid" data-mode="tactic" data-orientation="portrait" data-explain="false" data-locked="false" data-left-open="false" data-right-open="false">
+  <div id="app" class="app-root app-grid" data-mode="tactic" data-orientation="portrait" data-explain="false" data-locked="false" data-left-open="false" data-right-open="false" data-rail-labels="false">
     <!-- Top bar: Formation + Eye + Mode Badge | Score + Clock | Rival Formation + Eye + Segmented Progress P1–PN -->
     <header id="hud-top" class="hud-top grid-top" role="banner"></header>
 
@@ -66,9 +66,10 @@
     <!-- z-40: Configuration screen (Screen 6) -->
     <div id="config-layer" class="layer-config" role="dialog" aria-modal="true" aria-label="Configuración del partido" hidden></div>
 
-    <!-- z-46: Matchday Lineup Intro Video Modal & Guided 3-step Setup Wizard -->
+    <!-- z-46/47: Matchday Lineup Intro Video Modal, Setup Wizard & 3-card Gesture Guide -->
     <div id="lineup-video-layer" class="layer-video" role="dialog" aria-modal="true" aria-label="Vídeo de presentación de alineación" hidden></div>
     <div id="setup-wizard-layer" class="layer-wizard" hidden aria-live="polite"></div>
+    <div id="gesture-guide-layer" class="layer-guide" hidden aria-live="polite"></div>
 
     <!-- z-50: Toasts, live interim STT pill & PWA update banner -->
     <div id="voice-interim-pill" class="voice-interim-pill" hidden aria-live="polite"></div>

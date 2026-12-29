@@ -15,6 +15,7 @@ export function renderQuickUndoPill(container, store) {
     state.mode === 'config' ||
     state.ui.activeDrawer ||
     state.ui.setupWizard ||
+    state.ui.gestureGuideOpen ||
     state.ui.leftRailOpen ||
     state.ui.rightRailOpen ||
     state.ui.screenLocked

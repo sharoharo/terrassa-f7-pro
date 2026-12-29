@@ -32,6 +32,7 @@ import { renderDrawer } from './hud/drawers.js';
 import { renderPartNotes } from './modes/partNotes.js';
 import { renderConfigView } from './modes/configView.js';
 import { renderMatchSetupWizard } from './modes/matchSetupWizard.js';
+import { renderGestureGuideModal } from './modes/gestureGuideModal.js';
 import { LineupVideoModal } from './modes/lineupVideoModal.js';
 import { exportBoardToPNG } from './utils/exportPng.js';
 
@@ -63,6 +64,7 @@ const dom = {
   drawer: document.getElementById('drawer-layer'),
   config: document.getElementById('config-layer'),
   setupWizard: document.getElementById('setup-wizard-layer'),
+  gestureGuide: document.getElementById('gesture-guide-layer'),
   lineupVideo: document.getElementById('lineup-video-layer'),
   voiceInterim: document.getElementById('voice-interim-pill'),
   swBanner: document.getElementById('sw-update-banner'),
@@ -303,7 +305,8 @@ function render(reason = 'update') {
   dom.app.dataset.orientation = 'portrait';
   dom.app.dataset.explain = String(explainMode);
   dom.app.dataset.locked = String(screenLocked);
-  const modalBlocked = explainMode || store.state.mode === 'config' || Boolean(store.state.ui.activeDrawer) || Boolean(store.state.ui.setupWizard);
+  dom.app.dataset.railLabels = String(Boolean(store.state.ui.showRailLabels));
+  const modalBlocked = explainMode || store.state.mode === 'config' || Boolean(store.state.ui.activeDrawer) || Boolean(store.state.ui.setupWizard) || Boolean(store.state.ui.gestureGuideOpen);
   const leftOpen = Boolean(store.state.ui.leftRailOpen) && !modalBlocked;
   const rightOpen = Boolean(store.state.ui.rightRailOpen) && !modalBlocked;
   dom.app.dataset.leftOpen = String(leftOpen);
@@ -360,6 +363,7 @@ function render(reason = 'update') {
     renderDrawer(dom.drawer, store);
     renderConfigView(dom.config, store);
     renderMatchSetupWizard(dom.setupWizard, store);
+    renderGestureGuideModal(dom.gestureGuide, store);
   }
 
   evaluateVoiceAlerts(store, voiceCoach, reason);
@@ -379,12 +383,13 @@ document.addEventListener('pointerdown', (e) => {
     return;
   }
 
-  // Block edge-swipe when modals/drawers/explain/config/wizard are active
+  // Block edge-swipe when modals/drawers/explain/config/wizard/guide are active
   if (
     store.state.ui.explainMode ||
     store.state.mode === 'config' ||
     store.state.ui.activeDrawer ||
     store.state.ui.setupWizard ||
+    store.state.ui.gestureGuideOpen ||
     lineupVideoModal?.isOpen
   ) {
     return;
@@ -918,6 +923,19 @@ document.addEventListener('click', async (e) => {
     toast(`Partido listo · ${res.availableCount} convocados · Parte 1 preparada`);
     return;
   }
+  if (act === 'guide:open') {
+    stopPlayAnim();
+    store.openGestureGuide(0);
+    return;
+  }
+  if (act === 'guide:close') {
+    store.closeGestureGuide({ markSeen: true });
+    return;
+  }
+  if (act.startsWith('guide:step:')) {
+    store.setGestureGuideStep(Number(act.slice(11)));
+    return;
+  }
   if (act === 'history:undo') { if (!store.undo()) toast('Nada que deshacer'); return; }
   if (act === 'history:redo') { if (!store.redo()) toast('Nada que rehacer'); return; }
 
@@ -1438,6 +1456,11 @@ document.addEventListener('change', async (e) => {
   }
   if (e.target.matches('[data-keep-rival-reset]')) {
     store.state.ui.keepRivalOnReset = e.target.checked;
+    return;
+  }
+  if (e.target.matches('[data-ux-rail-labels]')) {
+    const enabled = store.setShowRailLabels(e.target.checked);
+    toast(enabled ? 'Texto activado en paneles laterales' : 'Paneles compactos (solo iconos)');
     return;
   }
   if (e.target.matches('[data-rival-visible-cfg]')) {
@@ -2107,6 +2130,10 @@ document.addEventListener('keydown', (e) => {
       lineupVideoModal.close();
       return;
     }
+    if (store.state.ui.gestureGuideOpen) {
+      store.closeGestureGuide({ markSeen: true });
+      return;
+    }
     if (store.state.ui.setupWizard) {
       store.closeSetupWizard();
       return;
@@ -2189,4 +2216,5 @@ if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
 render('init');
 store.hydrate().then(() => {
   supabaseAdapter.updateConfig(store.state.syncConfig);
+  store.maybeShowGestureGuideOnFirstVisit();
 });

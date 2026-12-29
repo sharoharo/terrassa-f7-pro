@@ -48,7 +48,7 @@ export function renderDrawer(container, store) {
   else if (drawer === 'rivalStyle') body = buildRivalStyleDrawer(store);
   else if (drawer === 'goal') body = buildGoalDrawer(store);
   else if (drawer === 'moreTools') body = buildMoreToolsDrawer(store);
-  else if (drawer === 'voiceHelp') body = buildVoiceHelpDrawer();
+  else if (drawer === 'voiceHelp') body = buildVoiceHelpDrawer(store);
 
   container.innerHTML = `
     <div class="drawer-backdrop" data-action="drawer:close"></div>
@@ -832,7 +832,8 @@ function buildMoreToolsDrawer(store) {
   `;
 }
 
-function buildVoiceHelpDrawer() {
+function buildVoiceHelpDrawer(store) {
+  const showLabels = Boolean(store?.state?.ui?.showRailLabels);
   const groups = [
     {
       title: 'Sugerencias y modo test',
@@ -871,9 +872,18 @@ function buildVoiceHelpDrawer() {
 
   return `
     <header class="drawer-head">
-      <h3>Guía de voz tap-to-talk (es-ES)</h3>
+      <h3>Ayuda: Gestos y Voz (es-ES)</h3>
       <button type="button" class="icon-btn-sm" data-action="drawer:close">${icon('close', 'hud-ico-sm')}</button>
     </header>
+    <div class="help-ux-box">
+      <button type="button" class="btn-secondary full-w" data-action="guide:open">
+        ${icon('help', 'hud-ico-sm')}<span>Ver guía rápida de gestos (3 tarjetas)</span>
+      </button>
+      <label class="cfg-switch">
+        <input type="checkbox" data-ux-rail-labels ${showLabels ? 'checked' : ''} />
+        <span>Mostrar texto junto a los iconos en paneles</span>
+      </label>
+    </div>
     <p class="muted-xs"><strong>Tap-to-talk:</strong> 1 toque en el botón <strong>Mic</strong> inferior abre, otro cierra, <em>auto-stop</em> tras ~1,3 s y deslizar cancela. Toca cualquier frase para probarla ahora.</p>
     <div class="voice-help-list">${sections}</div>
     <footer class="drawer-foot">

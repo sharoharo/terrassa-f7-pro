@@ -1,6 +1,6 @@
-# Terrassa F7 Pro — Sideline Tablet v2.12 (PWA)
+# Terrassa F7 Pro — Sideline Tablet v2.13 (PWA)
 
-Pizarra táctica avanzada y asistente de banquillo **100 % offline-first** para Fútbol 7 (F7), diseñada para tablet y móvil en **orientación vertical permanente** (`100dvh`, sin scroll) con **campo al 100 % del ancho**, **Deshacer siempre a 1 toque**, **reinicio seguro del reloj**, **banquillo auto-ordenado**, **acciones rápidas por doble pulso** y **asistente guiado de partido en 3 pasos**.
+Pizarra táctica avanzada y asistente de banquillo **100 % offline-first** para Fútbol 7 (F7), diseñada para tablet y móvil en **orientación vertical permanente** (`100dvh`, sin scroll) con **campo al 100 % del ancho**, **mini-guía visual de gestos**, **etiquetas opcionales en paneles**, **Deshacer siempre a 1 toque**, **banquillo auto-ordenado** y **asistente guiado de partido en 3 pasos**.
 
 - **Abrir en tablet / móvil (GitHub Pages)**: https://sharoharo.github.io/terrassa-f7-pro/terrassa-f7-pro-v2/
 - **Manual de análisis y algoritmos**: [`algoritmos.html` (web imprimible + PDF)](https://sharoharo.github.io/terrassa-f7-pro/terrassa-f7-pro-v2/algoritmos.html) · [`ALGORITMOS.md`](./terrassa-f7-pro-v2/ALGORITMOS.md)
@@ -9,7 +9,11 @@ Pizarra táctica avanzada y asistente de banquillo **100 % offline-first** para 
 
 ## Evolución de versiones
 
-### `v2.12` (actual — Facilidad de Uso: Anti-errores, Banquillo Inteligente y Asistente 3 Pasos)
+### `v2.13` (actual — Descubribilidad: Mini-guía Visual de Gestos y Etiquetas Opcionales en Paneles)
+- **Mini-guía visual de 3 tarjetas (1 sola vez + reabrible desde `?` y Ajustes):** explica con diagramas SVG propios *deslizar bordes*, *doble pulso en fichas (`Gol / Relevo / Permutar`)* y *arrastrar desde banquillo*, guardando su estado en `IndexedDB` (`uxPrefs.gestureGuideSeen`).
+- **Modo opcional «Icono + texto» en paneles laterales (`showRailLabels`):** interruptor persistido en `IndexedDB` accesible desde la guía, el cajón `?` y Ajustes para mostrar nombres legibles (`Notas`, `Flecha`, `Curva`, `Asistente`, `Jugadas`, `Jugadores`, `Limpiar`, `Ajustes`) sin restar ancho al campo cuando los paneles están ocultos.
+
+### `v2.12` (Facilidad de Uso: Anti-errores, Banquillo Inteligente y Asistente 3 Pasos)
 - **Reinicio seguro del reloj (2 toques + `Deshacer 5 s`) y píldora flotante `↶ Deshacer`:** evita borrados accidentales del cronómetro (armado visual de `3,5 s` + restauración completa con `stints[]`) y mantiene un botón flotante `Deshacer` a 1 toque siempre que haya historial sin abrir el panel derecho.
 - **Banquillo auto-ordenado por prioridad + doble pulso enriquecido:** ordena primero a los suplentes con menor carga (`0/2p` → `1/2p` → `2/2p`) dejando ausentes/bloqueados al final, y añade **`⚽ Gol`**, **`↻ Relevo ideal`** y **`⇄ Permutar`** (titular ↔ titular conservando minutos reales y con aislamiento estricto frente a rivales) directamente en el menú de doble pulso de cada ficha local.
 - **Asistente guiado «Preparar Partido» en 3 pasos:** flujo rápido (*1. Formato y Rival → 2. Convocatoria en 1 toque → 3. Autogenerar `P1–PN` y empezar en Parte 1*) accesible desde el selector de parte y desde Ajustes.

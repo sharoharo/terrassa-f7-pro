@@ -222,5 +222,5 @@ test('v2.12 (3) Asistente guiado Preparar Partido (3 pasos: Formato -> Convocato
   const swText = fs.readFileSync(path.join(__dirname, '../public/sw.js'), 'utf8');
   assert.ok(swText.includes("'../src/hud/quickUndoPill.js'"), 'sw.js cachea quickUndoPill.js');
   assert.ok(swText.includes("'../src/modes/matchSetupWizard.js'"), 'sw.js cachea matchSetupWizard.js');
-  assert.ok(swText.includes('terrassa-f7-pro-v2.12-shell-v1'), 'sw.js actualiza CACHE_NAME a v2.12');
+  assert.match(swText, /terrassa-f7-pro-v2\.(1[2-9]|[2-9]\d)-shell-v\d+/, 'sw.js actualiza CACHE_NAME a v2.12+');
 });

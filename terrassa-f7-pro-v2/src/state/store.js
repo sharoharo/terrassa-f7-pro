@@ -293,6 +293,10 @@ export class SidelineStore {
         breakTimer: null,
         clockResetArmedUntil: 0,
         setupWizard: null,
+        showRailLabels: false,
+        gestureGuideSeen: false,
+        gestureGuideOpen: false,
+        gestureGuideStep: 0,
       },
     };
   }
@@ -365,6 +369,12 @@ export class SidelineStore {
     const savedVoice = await this.storage.getMeta?.('voicePrefs');
     if (savedVoice && typeof savedVoice === 'object') {
       this.state.voice = { ...this.state.voice, ...savedVoice, listening: false };
+    }
+
+    const savedUx = await this.storage.getMeta?.('uxPrefs');
+    if (savedUx && typeof savedUx === 'object') {
+      if (typeof savedUx.showRailLabels === 'boolean') this.state.ui.showRailLabels = savedUx.showRailLabels;
+      if (typeof savedUx.gestureGuideSeen === 'boolean') this.state.ui.gestureGuideSeen = savedUx.gestureGuideSeen;
     }
 
     const savedSync = await this.storage.getMeta?.('supabaseConfig');
@@ -3552,6 +3562,63 @@ export class SidelineStore {
     };
   }
 
+  // ---- UX Preferences & 3-Card Gesture Guide (persistidas en IndexedDB meta) ----
+  _persistUxPrefs() {
+    this.storage.setMeta?.('uxPrefs', {
+      showRailLabels: Boolean(this.state.ui.showRailLabels),
+      gestureGuideSeen: Boolean(this.state.ui.gestureGuideSeen),
+    }).catch(() => {});
+  }
+
+  setShowRailLabels(flag) {
+    this.state.ui.showRailLabels = Boolean(flag);
+    this._persistUxPrefs();
+    this.notify('ui', false);
+    return this.state.ui.showRailLabels;
+  }
+
+  toggleShowRailLabels() {
+    return this.setShowRailLabels(!this.state.ui.showRailLabels);
+  }
+
+  openGestureGuide(step = 0) {
+    const clamped = Math.max(0, Math.min(2, Math.round(Number(step) || 0)));
+    if (this.state.mode === 'config') {
+      this.state.mode = this.state.previousMode || 'tactic';
+    }
+    this.state.ui.activeDrawer = null;
+    this.state.ui.leftRailOpen = false;
+    this.state.ui.rightRailOpen = false;
+    this.state.ui.setupWizard = null;
+    this.state.ui.gestureGuideOpen = true;
+    this.state.ui.gestureGuideStep = clamped;
+    this.notify('guide', false);
+    return clamped;
+  }
+
+  setGestureGuideStep(step) {
+    const clamped = Math.max(0, Math.min(2, Math.round(Number(step) || 0)));
+    this.state.ui.gestureGuideStep = clamped;
+    this.notify('guide', false);
+    return clamped;
+  }
+
+  closeGestureGuide({ markSeen = true } = {}) {
+    if (markSeen) {
+      this.state.ui.gestureGuideSeen = true;
+      this._persistUxPrefs();
+    }
+    if (!this.state.ui.gestureGuideOpen) return;
+    this.state.ui.gestureGuideOpen = false;
+    this.notify('guide', false);
+  }
+
+  maybeShowGestureGuideOnFirstVisit() {
+    if (this.state.ui.gestureGuideSeen) return false;
+    this.openGestureGuide(0);
+    return true;
+  }
+
   async resetAll() {
     await this.storage.clearAll();
     this.undoStacks = {};
@@ -3563,6 +3630,10 @@ export class SidelineStore {
     this.state.ui.pitchSwapTokenId = null;
     this.state.ui.clockResetArmedUntil = 0;
     this.state.ui.setupWizard = null;
+    this.state.ui.gestureGuideOpen = false;
+    this.state.ui.gestureGuideStep = 0;
+    this.state.ui.gestureGuideSeen = false;
+    this.state.ui.showRailLabels = false;
     this.state.ui.selectedTokenId = null;
     this.state.ui.selectedTokenTeam = null;
     this.state.match = createInitialMatchDoc();

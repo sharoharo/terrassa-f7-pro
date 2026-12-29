@@ -1,9 +1,13 @@
-# Terrassa F7 Pro — Sideline Tablet v2.12 (PWA)
+# Terrassa F7 Pro — Sideline Tablet v2.13 (PWA)
 
-Pizarra táctica avanzada y asistente de banquillo para Fútbol 7 (F7), 100 % offline-first (`IndexedDB` + `sw.js`), orientación **vertical permanente**, **campo al 100 % del ancho**, **Deshacer a 1 toque**, **reinicio seguro del reloj**, **banquillo inteligente**, **acciones rápidas por doble pulso** y **asistente guiado «Preparar Partido» en 3 pasos**.
+Pizarra táctica avanzada y asistente de banquillo para Fútbol 7 (F7), 100 % offline-first (`IndexedDB` + `sw.js`), orientación **vertical permanente**, **campo al 100 % del ancho**, **mini-guía visual de gestos**, **etiquetas opcionales en paneles**, **Deshacer a 1 toque**, **banquillo inteligente** y **asistente guiado «Preparar Partido» en 3 pasos**.
 
 - **Manual de análisis y algoritmos**: [`algoritmos.html`](./algoritmos.html) *(imprimible/PDF y cacheado offline)* · [`ALGORITMOS.md`](./ALGORITMOS.md)
 - **Manual completo y checklist interactivo**: [`manual.html`](./manual.html) *(con casillas guardadas y botón Imprimir/PDF)* · [`MANUAL.md`](./MANUAL.md)
+
+## Novedades de `v2.13` (Descubribilidad: Mini-guía de Gestos y Etiquetas en Paneles)
+- **Mini-guía visual de 3 tarjetas (1 sola vez + reabrible en `?` y Ajustes):** explica *edge-swipe*, *doble pulso en fichas (`Gol / Relevo / Permutar`)* y *drag & drop desde banquillo* con diagramas SVG locales y persistencia en `IndexedDB`.
+- **Modo «Icono + texto» en paneles laterales (`showRailLabels`):** toggle persistido para mostrar texto junto a los iconos en ambos paneles desplegables sin perder el 100 % de ancho del campo al cerrarlos.
 
 ## Novedades de `v2.12` (Facilidad de Uso: Anti-errores, Banquillo Inteligente y Asistente 3 Pasos)
 - **Protección anti-errores del reloj + `Deshacer` a 1 toque:** reinicio de cronómetro en 2 toques (armado visual de `3,5 s`) con toast `Deshacer` de `5 s` que restaura segundos y `stints[]`, más píldora flotante `↶ Deshacer` siempre accesible cuando hay historial.
