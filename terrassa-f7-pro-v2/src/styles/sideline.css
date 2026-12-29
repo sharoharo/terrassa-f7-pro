@@ -3145,6 +3145,394 @@ body:has(#play-editor-bar.is-editing:not([hidden])) .layer-toast {
   .break-start-btn { padding: 0 9px; font-size: 11px; }
 }
 
+/* ==========================================================================
+   v2.12 — Ease of Use: Safe Clock Reset, Quick Undo Pill, Double-Tap Actions & 3-Step Setup Wizard
+   ========================================================================== */
+
+/* 2-tap clock reset armed indicator */
+.clock-reset-btn.is-armed {
+  background: rgba(239, 68, 68, 0.34);
+  border-color: rgba(248, 113, 113, 0.92);
+  color: #fecaca;
+  box-shadow: 0 0 0 2px rgba(239, 68, 68, 0.42);
+  animation: swapPulse 0.85s infinite;
+}
+
+/* Floating 1-tap Quick Undo pill (bottom-left of #pitch-stage, z-25) */
+.quick-undo-layer {
+  position: absolute;
+  left: 10px;
+  bottom: 10px;
+  z-index: 25;
+  pointer-events: none;
+}
+.quick-undo-layer[hidden] {
+  display: none;
+}
+.quick-undo-pill {
+  pointer-events: auto;
+  height: 32px;
+  padding: 0 11px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: rgba(15, 23, 42, 0.88);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border: 1.5px solid rgba(250, 204, 21, 0.65);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+  color: #fef08a;
+  font-family: var(--font-display);
+  font-size: 11.5px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+}
+.quick-undo-pill:active {
+  transform: scale(0.95);
+}
+.quick-undo-count {
+  min-width: 17px;
+  height: 17px;
+  padding: 0 4px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(250, 204, 21, 0.24);
+  color: #fff;
+  font-size: 9.5px;
+  font-weight: 900;
+}
+
+/* Enriched double-tap quick actions inside home token popover */
+.ctx-quick-row {
+  gap: 5px;
+}
+.ctx-chip.ctx-quick-goal {
+  background: rgba(34, 197, 94, 0.22);
+  border-color: rgba(74, 222, 128, 0.72);
+  color: #bbf7d0;
+  font-weight: 800;
+}
+.ctx-chip.ctx-quick-sub {
+  background: rgba(250, 204, 21, 0.18);
+  border-color: rgba(250, 204, 21, 0.68);
+  color: #fef08a;
+  font-weight: 800;
+}
+.ctx-chip.ctx-quick-swap {
+  background: rgba(56, 189, 248, 0.18);
+  border-color: rgba(56, 189, 248, 0.62);
+  color: #bae6fd;
+  font-weight: 800;
+}
+
+/* Home-to-home pitch swap highlight */
+.pitch-token.token-home.is-swap-origin .token-disc {
+  border-color: #38bdf8;
+  box-shadow: 0 0 0 4px rgba(56, 189, 248, 0.55);
+  transform: translate(-50%, -50%) scale(1.12);
+}
+.bench-label.is-pitch-swap {
+  color: #7dd3fc;
+}
+
+/* 3-Step Guided Match Setup Wizard (z-46, 100dvh safe) */
+.layer-wizard {
+  position: fixed;
+  inset: 0;
+  z-index: 46;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px;
+}
+.layer-wizard[hidden] {
+  display: none;
+}
+.wiz-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(2, 6, 23, 0.74);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+}
+.wiz-sheet {
+  position: relative;
+  z-index: 1;
+  width: min(100%, 460px);
+  max-height: calc(100dvh - 24px);
+  display: flex;
+  flex-direction: column;
+  border-radius: 18px;
+  background: rgba(15, 23, 42, 0.96);
+  border: 1.5px solid rgba(148, 163, 184, 0.28);
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.65);
+  color: #f8fafc;
+  overflow: hidden;
+}
+.wiz-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 14px 10px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+.wiz-head h2 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 18px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+}
+.wiz-stepper {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  padding: 8px 14px;
+  background: rgba(255, 255, 255, 0.03);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+.wiz-step-tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: rgba(226, 232, 240, 0.72);
+  font-size: 11.5px;
+}
+.wiz-step-tab span {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(255, 255, 255, 0.12);
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: 11px;
+}
+.wiz-step-tab.is-active {
+  background: rgba(56, 189, 248, 0.22);
+  border-color: rgba(56, 189, 248, 0.75);
+  color: #fff;
+}
+.wiz-step-tab.is-active span {
+  background: #38bdf8;
+  color: #082f49;
+}
+.wiz-step-tab.is-done {
+  border-color: rgba(74, 222, 128, 0.45);
+  color: #bbf7d0;
+}
+.wiz-step-tab.is-done span {
+  background: rgba(34, 197, 94, 0.35);
+  color: #dcfce7;
+}
+.wiz-body {
+  padding: 12px 14px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.wiz-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.wiz-label {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #94a3b8;
+}
+.wiz-preset-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 7px;
+}
+.wiz-preset-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 9px 10px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1.5px solid rgba(255, 255, 255, 0.12);
+  color: #f8fafc;
+  text-align: left;
+}
+.wiz-preset-card strong {
+  font-family: var(--font-display);
+  font-size: 14px;
+  font-weight: 800;
+}
+.wiz-preset-card span {
+  font-size: 11px;
+  color: #cbd5e1;
+}
+.wiz-preset-card.is-active {
+  background: rgba(34, 197, 94, 0.2);
+  border-color: var(--green);
+}
+.wiz-input {
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  color: #fff;
+  font-size: 13px;
+}
+.wiz-attend-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.wiz-count-pill {
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-family: var(--font-display);
+  font-size: 12px;
+  font-weight: 800;
+}
+.wiz-count-pill.is-ok {
+  background: rgba(34, 197, 94, 0.22);
+  color: #86efac;
+  border: 1px solid rgba(74, 222, 128, 0.5);
+}
+.wiz-count-pill.is-warn {
+  background: rgba(250, 204, 21, 0.22);
+  color: #fde047;
+  border: 1px solid rgba(250, 204, 21, 0.65);
+}
+.wiz-players-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+.wiz-player-chip {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 8px;
+  border-radius: 11px;
+  background: rgba(255, 255, 255, 0.07);
+  border: 1.5px solid rgba(74, 222, 128, 0.45);
+  color: #f8fafc;
+  text-align: left;
+}
+.wiz-player-chip.is-absent {
+  opacity: 0.54;
+  border-color: rgba(148, 163, 184, 0.2);
+  background: rgba(255, 255, 255, 0.03);
+}
+.wiz-disc {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 1.5px solid #fff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-display);
+  font-size: 11px;
+  font-weight: 800;
+  color: #fff;
+  flex-shrink: 0;
+}
+.wiz-player-meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+.wiz-player-meta strong {
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.wiz-player-meta small {
+  font-size: 10px;
+  color: #94a3b8;
+}
+.wiz-check {
+  color: #86efac;
+  flex-shrink: 0;
+}
+.wiz-player-chip.is-absent .wiz-check {
+  color: #94a3b8;
+}
+.wiz-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 7px;
+}
+.wiz-summary-box {
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.wiz-summary-box small {
+  font-size: 10px;
+  text-transform: uppercase;
+  color: #94a3b8;
+}
+.wiz-summary-box strong {
+  font-size: 12.5px;
+  color: #fff;
+}
+.wiz-parts-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.wiz-part-pill {
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-family: var(--font-display);
+  font-size: 12px;
+  font-weight: 800;
+}
+.wiz-part-pill.is-ok {
+  background: rgba(34, 197, 94, 0.2);
+  color: #86efac;
+  border: 1px solid rgba(74, 222, 128, 0.5);
+}
+.wiz-part-pill.is-warn {
+  background: rgba(250, 204, 21, 0.2);
+  color: #fde047;
+  border: 1px solid rgba(250, 204, 21, 0.55);
+}
+.wiz-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 14px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.02);
+}
+.wiz-launch-btn {
+  margin-bottom: 6px;
+}
+
 
 
 

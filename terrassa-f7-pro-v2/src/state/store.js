@@ -261,6 +261,7 @@ export class SidelineStore {
         selectedTokenId: null,
         selectedTokenTeam: null,
         benchSwapPlayerId: null,
+        pitchSwapTokenId: null,
         activeDrawer: null, // null | 'lineup' | 'playbook' | 'players' | 'assistant' | 'rivalStyle' | 'score' | 'goal' | 'modePicker' | 'voiceHelp'
         strategyExpanded: false,
         configTab: 'data', // 'data' | 'history' | 'scouting' | 'rules' | 'squad' | 'sync'
@@ -290,6 +291,8 @@ export class SidelineStore {
         lastRivalAnalysis: null,
         criticalUndo: null,
         breakTimer: null,
+        clockResetArmedUntil: 0,
+        setupWizard: null,
       },
     };
   }
@@ -636,6 +639,10 @@ export class SidelineStore {
     return Boolean(this.undoStacks[this.getActiveBoardKey()]?.length);
   }
 
+  getUndoCount() {
+    return (this.undoStacks[this.getActiveBoardKey()] || []).length;
+  }
+
   canRedo() {
     return Boolean(this.redoStacks[this.getActiveBoardKey()]?.length);
   }
@@ -650,6 +657,8 @@ export class SidelineStore {
     this._applySnapshot(board, stack.pop());
     this.state.ui.selectedVectorId = null;
     this.state.ui.selectedTokenId = null;
+    this.state.ui.selectedTokenTeam = null;
+    this.state.ui.pitchSwapTokenId = null;
     this.state.ui.blueCardPrompt = null;
     this.notify('history');
     return true;
@@ -665,6 +674,8 @@ export class SidelineStore {
     this._applySnapshot(board, stack.pop());
     this.state.ui.selectedVectorId = null;
     this.state.ui.selectedTokenId = null;
+    this.state.ui.selectedTokenTeam = null;
+    this.state.ui.pitchSwapTokenId = null;
     this.state.ui.blueCardPrompt = null;
     this.notify('history');
     return true;
@@ -692,6 +703,7 @@ export class SidelineStore {
     this.state.ui.selectedTokenTeam = null;
     this.state.ui.selectedVectorId = null;
     this.state.ui.benchSwapPlayerId = null;
+    this.state.ui.pitchSwapTokenId = null;
     this.state.ui.blueCardPrompt = null;
     if (PART_IDS.includes(targetMode)) {
       this.state.match.status = String(this.state.match.parts[targetMode].number);
@@ -1621,9 +1633,105 @@ export class SidelineStore {
 
   // ---- Substitutions & Competition Rules UX ----
   selectBenchPlayer(playerId) {
+    this.state.ui.pitchSwapTokenId = null;
     this.state.ui.benchSwapPlayerId =
       this.state.ui.benchSwapPlayerId === playerId ? null : playerId;
     this.notify('bench', false);
+  }
+
+  getRecommendedReplacementForToken(tokenId) {
+    const board = this.getActiveBoard();
+    const token = (board?.homeTokens || []).find((t) => t.id === tokenId);
+    if (!token) return null;
+    const onPitchIds = new Set((board.homeTokens || []).map((t) => t.playerId).filter(Boolean));
+    const benchIds = (this.state.match.players || [])
+      .filter((p) => !onPitchIds.has(p.id))
+      .map((p) => p.id);
+    if (!benchIds.length) return null;
+
+    const activePartIds = this.getActivePartIds();
+    const playedCounts = {};
+    (this.state.match.players || []).forEach((p) => {
+      const st = this.getPlayerMatchStats(p.id);
+      playedCounts[p.id] = st.partsCount || 0;
+    });
+
+    const suggestion = suggestBlueCardReplacement({
+      lockedPlayerId: token.playerId,
+      slot: token.slot,
+      benchIds,
+      players: this.state.match.players,
+      matrix: this.state.match.matrix,
+      history: { playedCounts, activePartCount: activePartIds.length },
+      rules: this.state.match.competitionRules,
+      weights: this.state.match.lineupWeights,
+    });
+    if (!suggestion?.suggestedPlayer) return null;
+    return {
+      player: suggestion.suggestedPlayer,
+      reason: suggestion.reason,
+      slot: token.slot,
+    };
+  }
+
+  startPitchSwap(tokenId) {
+    const board = this.getActiveBoard();
+    const token = (board?.homeTokens || []).find((t) => t.id === tokenId);
+    if (!token) return false;
+    this.state.ui.selectedTokenId = null;
+    this.state.ui.selectedTokenTeam = null;
+    this.state.ui.benchSwapPlayerId = null;
+    this.state.ui.pitchSwapTokenId = this.state.ui.pitchSwapTokenId === tokenId ? null : tokenId;
+    this.notify('bench', false);
+    return Boolean(this.state.ui.pitchSwapTokenId);
+  }
+
+  cancelPitchSwap() {
+    if (!this.state.ui.pitchSwapTokenId) return;
+    this.state.ui.pitchSwapTokenId = null;
+    this.notify('bench', false);
+  }
+
+  swapHomeTokensOnPitch(fromTokenId, toTokenId) {
+    if (!fromTokenId || !toTokenId || fromTokenId === toTokenId) {
+      this.cancelPitchSwap();
+      return null;
+    }
+    const board = this.getActiveBoard();
+    const tokA = (board?.homeTokens || []).find((t) => t.id === fromTokenId);
+    const tokB = (board?.homeTokens || []).find((t) => t.id === toTokenId);
+    if (!tokA || !tokB) {
+      this.cancelPitchSwap();
+      return null;
+    }
+
+    this.pushHistory();
+    const pidA = tokA.playerId;
+    const pidB = tokB.playerId;
+    tokA.playerId = pidB;
+    tokB.playerId = pidA;
+
+    // Update open stint slot labels without interrupting continuous playing minutes
+    if (PART_IDS.includes(this.state.mode) && Array.isArray(board.stints)) {
+      board.stints.forEach((st) => {
+        if (st.outSec === null || st.outSec === undefined) {
+          if (st.playerId === pidA) st.slot = tokB.slot || st.slot;
+          else if (st.playerId === pidB) st.slot = tokA.slot || st.slot;
+        }
+      });
+    }
+
+    this.state.ui.pitchSwapTokenId = null;
+    this.state.ui.selectedTokenId = null;
+    this.state.ui.selectedTokenTeam = null;
+    this.notify('swap');
+    return {
+      ok: true,
+      nameA: this.getPlayerById(pidA)?.name || tokA.slot,
+      slotA: tokA.slot,
+      nameB: this.getPlayerById(pidB)?.name || tokB.slot,
+      slotB: tokB.slot,
+    };
   }
 
   handleHomeTokenSwap(tokenId, inPlayerId) {
@@ -1642,6 +1750,9 @@ export class SidelineStore {
       token.playerId = inPlayerId;
       reconcilePartStintsWithTokens(part, elapsedSec);
       this.state.ui.benchSwapPlayerId = null;
+      this.state.ui.pitchSwapTokenId = null;
+      this.state.ui.selectedTokenId = null;
+      this.state.ui.selectedTokenTeam = null;
       this.notify('swap');
       return { mode: 'live', playerName: this.getPlayerById(inPlayerId)?.name || '' };
     }
@@ -1659,6 +1770,9 @@ export class SidelineStore {
       slot: token.slot,
     });
     this.state.ui.benchSwapPlayerId = null;
+    this.state.ui.pitchSwapTokenId = null;
+    this.state.ui.selectedTokenId = null;
+    this.state.ui.selectedTokenTeam = null;
     this.notify('swap');
     return { mode: 'scheduled', playerName: this.getPlayerById(inPlayerId)?.name || '' };
   }
@@ -2495,12 +2609,60 @@ export class SidelineStore {
     this.notify('timerTick', false);
   }
 
+  armClockReset(nowMs = Date.now(), windowMs = 3500) {
+    this.state.ui.clockResetArmedUntil = nowMs + windowMs;
+    this.notify('timer', false);
+    return this.state.ui.clockResetArmedUntil;
+  }
+
+  isClockResetArmed(nowMs = Date.now()) {
+    return Number(this.state.ui.clockResetArmedUntil || 0) > nowMs;
+  }
+
+  clearClockResetArm() {
+    if (!this.state.ui.clockResetArmedUntil) return;
+    this.state.ui.clockResetArmedUntil = 0;
+    this.notify('timer', false);
+  }
+
   resetTimer() {
-    sliceResetClock(this.state.match);
     const curP = Math.max(1, Math.min(this.getPeriodCount(), Number(this.state.match.clock?.period) || 1));
     const curPart = this.state.match.parts?.[`part${curP}`];
+    const snapshot = {
+      period: curP,
+      elapsedSec: this.getLiveElapsedSec(),
+      running: Boolean(this.state.match.clock?.running),
+      periodEndAnnounced: Boolean(this.state.match.periodEndAnnounced),
+      preEndAnnounced: Boolean(this.state.match.preEndAnnounced),
+      quarterAnnounced: Array.isArray(this.state.match.quarterAnnounced) ? [...this.state.match.quarterAnnounced] : [],
+      stints: curPart?.stints ? deepClone(curPart.stints) : [],
+    };
+    this.state.ui.clockResetArmedUntil = 0;
+    sliceResetClock(this.state.match);
     if (curPart) curPart.stints = [];
     this.notify('timer');
+    return snapshot;
+  }
+
+  restoreClockSnapshot(snapshot) {
+    if (!snapshot) return false;
+    const p = Math.max(1, Math.min(this.getPeriodCount(), Number(snapshot.period) || 1));
+    this.state.match.clock = {
+      period: p,
+      elapsedSec: Math.max(0, Number(snapshot.elapsedSec) || 0),
+      running: Boolean(snapshot.running),
+      lastTickAt: snapshot.running ? Date.now() : null,
+    };
+    this.state.match.periodEndAnnounced = Boolean(snapshot.periodEndAnnounced);
+    this.state.match.preEndAnnounced = Boolean(snapshot.preEndAnnounced);
+    this.state.match.quarterAnnounced = Array.isArray(snapshot.quarterAnnounced) ? [...snapshot.quarterAnnounced] : [];
+    const part = this.state.match.parts?.[`part${p}`];
+    if (part && Array.isArray(snapshot.stints)) {
+      part.stints = deepClone(snapshot.stints);
+    }
+    this.state.ui.clockResetArmedUntil = 0;
+    this.notify('timer');
+    return true;
   }
 
   adjustClockMinutes(deltaMin) {
@@ -3296,6 +3458,100 @@ export class SidelineStore {
     this.notify('import', false);
   }
 
+  // ---- Match Setup Wizard (3 pasos rápidos: Formato+Rival -> Convocatoria -> Alineaciones) ----
+  openSetupWizard(step = 1) {
+    const clamped = Math.max(1, Math.min(3, Math.round(Number(step) || 1)));
+    if (this.state.mode === 'config') {
+      this.state.mode = this.state.previousMode || 'tactic';
+    }
+    this.state.ui.activeDrawer = null;
+    this.state.ui.leftRailOpen = false;
+    this.state.ui.rightRailOpen = false;
+    this.state.ui.selectedTokenId = null;
+    this.state.ui.selectedTokenTeam = null;
+    this.state.ui.selectedVectorId = null;
+    this.state.ui.benchSwapPlayerId = null;
+    this.state.ui.pitchSwapTokenId = null;
+    this.state.ui.setupWizard = { step: clamped };
+    this.notify('wizard', false);
+    return this.state.ui.setupWizard;
+  }
+
+  setSetupWizardStep(step) {
+    const clamped = Math.max(1, Math.min(3, Math.round(Number(step) || 1)));
+    if (!this.state.ui.setupWizard) {
+      this.state.ui.setupWizard = { step: clamped };
+    } else {
+      this.state.ui.setupWizard.step = clamped;
+    }
+    this.notify('wizard', false);
+    return this.state.ui.setupWizard;
+  }
+
+  closeSetupWizard() {
+    if (!this.state.ui.setupWizard) return;
+    this.state.ui.setupWizard = null;
+    this.notify('wizard', false);
+  }
+
+  togglePlayerAttendance(playerId) {
+    const p = this.getPlayerById(playerId);
+    if (!p) return null;
+    const nextAvailable = p.available === false;
+    const nextStatus = nextAvailable
+      ? (p.status === 'injured' ? 'available' : p.status || 'available')
+      : (p.status === 'red_card' || p.status === 'blue_card' ? p.status : 'available');
+    updatePlayerInMatch(this.state.match, playerId, {
+      available: nextAvailable,
+      status: nextStatus,
+    });
+    this._persistPlayers();
+    this.notify('roster');
+    return { playerId, available: nextAvailable };
+  }
+
+  setAllPlayersPresent() {
+    (this.state.match.players || []).forEach((p) => {
+      updatePlayerInMatch(this.state.match, p.id, {
+        available: true,
+        status: 'available',
+      });
+    });
+    this._persistPlayers();
+    this.notify('roster');
+    return (this.state.match.players || []).length;
+  }
+
+  finishSetupWizard({ autoGenerate = true, startInPart1 = true } = {}) {
+    let warnings = [];
+    if (autoGenerate) {
+      const res = this.autoGenerateAllParts();
+      warnings = res?.warnings || [];
+    }
+    this.state.ui.setupWizard = null;
+    if (startInPart1) {
+      this.state.ui.breakTimer = null;
+      this.state.match.clock = {
+        period: 1,
+        elapsedSec: 0,
+        running: false,
+        lastTickAt: null,
+      };
+      this.state.match.periodEndAnnounced = false;
+      this.state.match.preEndAnnounced = false;
+      this.state.match.quarterAnnounced = [];
+      this.setMode('part1');
+    } else {
+      this.notify('wizard');
+    }
+    const availableCount = (this.state.match.players || []).filter((p) => p.available !== false && p.status !== 'injured' && p.status !== 'red_card').length;
+    return {
+      warningsCount: warnings.length,
+      availableCount,
+      periodCount: this.getPeriodCount(),
+    };
+  }
+
   async resetAll() {
     await this.storage.clearAll();
     this.undoStacks = {};
@@ -3304,6 +3560,9 @@ export class SidelineStore {
     this.state.ui.dismissedSuggestionIds = [];
     this.state.ui.breakTimer = null;
     this.state.ui.benchSwapPlayerId = null;
+    this.state.ui.pitchSwapTokenId = null;
+    this.state.ui.clockResetArmedUntil = 0;
+    this.state.ui.setupWizard = null;
     this.state.ui.selectedTokenId = null;
     this.state.ui.selectedTokenTeam = null;
     this.state.match = createInitialMatchDoc();

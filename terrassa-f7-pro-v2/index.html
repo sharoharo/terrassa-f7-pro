@@ -3,12 +3,12 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-  <meta name="description" content="Terrassa F7 Pro (Sideline Tablet v2.11) — PWA offline F7 con doble pulso en fichas, formatos 1–4 partes, minutos reales, drag & drop desde banquillo y asistente de descanso.">
+  <meta name="description" content="Terrassa F7 Pro (Sideline Tablet v2.12) — PWA offline F7 con Deshacer a 1 toque, reinicio seguro de reloj, banquillo inteligente, acciones rápidas por doble pulso y asistente guiado de partido.">
   <meta name="theme-color" content="#154720">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="Terrassa F7">
-  <title>Terrassa F7 Pro — Sideline Tablet v2.11</title>
+  <title>Terrassa F7 Pro — Sideline Tablet v2.12</title>
   <link rel="icon" type="image/svg+xml" href="./public/icon.svg">
   <link rel="manifest" href="./public/manifest.json">
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -40,6 +40,8 @@
       <div id="tokens-layer" class="layer layer-tokens" aria-label="Fichas de jugadores y balón"></div>
       <!-- z-24: Contextual popovers anchored to pitch stage -->
       <div id="popover-layer" class="layer-popover" aria-live="polite"></div>
+      <!-- z-25: Floating 1-tap Quick Undo pill (visible only when canUndo) -->
+      <div id="quick-undo-layer" class="quick-undo-layer" hidden aria-live="polite"></div>
       <!-- z-26: Break Assistant floating banner (between periods) -->
       <div id="break-banner-layer" class="break-banner-layer" hidden aria-live="polite"></div>
       <!-- z-28: Floating multi-step play editor / zone options / active play bar -->
@@ -64,8 +66,9 @@
     <!-- z-40: Configuration screen (Screen 6) -->
     <div id="config-layer" class="layer-config" role="dialog" aria-modal="true" aria-label="Configuración del partido" hidden></div>
 
-    <!-- z-46: Matchday Lineup Intro Video Modal (9:16 broadcast + export) -->
+    <!-- z-46: Matchday Lineup Intro Video Modal & Guided 3-step Setup Wizard -->
     <div id="lineup-video-layer" class="layer-video" role="dialog" aria-modal="true" aria-label="Vídeo de presentación de alineación" hidden></div>
+    <div id="setup-wizard-layer" class="layer-wizard" hidden aria-live="polite"></div>
 
     <!-- z-50: Toasts, live interim STT pill & PWA update banner -->
     <div id="voice-interim-pill" class="voice-interim-pill" hidden aria-live="polite"></div>

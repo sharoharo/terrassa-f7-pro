@@ -10,6 +10,31 @@ import { PART_IDS, formatDurationShort } from '../state/store.js';
 import { escapeHtml } from '../utils/ids.js';
 import { icon } from './icons.js';
 
+export function sortBenchByPriority(bench = [], getStats = () => ({ partsCount: 0, playedSec: 0 }), { strictNorm = true, minReq = 2 } = {}) {
+  return [...bench].sort((a, b) => {
+    const blockedA = a.available === false || a.status !== 'available';
+    const blockedB = b.available === false || b.status !== 'available';
+    if (blockedA !== blockedB) return blockedA ? 1 : -1;
+
+    const stA = getStats(a.id) || { partsCount: 0, playedSec: 0 };
+    const stB = getStats(b.id) || { partsCount: 0, playedSec: 0 };
+
+    if (!blockedA && strictNorm && minReq > 0) {
+      const needA = Math.max(0, minReq - (stA.partsCount || 0));
+      const needB = Math.max(0, minReq - (stB.partsCount || 0));
+      if (needA !== needB) return needB - needA;
+    }
+
+    if ((stA.partsCount || 0) !== (stB.partsCount || 0)) {
+      return (stA.partsCount || 0) - (stB.partsCount || 0);
+    }
+    if ((stA.playedSec || 0) !== (stB.playedSec || 0)) {
+      return (stA.playedSec || 0) - (stB.playedSec || 0);
+    }
+    return (Number(a.dorsal ?? a.number) || 99) - (Number(b.dorsal ?? b.number) || 99);
+  });
+}
+
 export function renderBottomDocks(container, store) {
   const { state } = store;
 
@@ -21,8 +46,9 @@ export function renderBottomDocks(container, store) {
   const activePart = store.getCurrentPart();
   const board = store.getActiveBoard();
   const onPitch = new Set((board.homeTokens || []).map((t) => t.playerId).filter(Boolean));
-  const bench = state.match.players.filter((p) => !onPitch.has(p.id));
+  const rawBench = state.match.players.filter((p) => !onPitch.has(p.id));
   const selected = state.ui.benchSwapPlayerId;
+  const pitchSwapId = state.ui.pitchSwapTokenId;
   const pendingCount = activePart?.pendingSubs?.length || 0;
   const isPart = PART_IDS.includes(state.mode);
   const isLive = activePart ? store.isCurrentSubWindowLive(activePart) : true;
@@ -33,11 +59,24 @@ export function renderBottomDocks(container, store) {
     ? `TEST ${periodCount}×${formatDurationShort(store.getPeriodDurationSec())}`
     : APP_VERSION;
 
+  const statsCache = new Map();
+  const getStats = (pid) => {
+    if (!statsCache.has(pid)) {
+      statsCache.set(
+        pid,
+        store.getPlayerMatchStats ? store.getPlayerMatchStats(pid) : { partsCount: 0, realMinutes: 0, playedSec: 0, minReq }
+      );
+    }
+    return statsCache.get(pid);
+  };
+
+  const bench = sortBenchByPriority(rawBench, getStats, { strictNorm, minReq });
+
   const benchChips = bench
     .map((p) => {
       const blocked = p.available === false || p.status !== 'available';
       const num = p.dorsal ?? p.number;
-      const stats = store.getPlayerMatchStats ? store.getPlayerMatchStats(p.id) : { partsCount: 0, realMinutes: 0, playedSec: 0, minReq };
+      const stats = getStats(p.id);
       const underMin = !blocked && strictNorm && minReq > 0 && stats.partsCount < minReq;
       const loadText = strictNorm && minReq > 0
         ? `${stats.partsCount}/${minReq}p`
@@ -57,11 +96,17 @@ export function renderBottomDocks(container, store) {
           <span class="bench-disc" style="background:${state.match.homeColor}">${num}</span>
           <span class="bench-name">${escapeHtml(p.name)}</span>
           ${!blocked ? `<span class="bench-load ${loadClass}" aria-label="${stats.partsCount} de ${minReq} partes">${loadText}</span>` : ''}
-          ${p.status === 'blue_card' ? '<span class="mini-tag is-blue">AZ</span>' : p.status === 'injured' || p.available === false ? '<span class="mini-tag is-inj">LES</span>' : p.status === 'red_card' ? '<span class="mini-tag is-red">R</span>' : ''}
+          ${p.status === 'blue_card' ? '<span class="mini-tag is-blue">AZ</span>' : p.status === 'injured' ? '<span class="mini-tag is-inj">LES</span>' : p.available === false ? '<span class="mini-tag is-inj">AUS</span>' : p.status === 'red_card' ? '<span class="mini-tag is-red">R</span>' : ''}
         </button>
       `;
     })
     .join('');
+
+  const leftLabelHtml = pitchSwapId
+    ? `<button type="button" class="bench-label is-picking is-pitch-swap bench-cancel-btn" data-action="pitchSwap:cancel" title="Cancelar permuta de posiciones"><span>PERMUTAR?</span>${icon('close', 'hud-ico-2xs')}</button>`
+    : selected
+      ? `<button type="button" class="bench-label is-picking bench-cancel-btn" data-action="bench:cancel" title="Cancelar cambio"><span>TITULAR?</span>${icon('close', 'hud-ico-2xs')}</button>`
+      : '<span class="bench-label">BANQUILLO</span>';
 
   container.innerHTML = `
     <div class="bench-strip-wrap">
@@ -70,11 +115,7 @@ export function renderBottomDocks(container, store) {
       </div>
 
       <div class="bench-bar" role="region" aria-label="Banquillo y cambios">
-        ${
-          selected
-            ? `<button type="button" class="bench-label is-picking bench-cancel-btn" data-action="bench:cancel" title="Cancelar cambio"><span>TITULAR?</span>${icon('close', 'hud-ico-2xs')}</button>`
-            : '<span class="bench-label">BANQUILLO</span>'
-        }
+        ${leftLabelHtml}
         <div class="bench-scroll">
           ${benchChips || '<span class="muted-xs">Sin suplentes</span>'}
         </div>

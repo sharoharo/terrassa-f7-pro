@@ -94,6 +94,9 @@ function buildModePickerDrawer(store) {
         .join('')}
     </div>
     <footer class="drawer-foot">
+      <button type="button" class="btn-primary full-w" data-action="wizard:open">
+        ${icon('play', 'hud-ico-sm')}<span>Preparar partido (3 pasos)</span>
+      </button>
       <button type="button" class="btn-secondary full-w" data-action="drawer:lineup">
         ${icon('grid', 'hud-ico-sm')}<span>Ver resumen ${rangeLabel} y autogenerar</span>
       </button>

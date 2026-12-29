@@ -98,10 +98,10 @@ export function renderTopBar(container, store) {
           <span class="clock-sm" id="hud-clock">${formatClock(elapsed)}</span>
           <button
             type="button"
-            class="clock-reset-btn"
+            class="clock-reset-btn ${store.isClockResetArmed?.() ? 'is-armed' : ''}"
             data-action="timer:reset"
-            title="Reiniciar reloj de parte"
-            aria-label="Reiniciar parte"
+            title="${store.isClockResetArmed?.() ? 'Pulsa otra vez para confirmar reinicio del reloj' : 'Reiniciar reloj de parte (requiere 2 toques)'}"
+            aria-label="${store.isClockResetArmed?.() ? 'Confirmar reinicio del reloj' : 'Reiniciar parte'}"
           >
             ${icon('reset', 'hud-ico-xs')}
           </button>

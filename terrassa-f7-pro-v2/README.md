@@ -1,9 +1,14 @@
-# Terrassa F7 Pro — Sideline Tablet v2.11 (PWA)
+# Terrassa F7 Pro — Sideline Tablet v2.12 (PWA)
 
-Pizarra táctica avanzada y asistente de banquillo para Fútbol 7 (F7), 100 % offline-first (`IndexedDB` + `sw.js`), orientación **vertical permanente**, **campo al 100 % del ancho**, **doble pulso en fichas**, **formatos editables de 1 a 4 partes**, **minutos reales por tramos**, **drag & drop desde banquillo** y **asistente de descanso**.
+Pizarra táctica avanzada y asistente de banquillo para Fútbol 7 (F7), 100 % offline-first (`IndexedDB` + `sw.js`), orientación **vertical permanente**, **campo al 100 % del ancho**, **Deshacer a 1 toque**, **reinicio seguro del reloj**, **banquillo inteligente**, **acciones rápidas por doble pulso** y **asistente guiado «Preparar Partido» en 3 pasos**.
 
 - **Manual de análisis y algoritmos**: [`algoritmos.html`](./algoritmos.html) *(imprimible/PDF y cacheado offline)* · [`ALGORITMOS.md`](./ALGORITMOS.md)
 - **Manual completo y checklist interactivo**: [`manual.html`](./manual.html) *(con casillas guardadas y botón Imprimir/PDF)* · [`MANUAL.md`](./MANUAL.md)
+
+## Novedades de `v2.12` (Facilidad de Uso: Anti-errores, Banquillo Inteligente y Asistente 3 Pasos)
+- **Protección anti-errores del reloj + `Deshacer` a 1 toque:** reinicio de cronómetro en 2 toques (armado visual de `3,5 s`) con toast `Deshacer` de `5 s` que restaura segundos y `stints[]`, más píldora flotante `↶ Deshacer` siempre accesible cuando hay historial.
+- **Banquillo auto-ordenado + doble pulso enriquecido:** prioriza automáticamente a los suplentes con menor carga (`0/2p` → `1/2p` → `2/2p`) y añade **`⚽ Gol`**, **`↻ Relevo ideal`** y **`⇄ Permutar`** (titular ↔ titular con minutos continuos y aislamiento local vs. rival) en el popover de doble pulso.
+- **Asistente guiado «Preparar Partido» (3 pasos):** *Formato y Rival → Convocatoria en 1 toque → Autogenerar `P1–PN` y empezar en Parte 1*.
 
 ## Novedades de `v2.11` (Doble Pulso, Formatos 1–4 Partes, Drag Banquillo, Minutos Reales y Descanso)
 - **Doble pulso exclusivo para menús de ficha (`≤ 300 ms`, `< 8 px`, cancelado al arrastrar)**: con aislamiento estricto de *hit-testing* local vs. rival (sin `TITULAR?` atascado ni cruce de insignias `AZ`).

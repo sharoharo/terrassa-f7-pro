@@ -22,6 +22,7 @@ import { createBenchDragController } from './layers/benchDrag.js';
 import { renderTokensLayer } from './layers/tokensLayer.js';
 import { renderPopovers } from './hud/popovers.js';
 import { renderPlayEditorBar } from './hud/playEditorBar.js';
+import { renderQuickUndoPill } from './hud/quickUndoPill.js';
 import { renderBreakBanner, updateBreakBannerOnly } from './hud/breakBanner.js';
 import { renderTopBar, updateClockOnly } from './hud/topBar.js';
 import { updateMatchProgressOnly } from './hud/matchProgressBar.js';
@@ -30,6 +31,7 @@ import { renderBottomDocks } from './hud/bottomDocks.js';
 import { renderDrawer } from './hud/drawers.js';
 import { renderPartNotes } from './modes/partNotes.js';
 import { renderConfigView } from './modes/configView.js';
+import { renderMatchSetupWizard } from './modes/matchSetupWizard.js';
 import { LineupVideoModal } from './modes/lineupVideoModal.js';
 import { exportBoardToPNG } from './utils/exportPng.js';
 
@@ -46,6 +48,7 @@ const dom = {
   vector: document.getElementById('vector-layer'),
   tokens: document.getElementById('tokens-layer'),
   popover: document.getElementById('popover-layer'),
+  quickUndo: document.getElementById('quick-undo-layer'),
   playEditor: document.getElementById('play-editor-bar'),
   breakBanner: document.getElementById('break-banner-layer'),
   hudTop: document.getElementById('hud-top'),
@@ -59,6 +62,7 @@ const dom = {
   notes: document.getElementById('part-notes-layer'),
   drawer: document.getElementById('drawer-layer'),
   config: document.getElementById('config-layer'),
+  setupWizard: document.getElementById('setup-wizard-layer'),
   lineupVideo: document.getElementById('lineup-video-layer'),
   voiceInterim: document.getElementById('voice-interim-pill'),
   swBanner: document.getElementById('sw-update-banner'),
@@ -71,6 +75,7 @@ let drawPreview = null;
 let zonePreview = null;
 let micSwipeState = null;
 let playAnimTimer = null;
+let clockResetArmTimer = null;
 let waitingSwWorker = null;
 let reloadingForSw = false;
 
@@ -298,7 +303,7 @@ function render(reason = 'update') {
   dom.app.dataset.orientation = 'portrait';
   dom.app.dataset.explain = String(explainMode);
   dom.app.dataset.locked = String(screenLocked);
-  const modalBlocked = explainMode || store.state.mode === 'config' || Boolean(store.state.ui.activeDrawer);
+  const modalBlocked = explainMode || store.state.mode === 'config' || Boolean(store.state.ui.activeDrawer) || Boolean(store.state.ui.setupWizard);
   const leftOpen = Boolean(store.state.ui.leftRailOpen) && !modalBlocked;
   const rightOpen = Boolean(store.state.ui.rightRailOpen) && !modalBlocked;
   dom.app.dataset.leftOpen = String(leftOpen);
@@ -343,6 +348,7 @@ function render(reason = 'update') {
 
   if (!['tokenMove', 'vectorDrag'].includes(reason)) {
     wakeLock.setActive(Boolean(store.state.match.clock?.running));
+    renderQuickUndoPill(dom.quickUndo, store);
     renderBreakBanner(dom.breakBanner, store);
     renderTopBar(dom.hudTop, store);
     renderLeftRail(dom.railLeft, store);
@@ -353,6 +359,7 @@ function render(reason = 'update') {
     renderPartNotes(dom.notes, store);
     renderDrawer(dom.drawer, store);
     renderConfigView(dom.config, store);
+    renderMatchSetupWizard(dom.setupWizard, store);
   }
 
   evaluateVoiceAlerts(store, voiceCoach, reason);
@@ -372,11 +379,12 @@ document.addEventListener('pointerdown', (e) => {
     return;
   }
 
-  // Block edge-swipe when modals/drawers/explain/config are active
+  // Block edge-swipe when modals/drawers/explain/config/wizard are active
   if (
     store.state.ui.explainMode ||
     store.state.mode === 'config' ||
     store.state.ui.activeDrawer ||
+    store.state.ui.setupWizard ||
     lineupVideoModal?.isOpen
   ) {
     return;
@@ -394,7 +402,7 @@ document.addEventListener('pointerdown', (e) => {
   }
   if (leftOpen || rightOpen) return;
 
-  if (e.target.closest('header, footer, .ctx-pop, .play-editor-bar, .break-card, [data-bench-player-id], .notes-card, .toast-item, .pitch-token, .vec-node')) {
+  if (e.target.closest('header, footer, .ctx-pop, .play-editor-bar, .quick-undo-pill, .break-card, [data-bench-player-id], .notes-card, .toast-item, .pitch-token, .vec-node')) {
     return;
   }
   if (e.clientX <= 32) {
@@ -829,11 +837,85 @@ document.addEventListener('click', async (e) => {
     return;
   }
   if (act === 'timer:toggle') { store.toggleTimer(); return; }
-  if (act === 'timer:reset') { store.resetTimer(); toast('Reloj reiniciado'); return; }
+  if (act === 'timer:reset') {
+    const liveSec = store.getLiveElapsedSec();
+    const running = Boolean(store.state.match.clock?.running);
+    if (liveSec <= 0 && !running) {
+      toast('El reloj ya está en 00:00');
+      return;
+    }
+    if (!store.isClockResetArmed()) {
+      store.armClockReset(Date.now(), 3500);
+      toast('Pulsa otra vez Reiniciar para confirmar (3 s)', { durationMs: 3200 });
+      if (clockResetArmTimer) window.clearTimeout(clockResetArmTimer);
+      clockResetArmTimer = window.setTimeout(() => {
+        clockResetArmTimer = null;
+        store.clearClockResetArm();
+      }, 3600);
+      return;
+    }
+    if (clockResetArmTimer) {
+      window.clearTimeout(clockResetArmTimer);
+      clockResetArmTimer = null;
+    }
+    const prevClock = store.resetTimer();
+    toast('Reloj reiniciado a 00:00', {
+      durationMs: 5000,
+      undoAction: () => {
+        store.restoreClockSnapshot(prevClock);
+        toast('Reloj restaurado');
+      },
+    });
+    return;
+  }
   if (act === 'period:end') {
     const res = store.endPeriod();
     clearPeriodEndBanner();
     toast(res.isFinal ? 'Partido finalizado' : `Parte ${res.period} cerrada · P${res.nextPeriod} lista`);
+    return;
+  }
+  if (act === 'quick:undo') {
+    if (store.undo()) toast('Acción deshecha');
+    return;
+  }
+  if (act === 'pitchSwap:cancel') {
+    store.cancelPitchSwap();
+    toast('Permuta cancelada');
+    return;
+  }
+  if (act === 'wizard:open') {
+    stopPlayAnim();
+    store.openSetupWizard(1);
+    return;
+  }
+  if (act === 'wizard:close') {
+    store.closeSetupWizard();
+    return;
+  }
+  if (act.startsWith('wizard:step:')) {
+    store.setSetupWizardStep(Number(act.slice(12)));
+    return;
+  }
+  if (act.startsWith('wizard:toggleAttend:')) {
+    store.togglePlayerAttendance(act.slice(20));
+    return;
+  }
+  if (act === 'wizard:allPresent') {
+    store.setAllPlayersPresent();
+    toast('Todos marcados como presentes');
+    return;
+  }
+  if (act === 'wizard:autoGenerate') {
+    const res = store.autoGenerateAllParts();
+    const pc = store.getPeriodCount();
+    const lbl = pc === 1 ? 'Parte 1 generada' : `Partes 1–${pc} generadas`;
+    toast(res.warnings.length ? `Generado (${res.warnings.length} avisos)` : lbl);
+    return;
+  }
+  if (act === 'wizard:finish') {
+    clearPeriodEndBanner();
+    const res = store.finishSetupWizard({ autoGenerate: true, startInPart1: true });
+    toast(`Partido listo · ${res.availableCount} convocados · Parte 1 preparada`);
     return;
   }
   if (act === 'history:undo') { if (!store.undo()) toast('Nada que deshacer'); return; }
@@ -975,6 +1057,59 @@ document.addEventListener('click', async (e) => {
 
   // Tokens / Popovers / Player Status / Blue Card
   if (act === 'popover:close') { store.clearSelection(); return; }
+  if (act.startsWith('token:quickGoal:')) {
+    const pid = act.slice(16);
+    const res = store.addGoal({ team: 'home', playerId: pid });
+    store.clearSelection();
+    if (res?.goal) {
+      toast(`⚽ Gol de ${res.goal.playerName} (${res.goal.minute}')`, {
+        durationMs: 4200,
+        undoAction: () => {
+          store.removeGoal(res.partId, res.goal.id);
+          toast('Gol anulado');
+        },
+      });
+    }
+    return;
+  }
+  if (act.startsWith('token:quickSub:')) {
+    const parts = act.split(':');
+    const tokenId = parts[2];
+    const inPlayerId = parts[3];
+    if (PART_IDS.includes(store.state.mode)) {
+      const res = store.handleHomeTokenSwap(tokenId, inPlayerId);
+      if (res) {
+        toast(res.mode === 'live' ? `Entra ${res.playerName}` : `Programado descanso: ${res.playerName}`, {
+          undoAction: () => {
+            store.undo();
+            toast('Cambio deshecho');
+          },
+        });
+      }
+    } else {
+      const tok = (store.getActiveBoard().homeTokens || []).find((t) => t.id === tokenId);
+      if (tok) {
+        store.pushHistory();
+        tok.playerId = inPlayerId;
+        store.clearSelection();
+        store.notify('swap');
+        toast(`Cambio en pizarra: ${store.getPlayerById(inPlayerId)?.name || ''}`, {
+          undoAction: () => {
+            store.undo();
+            toast('Cambio deshecho');
+          },
+        });
+      }
+    }
+    return;
+  }
+  if (act.startsWith('token:startSwap:')) {
+    const tokenId = act.slice(16);
+    if (store.startPitchSwap(tokenId)) {
+      toast('Toca otro titular para permutar posiciones');
+    }
+    return;
+  }
   if (act.startsWith('token:delete:')) { store.deleteToken(act.slice(13)); toast('Ficha eliminada'); return; }
   if (act.startsWith('bench:select:')) {
     const pid = act.slice(13);
@@ -1519,6 +1654,21 @@ const tokenGestures = createTokenGestureController({
     store.state.ui.benchSwapPlayerId = null;
     store.notify('bench', false);
   },
+  getPitchSwapTokenId: () => store.state.ui.pitchSwapTokenId,
+  onPitchSwapHome: ({ fromTokenId, toTokenId }) => {
+    const res = store.swapHomeTokensOnPitch(fromTokenId, toTokenId);
+    if (res?.ok) {
+      toast(`Permuta: ${res.nameA} ↔ ${res.nameB}`, {
+        undoAction: () => {
+          store.undo();
+          toast('Permuta deshecha');
+        },
+      });
+    }
+  },
+  onPitchSwapCancel: () => {
+    store.cancelPitchSwap();
+  },
   onDragStart: ({ el }) => {
     if (store.state.ui.selectedTokenId || store.state.ui.selectedVectorId) {
       store.clearSelection();
@@ -1935,6 +2085,9 @@ dom.stage.addEventListener('pointerdown', (e) => {
       store.state.ui.benchSwapPlayerId = null;
       store.notify('bench', false);
     }
+    if (store.state.ui.pitchSwapTokenId) {
+      store.cancelPitchSwap();
+    }
     store.clearSelection();
   }
 });
@@ -1954,12 +2107,17 @@ document.addEventListener('keydown', (e) => {
       lineupVideoModal.close();
       return;
     }
+    if (store.state.ui.setupWizard) {
+      store.closeSetupWizard();
+      return;
+    }
     if (store.state.ui.explainMode) store.setExplainMode(false);
     else if (store.state.mode === 'config') store.closeConfig();
     else if (store.state.ui.activeDrawer) store.setDrawer(null);
     else if (store.state.ui.leftRailOpen) store.setLeftRailOpen(false);
     else if (store.state.ui.rightRailOpen) store.setRightRailOpen(false);
     else if (store.state.ui.notesOpen) store.setNotesOpen(false);
+    else if (store.state.ui.pitchSwapTokenId) store.cancelPitchSwap();
     else if (store.state.ui.breakTimer) store.dismissBreakTimer();
     else store.clearSelection();
   } else if ((e.key === 'Delete' || e.key === 'Backspace') && !isTouchLocked()) {

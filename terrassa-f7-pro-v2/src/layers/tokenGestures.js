@@ -58,6 +58,9 @@ export function createTokenGestureController({
   getBenchSwapPlayerId = () => null,
   onBenchSwapHome = () => {},
   onBenchSwapCancel = () => {},
+  getPitchSwapTokenId = () => null,
+  onPitchSwapHome = () => {},
+  onPitchSwapCancel = () => {},
   onDragStart = () => {},
   onDragMove = () => {},
   onDragEnd = () => {},
@@ -78,6 +81,24 @@ export function createTokenGestureController({
     }
 
     let suppressTapRecord = false;
+    if (!isExplainMode() && getPitchSwapTokenId()) {
+      const fromTokenId = getPitchSwapTokenId();
+      if (hit.team === 'home' && hit.tokenId !== fromTokenId) {
+        lastTap = null;
+        active = null;
+        onPitchSwapHome({ fromTokenId, toTokenId: hit.tokenId, token: hit.token });
+        return { handled: true, action: 'pitch_swap', fromTokenId, toTokenId: hit.tokenId, team: 'home' };
+      }
+      // Tapping same home token or any non-home token cancels pitch swap cleanly
+      lastTap = null;
+      suppressTapRecord = true;
+      onPitchSwapCancel();
+      if (hit.team === 'home' && hit.tokenId === fromTokenId) {
+        active = null;
+        return { handled: true, action: 'pitch_swap_cancel', tokenId: hit.tokenId, team: 'home' };
+      }
+    }
+
     if (!isExplainMode() && getBenchSwapPlayerId()) {
       if (hit.team === 'home') {
         lastTap = null;

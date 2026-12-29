@@ -501,6 +501,9 @@ function buildDataTab(store) {
 
       <div class="cfg-card">
         <h2>Nuevo Partido, Archivo y Test 90 s</h2>
+        <button type="button" class="btn-primary full-w wiz-launch-btn" data-action="wizard:open">
+          ${icon('play', 'hud-ico-sm')}<span>Preparar partido guiado (3 pasos)</span>
+        </button>
         <p class="muted-xs">El reset limpia marcador, cronómetro, eventos, tarjetas, lesiones, flechas y telemetría, <strong>conservando <code>players</code> y audio</strong>.</p>
         <label class="cfg-switch">
           <input type="checkbox" data-keep-rival-reset ${keepRival ? 'checked' : ''} />

@@ -23,7 +23,8 @@ export function renderTokensLayer(container, state, board, metrics, options = {}
   const showNames = explainMode ? true : state.overlays.names;
   const showRoles = Boolean(state.overlays.roles);
   const selectedId = explainMode || screenLocked ? null : state.ui.selectedTokenId;
-  const swapActive = !explainMode && !screenLocked && Boolean(state.ui.benchSwapPlayerId);
+  const benchSwapActive = !explainMode && !screenLocked && Boolean(state.ui.benchSwapPlayerId);
+  const pitchSwapId = !explainMode && !screenLocked ? state.ui.pitchSwapTokenId : null;
   const homeColor = state.match.homeColor || '#d91b24';
   const awayColor = state.match.rival.color || '#0ea5e9';
   const threats = state.match.rival.threats || [];
@@ -70,11 +71,14 @@ export function renderTokensLayer(container, state, board, metrics, options = {}
       const pending = pendingSubs.find((s) => s.outTokenId === t.id);
       const pendingInPlayer = pending ? state.match.players.find((p) => p.id === pending.inPlayerId) : null;
       const isSel = selectedId === t.id;
+      const isPitchOrigin = pitchSwapId && pitchSwapId === t.id;
+      const isSwapTarget = benchSwapActive || (pitchSwapId && pitchSwapId !== t.id);
       const cls = [
         'pitch-token',
         'token-home',
         isSel ? 'is-selected' : '',
-        swapActive ? 'is-swap-target' : '',
+        isPitchOrigin ? 'is-swap-origin' : '',
+        isSwapTarget ? 'is-swap-target' : '',
         status !== 'available' ? `status-${status}` : '',
       ].filter(Boolean).join(' ');
 

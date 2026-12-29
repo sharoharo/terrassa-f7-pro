@@ -109,7 +109,7 @@ export function renderPopovers(container, store, metrics) {
       const player = store.getPlayerById(homeToken.playerId);
       if (player) {
         const sp = metrics.pitchToScreen(homeToken.x, homeToken.y);
-        const pos = clampPos(sp.x, sp.y, 260, 96, metrics);
+        const pos = clampPos(sp.x, sp.y, 272, 134, metrics);
         const statuses = ['available', 'blue_card', 'injured', 'red_card'].map(
           (st) => `
           <button type="button" class="ctx-chip ${player.status === st ? 'is-active' : ''} ${st === 'blue_card' ? 'is-blue-chip' : st === 'red_card' ? 'is-danger' : ''}" data-action="player:status:${player.id}:${st}:${homeToken.id}">
@@ -117,14 +117,32 @@ export function renderPopovers(container, store, metrics) {
           </button>
         `
         ).join('');
+        const rec = store.getRecommendedReplacementForToken
+          ? store.getRecommendedReplacementForToken(homeToken.id)
+          : null;
+        const recDorsal = rec?.player ? (rec.player.dorsal ?? rec.player.number) : '';
+        const recBtn = rec?.player
+          ? `<button type="button" class="ctx-chip ctx-quick-sub ico-inline" data-action="token:quickSub:${homeToken.id}:${rec.player.id}" title="${escapeHtml(rec.reason || 'Relevo recomendado')}">
+               ${icon('swap', 'hud-ico-2xs')}<span>#${recDorsal} ${escapeHtml(rec.player.name)}</span>
+             </button>`
+          : '';
         const modeHint = state.mode.startsWith('part')
-          ? 'Estado en partido (propio)'
+          ? 'Acciones rápidas y estado (propio)'
           : `Ficha propia · cambia a ${periodRangeLabel} para sanciones en vivo`;
         container.innerHTML = `
-          <div class="ctx-pop ctx-pop-home" style="left:${pos.left}px;top:${pos.top}px;width:260px;" role="toolbar" aria-label="Terrassa ${escapeHtml(player.name)}">
+          <div class="ctx-pop ctx-pop-home" style="left:${pos.left}px;top:${pos.top}px;width:272px;" role="toolbar" aria-label="Terrassa ${escapeHtml(player.name)}">
             <div class="ctx-row between">
               <span class="ctx-title">#${player.dorsal ?? player.number} ${escapeHtml(player.name)} · ${escapeHtml(homeToken.slot)}</span>
               <button type="button" class="ctx-close" data-action="popover:close">${icon('close', 'hud-ico-sm')}</button>
+            </div>
+            <div class="ctx-row wrap ctx-quick-row">
+              <button type="button" class="ctx-chip ctx-quick-goal ico-inline" data-action="token:quickGoal:${player.id}" title="Anotar gol de ${escapeHtml(player.name)} (Deshacer 4 s)">
+                <span>⚽ Gol</span>
+              </button>
+              ${recBtn}
+              <button type="button" class="ctx-chip ctx-quick-swap ico-inline" data-action="token:startSwap:${homeToken.id}" title="Permutar posición con otro titular">
+                ${icon('flip', 'hud-ico-2xs')}<span>Permutar</span>
+              </button>
             </div>
             <div class="ctx-row">${statuses}</div>
             <span class="ctx-sub">${modeHint}</span>

@@ -400,7 +400,7 @@ test('v2.11 formatos editables (Liga F7, Torneo, Amistoso, Test), NCR no penaliz
   // Service Worker includes tokenGestures.js and updated cache version
   const swText = fs.readFileSync(path.resolve(__dirname, '../public/sw.js'), 'utf8');
   assert.match(swText, /tokenGestures\.js/);
-  assert.match(swText, /v2\.11/);
+  assert.match(swText, /v2\.(1[1-9]|[2-9]\d)/);
 
   // generateLineup respects 2-part match
   const gen = generateLineup({
