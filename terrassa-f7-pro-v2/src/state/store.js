@@ -18,11 +18,14 @@ import {
 } from '../data/defaults.js';
 import {
   buildPlayedCountsBeforePart,
+  evaluateLineupMatchups,
   evaluateMatchWarnings,
   generateLineup,
   getPlayersAtMinPeriodsRisk,
   suggestBlueCardReplacement,
+  validateSubFutureImpact,
 } from '../engines/lineupEngine.js';
+import { isSuggestionSuppressed, scoreSuggestionPriority } from '../services/matchAutomations.js';
 import {
   ABP_SCENE_TEMPLATES,
   createSeedPlaybook,
@@ -299,6 +302,13 @@ export class SidelineStore {
         playAnimPlaying: false,
         playAnimLoop: false,
         playAnimSpeed: 1,
+        speakingPlayId: null,
+        sessionDecisions: {
+          entries: [],
+          lastApplied: null,
+          rivalEpoch: 0,
+          suppressed: {},
+        },
         lastRivalAnalysis: null,
         criticalUndo: null,
         breakTimer: null,
@@ -681,6 +691,18 @@ export class SidelineStore {
     this.state.ui.selectedTokenTeam = null;
     this.state.ui.pitchSwapTokenId = null;
     this.state.ui.blueCardPrompt = null;
+    const sd = this.state.ui.sessionDecisions;
+    if (sd?.lastApplied && Date.now() - sd.lastApplied.ts <= 4000) {
+      const reverted = sd.lastApplied;
+      sd.lastApplied = null;
+      this.recordSessionDecision(reverted, 'undone_4s');
+      this.recordTelemetry({
+        trigger: reverted.trigger,
+        suggestionId: reverted.id,
+        priority: reverted.priority,
+        outcome: 'undone_4s',
+      });
+    }
     this.notify('history');
     return true;
   }
@@ -1344,6 +1366,11 @@ export class SidelineStore {
       this.state.ui.dismissedSuggestionIds = this.state.ui.dismissedSuggestionIds.filter(
         (id) => !String(id).startsWith('rival_change_')
       );
+    }
+    // Relevant rival change lifts previous non-critical anti-loop suppressions
+    if (this.state.ui.sessionDecisions) {
+      this.state.ui.sessionDecisions.rivalEpoch = (Number(this.state.ui.sessionDecisions.rivalEpoch) || 0) + 1;
+      this.state.ui.sessionDecisions.suppressed = {};
     }
     this.state.ui.lastRivalAnalysis = {
       id: proposal.id,
@@ -2047,11 +2074,11 @@ export class SidelineStore {
     return play;
   }
 
-  applyPlayToActiveBoard(playId, stepIndex = 0, { showRoles = true, mirrored = undefined } = {}) {
+  applyPlayToActiveBoard(playId, stepIndex = 0, { showRoles = true, mirrored = undefined, recordHistory = true } = {}) {
     const play = this.state.playbook.find((p) => p.id === playId);
     if (!play) return null;
     const board = this.getActiveBoard();
-    this.pushHistory();
+    if (recordHistory) this.pushHistory();
 
     if (mirrored !== undefined) {
       this.state.ui.activePlayMirrored = Boolean(mirrored);
@@ -2300,13 +2327,21 @@ export class SidelineStore {
     return true;
   }
 
-  updatePlayMeta(playId, { code, title, phase, notes }) {
+  setSpeakingPlayId(playId = null) {
+    const next = playId || null;
+    if (this.state.ui.speakingPlayId === next) return;
+    this.state.ui.speakingPlayId = next;
+    this.notify('playEditor', false);
+  }
+
+  updatePlayMeta(playId, { code, title, phase, notes, explanation }) {
     const play = this.state.playbook.find((p) => p.id === playId);
     if (!play) return null;
     if (code !== undefined) play.code = String(code).trim().toUpperCase().slice(0, 20) || play.code;
     if (title !== undefined) play.title = String(title).trim().slice(0, 48) || play.title;
     if (phase !== undefined) play.phase = phase;
     if (notes !== undefined) play.notes = String(notes).trim().slice(0, 140);
+    if (explanation !== undefined) play.explanation = String(explanation).trim().slice(0, 600);
     play.updated_at = nowIso();
     this.storage.savePlaybook(this.state.playbook).catch(() => {});
     this.notify('playbook', false);
@@ -2342,7 +2377,7 @@ export class SidelineStore {
     return this.state.playbook.length;
   }
 
-  saveCurrentBoardAsPlay({ code, title, phase, sub, notes }) {
+  saveCurrentBoardAsPlay({ code, title, phase, sub, notes, explanation }) {
     const board = this.getActiveBoard();
     const play = stampEntity(
       {
@@ -2355,6 +2390,7 @@ export class SidelineStore {
         favorite: false,
         tags: [board.formationId || '3-3', 'PROPIA'],
         notes: String(notes || '').trim(),
+        explanation: String(explanation || '').trim().slice(0, 600),
         steps: [this._boardToStep(board, 'Paso 1')],
       },
       this.state.match.team_id
@@ -2859,16 +2895,109 @@ export class SidelineStore {
     return getMetricsSummary(this.state);
   }
 
+  _getActivePeriodNum() {
+    const total = this.getPeriodCount();
+    const raw = this.state.mode?.startsWith('part')
+      ? Number(this.state.mode.replace('part', ''))
+      : (this.state.match.clock?.period || 1);
+    return Math.max(1, Math.min(total, Number(raw) || 1));
+  }
+
+  _ensureSessionDecisions() {
+    if (!this.state.ui.sessionDecisions || typeof this.state.ui.sessionDecisions !== 'object') {
+      this.state.ui.sessionDecisions = { entries: [], lastApplied: null, rivalEpoch: 0, suppressed: {} };
+    }
+    if (!Array.isArray(this.state.ui.sessionDecisions.entries)) this.state.ui.sessionDecisions.entries = [];
+    if (!this.state.ui.sessionDecisions.suppressed) this.state.ui.sessionDecisions.suppressed = {};
+    return this.state.ui.sessionDecisions;
+  }
+
+  recordSessionDecision(suggestion, outcome = 'applied') {
+    if (!suggestion) return null;
+    const sd = this._ensureSessionDecisions();
+    const period = this._getActivePeriodNum();
+    const rivalEpoch = Number(sd.rivalEpoch) || 0;
+    const key = suggestion.suppressionKey || suggestion.trigger || suggestion.id;
+    const entry = {
+      id: suggestion.id || key,
+      key,
+      trigger: suggestion.trigger || 'unknown',
+      priority: suggestion.priority || 'soft',
+      period,
+      rivalEpoch,
+      outcome,
+      ts: Date.now(),
+    };
+    sd.entries.push(entry);
+    if (outcome === 'applied') {
+      sd.lastApplied = entry;
+    } else if ((outcome === 'dismissed' || outcome === 'undone_4s') && entry.priority !== 'critical') {
+      const negCount = sd.entries.filter(
+        (e) =>
+          e.key === key &&
+          e.period === period &&
+          e.rivalEpoch === rivalEpoch &&
+          (e.outcome === 'dismissed' || e.outcome === 'undone_4s')
+      ).length;
+      if (negCount >= 2) {
+        sd.suppressed[key] = { period, rivalEpoch, count: negCount, reason: 'anti_loop_2x' };
+      }
+    }
+    return entry;
+  }
+
+  getLineupMatchupAnalysis() {
+    const board = this.getActiveBoard();
+    return evaluateLineupMatchups({
+      homeTokens: board?.homeTokens || [],
+      awayTokens: board?.awayTokens || [],
+      players: this.state.match.players || [],
+      threats: this.state.match.rival?.threats || [],
+      rival: this.state.match.rival || {},
+      activeMoment: this.state.overlays?.activeMoment || null,
+    });
+  }
+
+  validateSubImpact(outPlayerId, inPlayerId, { isLive = false, periodNum = undefined } = {}) {
+    const currentPeriod = periodNum !== undefined ? periodNum : this._getActivePeriodNum();
+    const rules = {
+      ...(this.state.match.competitionRules || {}),
+      periodCount: this.getPeriodCount(),
+      periodsCount: this.getPeriodCount(),
+      strictNormative: this.state.match.strictNormative !== false && this.state.match.competitionRules?.strictNormative !== false,
+    };
+    return validateSubFutureImpact({
+      parts: this.state.match.parts,
+      players: this.state.match.players,
+      rules,
+      currentPeriod,
+      outPlayerId,
+      inPlayerId,
+      isLive,
+    });
+  }
+
   getActiveAutomations() {
     const list = getAutomationsList(this.state, this.getLiveElapsedSec());
     const hasCritical = list.some((s) => s.priority === 'critical');
     const rivalProp = this.state.ui.lastRivalAnalysis?.proposal;
     const dismissed = this.state.ui.dismissedSuggestionIds || [];
-    if (rivalProp && !dismissed.includes(rivalProp.id) && !hasCritical) {
-      list.push(rivalProp);
+    const periodNum = this._getActivePeriodNum();
+    const sd = this._ensureSessionDecisions();
+    if (
+      rivalProp &&
+      !dismissed.includes(rivalProp.id) &&
+      !hasCritical &&
+      !isSuggestionSuppressed(rivalProp, sd, periodNum)
+    ) {
+      list.push({ ...rivalProp, ...scoreSuggestionPriority(rivalProp) });
     }
     const rank = { critical: 3, high: 2, soft: 1 };
-    list.sort((a, b) => (rank[b.priority] || 0) - (rank[a.priority] || 0));
+    list.sort((a, b) => {
+      const tierDiff = (rank[b.priority] || 0) - (rank[a.priority] || 0);
+      if (tierDiff !== 0) return tierDiff;
+      return (b.priorityScore || 0) - (a.priorityScore || 0);
+    });
     return list;
   }
 
@@ -3026,12 +3155,43 @@ export class SidelineStore {
 
   applySuggestion(suggestion) {
     if (!suggestion) return false;
+    this.recordSessionDecision(suggestion, 'applied');
     this.recordTelemetry({
       trigger: suggestion.trigger,
       suggestionId: suggestion.id,
       priority: suggestion.priority,
       outcome: 'applied',
     });
+
+    if (suggestion.actionType === 'apply_crisis_plan') {
+      const part = this.getCurrentPart() || this.state.match.parts[`part${this.state.match.clock?.period || 1}`];
+      this.pushHistory();
+      // Paso 1: aplicar relevo del jugador sancionado/lesionado si hay candidato
+      if (suggestion.replacement && part) {
+        const { tokenId, inPlayerId } = suggestion.replacement;
+        const tok = part.homeTokens?.find((t) => t.id === tokenId);
+        if (tok && inPlayerId) {
+          const elapsedSec = this.getLiveElapsedSec();
+          if (this.state.match.clock?.running || elapsedSec > 0) ensurePartStintsInitialized(part, 0);
+          tok.playerId = inPlayerId;
+          reconcilePartStintsWithTokens(part, elapsedSec);
+          this.state.ui.blueCardPrompt = null;
+        }
+      }
+      // Paso 2: aplicar ajuste táctico/estabilizador en la misma acción
+      if (suggestion.applyPayload) {
+        this.applyStrategyPayload(suggestion.applyPayload);
+      } else {
+        this.notify('swap');
+      }
+      if (suggestion.id) {
+        if (!Array.isArray(this.state.ui.dismissedSuggestionIds)) this.state.ui.dismissedSuggestionIds = [];
+        if (!this.state.ui.dismissedSuggestionIds.includes(suggestion.id)) {
+          this.state.ui.dismissedSuggestionIds.push(suggestion.id);
+        }
+      }
+      return true;
+    }
 
     if (suggestion.actionType === 'apply_replacement' && suggestion.replacement) {
       const { tokenId, inPlayerId } = suggestion.replacement;
@@ -3076,7 +3236,7 @@ export class SidelineStore {
     }
     if (suggestion.actionType === 'apply_strategy' && suggestion.applyPayload) {
       this.applyStrategyPayload(suggestion.applyPayload);
-      if (suggestion.trigger === 'rival_change' && suggestion.id) {
+      if ((suggestion.trigger === 'rival_change' || suggestion.trigger === 'matchup_gap') && suggestion.id) {
         if (!Array.isArray(this.state.ui.dismissedSuggestionIds)) this.state.ui.dismissedSuggestionIds = [];
         if (!this.state.ui.dismissedSuggestionIds.includes(suggestion.id)) {
           this.state.ui.dismissedSuggestionIds.push(suggestion.id);
@@ -3107,6 +3267,7 @@ export class SidelineStore {
     if (!this.state.ui.dismissedSuggestionIds.includes(suggestion.id)) {
       this.state.ui.dismissedSuggestionIds.push(suggestion.id);
     }
+    this.recordSessionDecision(suggestion, 'dismissed');
     this.recordTelemetry({
       trigger: suggestion.trigger,
       suggestionId: suggestion.id,
@@ -3155,6 +3316,7 @@ export class SidelineStore {
     this.redoStacks = {};
     this.state.telemetry = [];
     this.state.ui.dismissedSuggestionIds = [];
+    this.state.ui.sessionDecisions = { entries: [], lastApplied: null, rivalEpoch: 0, suppressed: {} };
     this.state.ui.blueCardPrompt = null;
     this.state.ui.breakTimer = null;
     this.state.ui.selectedTokenId = null;
@@ -3767,6 +3929,7 @@ export class SidelineStore {
     this.redoStacks = {};
     this.state.telemetry = [];
     this.state.ui.dismissedSuggestionIds = [];
+    this.state.ui.sessionDecisions = { entries: [], lastApplied: null, rivalEpoch: 0, suppressed: {} };
     this.state.ui.breakTimer = null;
     this.state.ui.benchSwapPlayerId = null;
     this.state.ui.pitchSwapTokenId = null;
@@ -3781,6 +3944,7 @@ export class SidelineStore {
     this.state.ui.playAnimPlaying = false;
     this.state.ui.playAnimLoop = false;
     this.state.ui.playAnimSpeed = 1;
+    this.state.ui.speakingPlayId = null;
     this.state.ui.selectedTokenId = null;
     this.state.ui.selectedTokenTeam = null;
     this.state.match = createInitialMatchDoc();

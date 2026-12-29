@@ -6,6 +6,7 @@
  */
 
 import { escapeHtml } from '../utils/ids.js';
+import { getPlayExplanation } from '../engines/playbookEngine.js';
 import { icon } from './icons.js';
 
 const ZONE_LABELS = ['2×1', 'Espacio', 'Presión', 'ABP', 'Remate', ''];
@@ -70,7 +71,7 @@ export function renderPlayEditorBar(container, store) {
     return;
   }
 
-  // 3) Active loaded play briefing strip with Playback (Play/Loop/Speed), Mirror, Who-does-what Roles Card & Re-adapt
+  // 3) Active loaded play briefing strip with Playback (Play/Loop/Speed), Mirror, Read Aloud, Who-does-what Roles Card & Re-adapt
   if (state.ui.activePlaybookId) {
     const play = state.playbook.find((p) => p.id === state.ui.activePlaybookId);
     if (!play) {
@@ -84,18 +85,27 @@ export function renderPlayEditorBar(container, store) {
     const isLoop = Boolean(state.ui.playAnimLoop);
     const speed = state.ui.playAnimSpeed === 0.7 ? 0.7 : 1;
     const isMirrored = Boolean(state.ui.activePlayMirrored);
+    const isSpeaking = state.ui.speakingPlayId === play.id;
     const rolesOpen = Boolean(state.ui.activePlayRolesCardOpen);
     const assignments = state.ui.activePlayAssignments || [];
     const stepLabel = play.steps?.[idx]?.label || '';
+    const exp = getPlayExplanation(play);
 
     const rolesSheetHtml = rolesOpen
       ? `
-        <div class="pe-roles-card" role="region" aria-label="Quién hace qué en esta jugada">
+        <div class="pe-roles-card" role="region" aria-label="Explicación y reparto de roles de esta jugada">
           <div class="pe-roles-head">
             <strong>${escapeHtml(play.title)}</strong>
             ${stepLabel ? `<span class="pe-roles-step">${escapeHtml(stepLabel)}</span>` : ''}
           </div>
-          ${play.notes ? `<p class="pe-roles-cue">${escapeHtml(play.notes)}</p>` : ''}
+          ${exp.goal ? `<p class="pe-roles-goal"><strong>Objetivo:</strong> ${escapeHtml(exp.goal)}</p>` : ''}
+          ${exp.detail ? `<p class="pe-roles-desc">${escapeHtml(exp.detail)}</p>` : ''}
+          ${exp.tip ? `<p class="pe-roles-cue"><strong>Clave:</strong> ${escapeHtml(exp.tip)}</p>` : ''}
+          <div class="pe-roles-actions">
+            <button type="button" class="pe-btn ${isSpeaking ? 'is-playing' : 'is-speak'} ico-inline" data-action="play:speakActive" title="${isSpeaking ? 'Detener lectura en voz alta' : 'Leer explicación y reparto en voz alta'}">
+              ${icon(isSpeaking ? 'stop' : 'volume', 'hud-ico-2xs')}<span>${isSpeaking ? 'Parar voz' : 'Leer jugada y roles'}</span>
+            </button>
+          </div>
           <div class="pe-roles-grid">
             ${assignments
               .map(
@@ -134,7 +144,8 @@ export function renderPlayEditorBar(container, store) {
             : ''
         }
         <button type="button" class="pe-btn-xs ${isMirrored ? 'is-active' : ''}" data-action="play:mirror" title="Espejo izquierda ↔ derecha${isMirrored ? ' (activo)' : ''}" aria-label="Espejo">${icon('flip', 'hud-ico-xs')}</button>
-        <button type="button" class="pe-btn ${rolesOpen ? 'is-active' : ''} ico-inline" data-action="play:toggleRolesCard" title="Quién hace qué (roles y señal)" aria-label="Ver roles">${icon('squad', 'hud-ico-2xs')}<span>Roles</span></button>
+        <button type="button" class="pe-btn-xs ${isSpeaking ? 'is-active is-playing' : ''}" data-action="play:speakActive" title="${isSpeaking ? 'Detener lectura' : 'Leer explicación en voz alta'}" aria-label="${isSpeaking ? 'Detener lectura' : 'Leer explicación'}">${icon(isSpeaking ? 'stop' : 'volume', 'hud-ico-xs')}</button>
+        <button type="button" class="pe-btn ${rolesOpen ? 'is-active' : ''} ico-inline" data-action="play:toggleRolesCard" title="Explicación y quién hace qué" aria-label="Ver explicación y roles">${icon('squad', 'hud-ico-2xs')}<span>Roles</span></button>
         <button type="button" class="pe-btn is-adapt ico-inline" data-action="play:readapt" title="Re-asignar roles automáticamente a los 7 titulares en el campo" aria-label="Adaptar 7">${icon('refresh', 'hud-ico-xs')}<span>7</span></button>
         <button type="button" class="pe-btn-xs" data-action="play:edit:${play.id}" title="Editar jugada" aria-label="Editar jugada">${icon('edit', 'hud-ico-xs')}</button>
         <button type="button" class="pe-btn-xs" data-action="play:clearActive" title="Ocultar barra" aria-label="Ocultar barra">${icon('close', 'hud-ico-xs')}</button>

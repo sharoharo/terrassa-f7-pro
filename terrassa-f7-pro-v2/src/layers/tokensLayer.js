@@ -263,12 +263,12 @@ export function renderTokensLayer(container, state, board, metrics, options = {}
 
     let offset = { dx: 0, dy: 0, tucked: false };
     if (draggingTokenId !== 'ball' && loft < 0.12) {
-      offset = computeBallVisualOffset(rawBallSp, playerScreenPositions, tokenSize, ballSize);
-      // Mantener el balón siempre dentro de los márgenes visibles del campo
       const minX = metrics.originX + ballSize * 0.45;
       const maxX = metrics.originX + metrics.drawW - ballSize * 0.45;
       const minY = metrics.originY + ballSize * 0.45;
       const maxY = metrics.originY + metrics.drawH - ballSize * 0.45;
+      offset = computeBallVisualOffset(rawBallSp, playerScreenPositions, tokenSize, ballSize, { minX, maxX, minY, maxY });
+      // Mantener el balón siempre dentro de los márgenes visibles del campo
       const clampedX = Math.max(minX, Math.min(maxX, rawBallSp.x + offset.dx));
       const clampedY = Math.max(minY, Math.min(maxY, rawBallSp.y + offset.dy));
       offset.dx = clampedX - rawBallSp.x;

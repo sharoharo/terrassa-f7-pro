@@ -440,7 +440,7 @@ export function sampleTransitionFrame(plan, rawProgress) {
  * quede tapado bajo un jugador ni oculte el dorsal/rol de quien posee el balón.
  * No muta las coordenadas guardadas en el store.
  */
-export function computeBallVisualOffset(ballScreenPos, tokenScreenPositions = [], tokenSize = 36, ballSize = 22) {
+export function computeBallVisualOffset(ballScreenPos, tokenScreenPositions = [], tokenSize = 36, ballSize = 22, bounds = null) {
   if (!ballScreenPos || !tokenScreenPositions.length) return { dx: 0, dy: 0, tucked: false };
 
   let nearest = null;
@@ -458,17 +458,24 @@ export function computeBallVisualOffset(ballScreenPos, tokenScreenPositions = []
     return { dx: 0, dy: 0, tucked: false };
   }
 
-  // Empuja suavemente el balón hacia el borde delantero-derecho del pie del poseedor
+  // Empuja suavemente el balón hacia el pie del poseedor, siempre hacia el interior si está junto a banda/fondo
   let ux = ballScreenPos.x - nearest.x;
   let uy = ballScreenPos.y - nearest.y;
   const norm = Math.hypot(ux, uy);
   if (norm < 2.5) {
-    // Si coinciden exactamente en el centro, coloca el balón al pie delantero-derecho (arriba-derecha en portrait)
     ux = 0.74;
     uy = -0.67;
   } else {
     ux /= norm;
     uy /= norm;
+  }
+
+  if (bounds) {
+    const edgeMargin = tokenSize * 0.75;
+    if (ballScreenPos.x > bounds.maxX - edgeMargin && ux > 0) ux = -Math.abs(ux || 0.74);
+    else if (ballScreenPos.x < bounds.minX + edgeMargin && ux < 0) ux = Math.abs(ux || 0.74);
+    if (ballScreenPos.y < bounds.minY + edgeMargin && uy < 0) uy = Math.abs(uy || 0.67);
+    else if (ballScreenPos.y > bounds.maxY - edgeMargin && uy > 0) uy = -Math.abs(uy || 0.67);
   }
 
   const push = minClearance - nearestDist;

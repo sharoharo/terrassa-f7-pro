@@ -563,3 +563,410 @@ export function suggestFinalPeriodBalanceSubs({
 export function suggestPeriod4BalanceSubs(opts) {
   return suggestFinalPeriodBalanceSubs(opts);
 }
+
+// ---- v2.18: Motor de emparejamientos (matchupScore), validador futuro y efecto dominó ----
+
+function getSkillVal(player, key, fallback = 3) {
+  if (player?.skills && player.skills[key] !== undefined) {
+    return clampSkill(player.skills[key], fallback);
+  }
+  return fallback;
+}
+
+function resolveZoneFromY(y, explicitZone = '') {
+  if (explicitZone === 'Izq.' || explicitZone === 'Der.' || explicitZone === 'Centro') {
+    return explicitZone;
+  }
+  const ny = Number(y);
+  if (!Number.isFinite(ny)) return 'Centro';
+  if (ny < 0.36) return 'Izq.';
+  if (ny > 0.64) return 'Der.';
+  return 'Centro';
+}
+
+function zoneToPhrase(zone) {
+  if (zone === 'Der.') return 'banda derecha';
+  if (zone === 'Izq.') return 'banda izquierda';
+  return 'eje central';
+}
+
+/**
+ * Cruza los 7 titulares en campo (`skills` + posición) con los rivales visibles
+ * y sus etiquetas de peligro (`Velocidad`, `Gol`, `1v1`, `ABP`, `Peligro`),
+ * detectando desajustes reales y huecos estructurales del XI actual.
+ * No consulta historiales de partidos previos.
+ */
+export function evaluateLineupMatchups({
+  homeTokens = [],
+  awayTokens = [],
+  players = [],
+  threats = [],
+  rival = {},
+  activeMoment = null,
+} = {}) {
+  const starters = (homeTokens || [])
+    .map((tok) => ({
+      token: tok,
+      player: tok.playerId ? (players || []).find((p) => p.id === tok.playerId) : null,
+    }))
+    .filter((entry) => Boolean(entry.player));
+
+  if (!starters.length) {
+    return { matchupScore: 100, mismatches: [], xiGaps: [], topAlert: null };
+  }
+
+  const outfield = starters.filter((s) => s.token.slot !== 'P' && !isNaturalGK(s.player));
+  const pool = outfield.length ? outfield : starters;
+  const mismatches = [];
+  const xiGaps = [];
+  let penalty = 0;
+
+  // 1) Emparejamientos directos frente a rivales marcados con etiquetas de peligro
+  const threatList = Array.isArray(threats) && threats.length ? threats : (rival?.threats || []);
+  for (const th of threatList) {
+    const awayTok = (awayTokens || []).find((t) => t.id === th.pieceId) || null;
+    const zone = resolveZoneFromY(awayTok?.y, th.zone);
+    const tags = Array.isArray(th.tags) ? th.tags : [];
+    const zoneText = zoneToPhrase(zone);
+
+    // Buscar el marcador más cercano en campo (priorizando defensores del carril correspondiente)
+    const preferredSlots = zone === 'Der.' ? ['DD', 'ED', 'C'] : zone === 'Izq.' ? ['DI', 'EI', 'C'] : ['C', 'DI', 'DD'];
+    const rankedMarkers = pool
+      .map((s) => {
+        const dist = awayTok
+          ? Math.hypot((s.token.x - awayTok.x), (s.token.y - awayTok.y))
+          : (preferredSlots.includes(s.token.slot) ? 0.15 : 0.45);
+        const slotBonus = preferredSlots[0] === s.token.slot ? -0.14 : preferredSlots.includes(s.token.slot) ? -0.06 : 0;
+        return { ...s, effDist: dist + slotBonus };
+      })
+      .sort((a, b) => a.effDist - b.effDist);
+
+    const marker = rankedMarkers[0];
+    if (!marker) continue;
+
+    const ritmo = getSkillVal(marker.player, 'ritmo', 3);
+    const defensa = getSkillVal(marker.player, 'defensa', 3);
+    const unoVsUno = getSkillVal(marker.player, 'unoVsUno', 3);
+    const isForwardRival = Boolean(awayTok && (awayTok.slot === 'DC' || awayTok.x <= 0.45));
+
+    if (tags.includes('Velocidad') && ritmo <= 2) {
+      penalty += 22;
+      const cue = zone === 'Centro'
+        ? 'Protege espalda central: rival rápido en punta'
+        : `Cierra ${zoneText}: rival rápido ${isForwardRival ? 'en punta' : 'en banda'}`;
+      mismatches.push({
+        id: `matchup_vel_${th.pieceId}_${zone}`,
+        key: `matchup_vel_${zone}`,
+        tag: 'Velocidad',
+        zone,
+        severity: 'high',
+        shortCue: cue,
+        detail: `${marker.player.name} (${marker.token.slot}, ritmo ${ritmo}/5) emparejado con rival rápido en ${zoneText}.`,
+        rivalPieceId: th.pieceId,
+        homeTokenId: marker.token.id,
+        applyPayload: { phaseId: 'T-DF', overlayPress: true, overlayBlock: true },
+      });
+    } else if (tags.includes('1v1') && (defensa <= 2 || (defensa + unoVsUno) / 2 <= 2.5)) {
+      penalty += 18;
+      mismatches.push({
+        id: `matchup_1v1_${th.pieceId}_${zone}`,
+        key: `matchup_1v1_${zone}`,
+        tag: '1v1',
+        zone,
+        severity: 'high',
+        shortCue: `Ayuda en ${zoneText}: rival 1v1 peligroso`,
+        detail: `${marker.player.name} (def ${defensa}/5) expuesto al 1v1 en ${zoneText}; acerca cobertura.`,
+        rivalPieceId: th.pieceId,
+        homeTokenId: marker.token.id,
+        applyPayload: { phaseId: 'DEF', overlayBlock: true, overlayPress: true },
+      });
+    } else if (tags.includes('Gol') && defensa <= 2) {
+      penalty += 18;
+      mismatches.push({
+        id: `matchup_gol_${th.pieceId}_${zone}`,
+        key: `matchup_gol_${zone}`,
+        tag: 'Gol',
+        zone,
+        severity: 'high',
+        shortCue: `Fija marca en ${zoneText}: rival goleador`,
+        detail: `${marker.player.name} (def ${defensa}/5) sufre frente al rematador rival en ${zoneText}.`,
+        rivalPieceId: th.pieceId,
+        homeTokenId: marker.token.id,
+        applyPayload: { phaseId: 'DEF', overlayBlock: true },
+      });
+    } else if (tags.includes('ABP')) {
+      const avgDef = pool.reduce((acc, s) => acc + getSkillVal(s.player, 'defensa', 3), 0) / pool.length;
+      if (avgDef < 3) {
+        penalty += 14;
+        mismatches.push({
+          id: `matchup_abp_${th.pieceId}`,
+          key: 'matchup_abp_rival',
+          tag: 'ABP',
+          zone,
+          severity: 'soft',
+          shortCue: 'Refuerza marcas ABP: rival fuerte arriba',
+          detail: `Defensa media del 7 actual (${avgDef.toFixed(1)}/5) justa ante balón parado rival.`,
+          rivalPieceId: th.pieceId,
+          homeTokenId: marker.token.id,
+          applyPayload: { phaseId: 'DEF', overlayBlock: true },
+        });
+      }
+    } else if (tags.includes('Peligro') && defensa <= 2) {
+      penalty += 14;
+      mismatches.push({
+        id: `matchup_pel_${th.pieceId}_${zone}`,
+        key: `matchup_pel_${zone}`,
+        tag: 'Peligro',
+        zone,
+        severity: 'soft',
+        shortCue: `Dobla vigilancia en ${zoneText}: rival peligroso`,
+        detail: `${marker.player.name} (def ${defensa}/5) necesita ayuda cercana en ${zoneText}.`,
+        rivalPieceId: th.pieceId,
+        homeTokenId: marker.token.id,
+        applyPayload: { phaseId: 'T-DF', overlayBlock: true },
+      });
+    }
+  }
+
+  // 2) Huecos estructurales reales del 7 actual (skills del bloque en campo)
+  const buildUpPool = pool.filter((s) => ['C', 'DI', 'DD'].includes(s.token.slot));
+  const passGroup = buildUpPool.length ? buildUpPool : pool;
+  const maxPass = Math.max(...pool.map((s) => getSkillVal(s.player, 'pase', 3)));
+  const avgBackPass = passGroup.reduce((acc, s) => acc + getSkillVal(s.player, 'pase', 3), 0) / passGroup.length;
+  const rivalHighPress = rival?.style?.block === 'high';
+  if (maxPass <= 2 || ((rivalHighPress || activeMoment === 'SAL') && avgBackPass < 2.6)) {
+    penalty += 16;
+    xiGaps.push({
+      id: 'gap_pass_buildup',
+      key: 'gap_pass_buildup',
+      gapType: 'pase',
+      severity: rivalHighPress ? 'high' : 'soft',
+      shortCue: 'Falta pase atrás: refuerza salida limpia',
+      detail: `Pase medio atrás ${avgBackPass.toFixed(1)}/5${rivalHighPress ? ' ante presión alta rival' : ''}.`,
+      applyPayload: { phaseId: 'SAL', overlayLanes: true },
+    });
+  }
+
+  const maxAbp = Math.max(...pool.map((s) => getSkillVal(s.player, 'balonParado', 3)));
+  if (maxAbp <= 2 || (activeMoment === 'ABP' && maxAbp <= 3)) {
+    penalty += 14;
+    xiGaps.push({
+      id: 'gap_abp_taker',
+      key: 'gap_abp_taker',
+      gapType: 'balonParado',
+      severity: activeMoment === 'ABP' ? 'high' : 'soft',
+      shortCue: 'Sin especialista ABP: mete lanzador fijo',
+      detail: `Mejor balón parado en campo es ${maxAbp}/5; considera un lanzador especialista.`,
+      applyPayload: { phaseId: 'ABP' },
+    });
+  }
+
+  const maxGol = Math.max(...pool.map((s) => getSkillVal(s.player, 'gol', 3)));
+  if (maxGol <= 2) {
+    penalty += 12;
+    xiGaps.push({
+      id: 'gap_finisher',
+      key: 'gap_finisher',
+      gapType: 'gol',
+      severity: 'soft',
+      shortCue: 'Poco gol arriba: mete rematador',
+      detail: `Máxima finalización del 7 actual es ${maxGol}/5.`,
+      applyPayload: { phaseId: 'ATA' },
+    });
+  }
+
+  const allAlerts = [...mismatches, ...xiGaps].sort((a, b) => {
+    const sr = { high: 2, soft: 1 };
+    return (sr[b.severity] || 0) - (sr[a.severity] || 0);
+  });
+
+  return {
+    matchupScore: Math.max(0, Math.min(100, Math.round(100 - penalty))),
+    mismatches,
+    xiGaps,
+    topAlert: allAlerts[0] || null,
+  };
+}
+
+/**
+ * Valida el impacto futuro en normativa de un relevo/cambio propuesto:
+ * comprueba si `outPlayerId` o algún jugador seleccionable del banquillo queda
+ * sin ventanas restantes para alcanzar `minPeriodsPerPlayer`.
+ */
+export function validateSubFutureImpact({
+  parts = {},
+  players = [],
+  rules = { minPeriodsPerPlayer: 2 },
+  currentPeriod = 1,
+  outPlayerId = null,
+  inPlayerId = null,
+  isLive = false,
+} = {}) {
+  const totalPeriods = getRulesPeriodCount(rules);
+  const strictNormative = rules?.strictNormative !== false;
+  const rawMin = Number(rules?.minPeriodsPerPlayer ?? 2);
+  const minReq = Math.max(0, Math.min(totalPeriods, Number.isFinite(rawMin) ? rawMin : 2));
+  const safePeriod = Math.max(1, Math.min(totalPeriods, Number(currentPeriod) || 1));
+  const remainingAfterCurrent = Math.max(0, totalPeriods - safePeriod);
+
+  if (!strictNormative || minReq <= 0) {
+    return { ok: true, riskLevel: 'none', atRiskPlayers: [], minReq, remainingAfterCurrent, reason: '' };
+  }
+
+  const partList = ['part1', 'part2', 'part3', 'part4'].slice(0, totalPeriods);
+  const playedThroughCurrent = {};
+  (players || []).forEach((p) => { playedThroughCurrent[p.id] = 0; });
+
+  for (let i = 0; i < safePeriod; i += 1) {
+    const pid = partList[i];
+    const part = parts?.[pid];
+    if (!part) continue;
+    const seen = new Set((part.homeTokens || []).map((t) => t.playerId).filter(Boolean));
+    (part.stints || []).forEach((st) => {
+      if (st?.playerId) seen.add(st.playerId);
+    });
+    if (i + 1 === safePeriod) {
+      if (!isLive && outPlayerId) seen.delete(outPlayerId);
+      if (inPlayerId) seen.add(inPlayerId);
+    }
+    seen.forEach((id) => {
+      playedThroughCurrent[id] = (playedThroughCurrent[id] || 0) + 1;
+    });
+  }
+
+  const atRiskPlayers = [];
+  (players || []).forEach((p) => {
+    if (!isPlayerSelectable(p, rules)) return;
+    const played = playedThroughCurrent[p.id] || 0;
+    const maxReachable = played + remainingAfterCurrent;
+    if (maxReachable < minReq) {
+      atRiskPlayers.push({
+        player: p,
+        played,
+        maxReachable,
+        minReq,
+        isOutPlayer: p.id === outPlayerId,
+      });
+    }
+  });
+
+  if (!atRiskPlayers.length) {
+    return { ok: true, riskLevel: 'none', atRiskPlayers: [], minReq, remainingAfterCurrent, reason: '' };
+  }
+
+  const outBlocked = atRiskPlayers.some((r) => r.isOutPlayer);
+  const names = atRiskPlayers.slice(0, 2).map((r) => r.player.name).join(' y ');
+  const extra = atRiskPlayers.length > 2 ? ` (+${atRiskPlayers.length - 2})` : '';
+  const reason = `Riesgo mínimo ${minReq}p: ${names}${extra} sin margen en ${remainingAfterCurrent === 0 ? 'esta parte final' : `${remainingAfterCurrent} parte(s) restante(s)`}.`;
+
+  return {
+    ok: false,
+    riskLevel: outBlocked || remainingAfterCurrent === 0 ? 'block' : 'warn',
+    atRiskPlayers,
+    minReq,
+    remainingAfterCurrent,
+    reason,
+  };
+}
+
+/**
+ * Evalúa el efecto dominó ante `blue_card`, `injured` o `red_card`:
+ * quién cubre el hueco (con validación de impacto futuro), quién asume ABP
+ * y quién asume salida de balón si el afectado era especialista.
+ */
+export function evaluateSanctionDomino({
+  part,
+  parts = {},
+  players = [],
+  matrix = {},
+  rules = { minPeriodsPerPlayer: 2 },
+  currentPeriod = 1,
+  lockedPlayerId,
+  slot,
+  weights = DEFAULT_LINEUP_WEIGHTS,
+} = {}) {
+  const totalPeriods = getRulesPeriodCount(rules);
+  const locked = (players || []).find((p) => p.id === lockedPlayerId) || null;
+  const onPitchIds = new Set((part?.homeTokens || []).map((t) => t.playerId).filter(Boolean));
+  const benchIds = (players || []).filter((p) => !onPitchIds.has(p.id)).map((p) => p.id);
+  const history = buildPlayedCountsBeforePart(parts, Math.max(0, currentPeriod - 1), totalPeriods);
+
+  const baseSug = suggestBlueCardReplacement({
+    lockedPlayerId,
+    slot,
+    benchIds,
+    players,
+    matrix,
+    history,
+    rules,
+    weights,
+  });
+
+  // Elegir candidato que minimice riesgo normativo futuro (si el 1º deja riesgo y el 2º no)
+  let chosen = baseSug.suggestedPlayer;
+  let chosenImpact = chosen
+    ? validateSubFutureImpact({
+        parts,
+        players,
+        rules,
+        currentPeriod,
+        outPlayerId: lockedPlayerId,
+        inPlayerId: chosen.id,
+        isLive: true,
+      })
+    : { ok: true, riskLevel: 'none', atRiskPlayers: [], reason: '' };
+
+  if (!chosenImpact.ok && baseSug.rankedCandidates?.length > 1) {
+    for (const cand of baseSug.rankedCandidates.slice(1)) {
+      const altImpact = validateSubFutureImpact({
+        parts,
+        players,
+        rules,
+        currentPeriod,
+        outPlayerId: lockedPlayerId,
+        inPlayerId: cand.player.id,
+        isLive: true,
+      });
+      if (altImpact.ok || altImpact.atRiskPlayers.length < chosenImpact.atRiskPlayers.length) {
+        chosen = cand.player;
+        chosenImpact = altImpact;
+        break;
+      }
+    }
+  }
+
+  // Nuevo bloque de 7 tras el relevo para reasignar responsabilidades (ABP y salida)
+  const resultingIds = [...onPitchIds].filter((id) => id !== lockedPlayerId);
+  if (chosen) resultingIds.push(chosen.id);
+  const resultingOutfield = resultingIds
+    .map((id) => (players || []).find((p) => p.id === id))
+    .filter((p) => p && !isNaturalGK(p));
+
+  const wasAbpSpecialist = locked && getSkillVal(locked, 'balonParado', 3) >= 4;
+  const wasBuildupAxis = locked && (['P', 'C', 'DI', 'DD'].includes(slot) || getSkillVal(locked, 'pase', 3) >= 4);
+
+  const nextAbpOwner = wasAbpSpecialist && resultingOutfield.length
+    ? [...resultingOutfield].sort((a, b) => getSkillVal(b, 'balonParado', 3) - getSkillVal(a, 'balonParado', 3))[0]
+    : null;
+  const nextBuildupOwner = wasBuildupAxis && resultingOutfield.length
+    ? [...resultingOutfield].sort((a, b) => getSkillVal(b, 'pase', 3) - getSkillVal(a, 'pase', 3))[0]
+    : null;
+
+  const dominoNotes = [];
+  if (chosen) dominoNotes.push(`Cubre ${slot}: ${chosen.name}`);
+  if (nextAbpOwner) dominoNotes.push(`ABP → ${nextAbpOwner.name}`);
+  if (nextBuildupOwner && nextBuildupOwner.id !== nextAbpOwner?.id) dominoNotes.push(`Salida → ${nextBuildupOwner.name}`);
+  if (!chosenImpact.ok && chosenImpact.reason) dominoNotes.push(chosenImpact.reason);
+
+  return {
+    suggestedPlayer: chosen,
+    rankedCandidates: baseSug.rankedCandidates,
+    reason: dominoNotes.length ? `${baseSug.reason} · ${dominoNotes.join(' · ')}` : baseSug.reason,
+    futureImpact: chosenImpact,
+    nextAbpOwner,
+    nextBuildupOwner,
+    dominoSummary: dominoNotes.join(' · '),
+    isGKImpact: slot === 'P' || Boolean(locked && isNaturalGK(locked)),
+  };
+}
+

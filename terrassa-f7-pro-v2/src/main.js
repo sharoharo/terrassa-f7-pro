@@ -21,6 +21,7 @@ import { createTokenGestureController, resolveTokenHit } from './layers/tokenGes
 import { createBenchDragController } from './layers/benchDrag.js';
 import { renderTokensLayer } from './layers/tokensLayer.js';
 import { createTransitionPlan, sampleTransitionFrame } from './engines/playMotionEngine.js';
+import { buildPlayNarration, resolvePlayToLineup } from './engines/playbookEngine.js';
 import { renderPopovers } from './hud/popovers.js';
 import { renderPlayEditorBar } from './hud/playEditorBar.js';
 import { renderQuickUndoPill } from './hud/quickUndoPill.js';
@@ -242,7 +243,7 @@ function startPlayAnim(playId, { forceLoop = false, fromStart = true } = {}) {
           return;
         }
       }
-      store.applyPlayToActiveBoard(playId, idx);
+      store.applyPlayToActiveBoard(playId, idx, { recordHistory: false });
       scheduleNext(nextExtraHold);
     }, moveMs + holdMs + extraHoldMs);
   };
@@ -338,11 +339,50 @@ const voiceCoach = new VoiceCoach({
   getTelemetry: () => store.state.telemetry || [],
   getPeriod: () => store.state.match.clock?.period || 1,
   onSpeakStart: () => voiceCommands?.pauseForSpeech(),
-  onSpeakEnd: () => voiceCommands?.resumeAfterSpeech(),
+  onSpeakEnd: () => {
+    voiceCommands?.resumeAfterSpeech();
+    if (store.state.ui.speakingPlayId) {
+      store.setSpeakingPlayId(null);
+    }
+  },
   onVoicesLoaded: () => {
     if (store.state.mode === 'config') render('voices');
   },
 });
+
+function toggleSpeakPlay(playId) {
+  const play = store.state.playbook.find((p) => p.id === playId);
+  if (!play) return false;
+  if (store.state.ui.speakingPlayId === play.id) {
+    voiceCoach.stopAll();
+    store.setSpeakingPlayId(null);
+    toast('Lectura detenida', { durationMs: 1200 });
+    return false;
+  }
+  const board = store.getActiveBoard();
+  let assignments = store.state.ui.activePlaybookId === play.id ? (store.state.ui.activePlayAssignments || []) : [];
+  if (!assignments.length) {
+    const starterIds = (board.homeTokens || []).map((t) => t.playerId).filter(Boolean);
+    const preview = resolvePlayToLineup(
+      play,
+      starterIds,
+      store.state.match.players,
+      store.state.match.matrix,
+      play.lockedRoles || {}
+    );
+    assignments = preview.assignments || [];
+  }
+  const narration = buildPlayNarration(play, { assignments, includeRoles: true });
+  if (!narration) return false;
+  if (!voiceCoach.supported) {
+    toast('Lectura por voz no disponible en este navegador', { durationMs: 2200 });
+    return false;
+  }
+  store.setSpeakingPlayId(play.id);
+  voiceCoach.say(narration, { priority: 'query', force: true });
+  toast(`Leyendo: ${play.code}`, { durationMs: 1800 });
+  return true;
+}
 
 voiceCommands = new VoiceCommands({
   store,
@@ -548,7 +588,13 @@ function render(reason = 'update') {
     renderRightEdgeHandle(dom.railRightHandle, store);
     renderBottomDocks(dom.hudBottom, store);
     renderPartNotes(dom.notes, store);
-    renderDrawer(dom.drawer, store);
+    const skipDrawerDuringLoop =
+      reason === 'playbookApply' &&
+      store.state.ui.activeDrawer === 'playbook' &&
+      Boolean(store.state.ui.playAnimPlaying);
+    if (!skipDrawerDuringLoop) {
+      renderDrawer(dom.drawer, store);
+    }
     renderConfigView(dom.config, store);
     renderMatchSetupWizard(dom.setupWizard, store);
     renderGestureGuideModal(dom.gestureGuide, store);
@@ -1470,8 +1516,21 @@ document.addEventListener('click', async (e) => {
     toast('Bloqueos de rol eliminados');
     return;
   }
+  if (act === 'play:speakActive') {
+    const activeId = store.state.ui.activePlaybookId || store.state.ui.editingPlayId;
+    if (activeId) toggleSpeakPlay(activeId);
+    return;
+  }
+  if (act.startsWith('play:speak:')) {
+    toggleSpeakPlay(act.slice(11));
+    return;
+  }
   if (act === 'play:clearActive') {
     stopPlayAnim();
+    if (store.state.ui.speakingPlayId) {
+      voiceCoach.stopAll();
+      store.state.ui.speakingPlayId = null;
+    }
     store.state.ui.activePlaybookId = null;
     store.state.ui.activeStepIndex = 0;
     store.state.ui.activePlayAssignments = [];
@@ -1833,6 +1892,7 @@ document.addEventListener('submit', (e) => {
       title,
       phase: fd.get('phase'),
       notes: String(fd.get('notes') || '').trim(),
+      explanation: String(fd.get('explanation') || '').trim(),
     });
     toast(`Datos actualizados: ${code}`);
     return;
@@ -1857,6 +1917,7 @@ document.addEventListener('submit', (e) => {
       title,
       phase: fd.get('phase'),
       notes: String(fd.get('notes') || '').trim(),
+      explanation: String(fd.get('explanation') || '').trim(),
     });
     toast(`Jugada guardada: ${play.code}`);
     return;

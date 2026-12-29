@@ -207,6 +207,14 @@ function renderExplainBottomBar(container, store) {
           ${icon('flip', 'hud-ico')}
         </button>
 
+        ${
+          state.ui.activePlaybookId
+            ? `<button type="button" class="explain-btn-lg ${state.ui.speakingPlayId === state.ui.activePlaybookId ? 'is-active' : ''}" data-action="play:speakActive" title="${state.ui.speakingPlayId === state.ui.activePlaybookId ? 'Detener lectura' : 'Leer jugada en voz alta'}" aria-label="${state.ui.speakingPlayId === state.ui.activePlaybookId ? 'Detener voz' : 'Leer jugada'}">
+                 ${icon(state.ui.speakingPlayId === state.ui.activePlaybookId ? 'stop' : 'volume', 'hud-ico')}
+               </button>`
+            : ''
+        }
+
         <button type="button" class="explain-btn-lg ${locked ? 'is-locked-on' : 'is-unlocked'}" data-action="explain:toggleLock" title="${locked ? 'Desbloquear arrastre' : 'Bloquear arrastre'}" aria-label="${locked ? 'Desbloquear táctil' : 'Bloquear táctil'}">
           ${icon(locked ? 'lock' : 'unlock', 'hud-ico')}
         </button>

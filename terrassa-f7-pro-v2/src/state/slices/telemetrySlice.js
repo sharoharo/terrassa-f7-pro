@@ -29,5 +29,7 @@ export function getAutomationsList(state, liveElapsedSec) {
     mode: state.mode,
     liveElapsedSec,
     dismissedIds: dismissed,
+    sessionDecisions: state.ui.sessionDecisions || null,
+    activeMoment: state.overlays?.activeMoment || null,
   });
 }

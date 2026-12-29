@@ -23,7 +23,7 @@ import {
   SKILL_META,
   TACTICAL_MOMENTS,
 } from '../data/defaults.js';
-import { ABP_SCENE_TEMPLATES, rankPlaysForRival } from '../engines/playbookEngine.js';
+import { ABP_SCENE_TEMPLATES, getPlayExplanation, rankPlaysForRival } from '../engines/playbookEngine.js';
 import { computeStrategyRecommendation } from '../engines/strategyEngine.js';
 import { getRoundedSoftCooldownSec } from '../services/tacticalMetrics.js';
 import { PART_IDS } from '../state/store.js';
@@ -34,7 +34,11 @@ export function renderDrawer(container, store) {
   const { state } = store;
   const drawer = state.ui.activeDrawer;
   if (!drawer || state.mode === 'config') {
-    container.innerHTML = '';
+    if (container.innerHTML) container.innerHTML = '';
+    if (container.dataset) {
+      delete container.dataset.drawerId;
+      delete container.dataset.drawerBodySig;
+    }
     return;
   }
 
@@ -50,12 +54,33 @@ export function renderDrawer(container, store) {
   else if (drawer === 'moreTools') body = buildMoreToolsDrawer(store);
   else if (drawer === 'voiceHelp') body = buildVoiceHelpDrawer(store);
 
+  const prevDrawer = container.dataset?.drawerId || '';
+  const prevSig = container.dataset?.drawerBodySig || '';
+
+  // Si es exactamente el mismo cajón y el HTML no cambió, no tocamos el DOM (cero saltos de scroll)
+  if (prevDrawer === drawer && prevSig === body && container.querySelector?.('.drawer-sheet')) {
+    return;
+  }
+
+  const existingSheet = prevDrawer === drawer ? container.querySelector?.('.drawer-sheet') : null;
+  if (existingSheet) {
+    const prevScrollTop = existingSheet.scrollTop || 0;
+    existingSheet.innerHTML = body;
+    existingSheet.scrollTop = prevScrollTop;
+    if (container.dataset) container.dataset.drawerBodySig = body;
+    return;
+  }
+
   container.innerHTML = `
     <div class="drawer-backdrop" data-action="drawer:close"></div>
     <div class="drawer-sheet drawer-${drawer}" role="dialog" aria-label="${drawer}">
       ${body}
     </div>
   `;
+  if (container.dataset) {
+    container.dataset.drawerId = drawer;
+    container.dataset.drawerBodySig = body;
+  }
 }
 
 function buildModePickerDrawer(store) {
@@ -555,7 +580,12 @@ function buildPlaybookDrawer(store) {
   const rivalLabel = rival.formation && rival.formation !== 'free' ? rival.formation : 'rival';
   const phases = ['ALL', 'RIVAL', 'ABP', 'SAL', 'ATA', 'T-OF', 'DEF', 'T-DF'];
 
-  const rankedList = rankPlaysForRival(state.playbook, rival);
+  const board = store.getActiveBoard();
+  const activeStarterIds = (board.homeTokens || []).map((t) => t.playerId).filter(Boolean);
+  const rankedList = rankPlaysForRival(state.playbook, rival, {
+    activeStarters: activeStarterIds,
+    players: state.match.players,
+  });
   const rankMap = new Map(rankedList.map((r) => [r.play.id, r]));
   const matchingCount = rankedList.filter((r) => r.matchesRival).length;
 
@@ -576,9 +606,8 @@ function buildPlaybookDrawer(store) {
       ? rankedList.filter((r) => r.matchesRival).map((r) => r.play)
       : state.playbook.filter((p) => p.phase === filter);
 
-  const board = store.getActiveBoard();
-  const starters = (board.homeTokens || [])
-    .map((t) => state.match.players.find((p) => p.id === t.playerId))
+  const starters = activeStarterIds
+    .map((id) => state.match.players.find((p) => p.id === id))
     .filter(Boolean);
 
   const cards = filtered
@@ -590,12 +619,14 @@ function buildPlaybookDrawer(store) {
       const preview = store.previewPlayAdaptation(play.id, 0);
       const locksObj = play.lockedRoles && typeof play.lockedRoles === 'object' ? play.lockedRoles : {};
       const lockCount = Object.keys(locksObj).length;
+      const missingLockWarns = rInfo?.missingLockedWarnings || [];
 
-      const rivalFitHtml = rInfo?.matchesRival || play.rivalTip
+      const rivalFitHtml = rInfo?.matchesRival || play.rivalTip || missingLockWarns.length
         ? `
           <div class="rival-fit-row">
             ${rInfo?.matchesRival ? `<span class="rival-fit-badge">${escapeHtml(rInfo.matchReasons.join(' · '))}</span>` : ''}
             ${play.rivalTip && (filter === 'RIVAL' || rInfo?.matchesRival) ? `<span class="rival-fit-tip">${escapeHtml(play.rivalTip)}</span>` : ''}
+            ${missingLockWarns.map((w) => `<span class="rival-fit-warn">⚠ ${escapeHtml(w)}</span>`).join('')}
           </div>
         `
         : '';
@@ -638,6 +669,9 @@ function buildPlaybookDrawer(store) {
       const animBtn = hasMulti
         ? `<button type="button" class="chip-btn sm-chip is-active ico-inline" data-action="play:animate:${play.id}" title="Reproducir secuencia">${icon('play', 'hud-ico-2xs')}<span>Animar</span></button>`
         : '';
+      const isSpeakingThis = state.ui.speakingPlayId === play.id;
+      const speakBtn = `<button type="button" class="chip-btn sm-chip ${isSpeakingThis ? 'is-speak-active' : ''} ico-inline" data-action="play:speak:${play.id}" title="${isSpeakingThis ? 'Detener lectura en voz alta' : 'Escuchar explicación de la jugada'}">${icon(isSpeakingThis ? 'stop' : 'volume', 'hud-ico-2xs')}<span>${isSpeakingThis ? 'Parar' : 'Leer'}</span></button>`;
+      const exp = getPlayExplanation(play);
 
       return `
         <article class="play-card" style="--pc:${color}">
@@ -657,14 +691,32 @@ function buildPlaybookDrawer(store) {
           <div class="play-actions">
             ${animBtn}
             ${stepBtns}
+            ${speakBtn}
           </div>
+          ${
+            exp.detail || exp.goal
+              ? `
+            <details class="play-meta-edit play-explain-box">
+              <summary class="ico-inline">${icon('volume', 'hud-ico-2xs')}<span>Explicación completa de la jugada</span></summary>
+              <div class="play-explain-body">
+                ${exp.goal ? `<p class="play-exp-goal"><strong>Objetivo:</strong> ${escapeHtml(exp.goal)}</p>` : ''}
+                ${exp.detail ? `<p class="play-exp-detail">${escapeHtml(exp.detail)}</p>` : ''}
+                ${exp.tip ? `<p class="play-exp-tip"><strong>Clave:</strong> ${escapeHtml(exp.tip)}</p>` : ''}
+                <button type="button" class="chip-btn sm-chip ${isSpeakingThis ? 'is-speak-active' : ''} ico-inline" data-action="play:speak:${play.id}">
+                  ${icon(isSpeakingThis ? 'stop' : 'volume', 'hud-ico-2xs')}<span>${isSpeakingThis ? 'Detener lectura' : 'Leer en voz alta con mis 7'}</span>
+                </button>
+              </div>
+            </details>
+          `
+              : ''
+          }
           <details class="play-meta-edit">
             <summary class="ico-inline">${icon('lock', 'hud-ico-2xs')}<span>Fijar roles (${lockCount})</span></summary>
             <div class="play-locks-grid">${lockRows}</div>
             ${lockCount ? `<button type="button" class="chip-btn sm-chip is-danger" style="margin-top:6px;" data-action="play:clearLocks:${play.id}">Quitar bloqueos (${lockCount})</button>` : ''}
           </details>
           <details class="play-meta-edit">
-            <summary>Editar título / fase / notas</summary>
+            <summary>Editar título / fase / explicación</summary>
             <form class="mini-form" data-play-meta-form="${play.id}">
               <div class="form-row-2">
                 <input type="text" name="code" value="${escapeHtml(play.code)}" maxlength="20" />
@@ -672,6 +724,7 @@ function buildPlaybookDrawer(store) {
               </div>
               <input type="text" name="title" value="${escapeHtml(play.title)}" maxlength="48" />
               <input type="text" name="notes" value="${escapeHtml(play.notes || '')}" maxlength="140" placeholder="Consigna breve..." />
+              <textarea name="explanation" rows="3" maxlength="600" placeholder="Explicación detallada para leer al equipo...">${escapeHtml(play.explanation || exp.detail || '')}</textarea>
               <button type="submit" class="btn-secondary sm-btn">${icon('save', 'hud-ico-xs')}<span>Guardar datos</span></button>
             </form>
           </details>
@@ -685,7 +738,7 @@ function buildPlaybookDrawer(store) {
       <h3>Pizarra y Jugadas (${filtered.length}/${state.playbook.length})</h3>
       <button type="button" class="icon-btn-sm" data-action="drawer:close">${icon('close', 'hud-ico-sm')}</button>
     </header>
-    <p class="muted-xs">Toca cualquier rol para <strong>fijarlo</strong> o usa <strong>Vs ${escapeHtml(rivalLabel)}</strong> para priorizar jugadas contra el rival.</p>
+    <p class="muted-xs">Toca cualquier rol para <strong>fijarlo</strong>, pulsa <strong>Leer</strong> para escucharla o usa <strong>Vs ${escapeHtml(rivalLabel)}</strong>.</p>
     <div class="play-filter-row">${filterChips}</div>
     <div class="play-list">${cards || '<p class="muted-xs">Sin jugadas para este filtro.</p>'}</div>
     <div class="play-foot-actions">
@@ -708,6 +761,7 @@ function buildPlaybookDrawer(store) {
         </div>
         <input type="text" name="title" placeholder="Nombre de la jugada (obligatorio)" required maxlength="42" aria-label="Nombre de jugada" />
         <input type="text" name="notes" placeholder="Consigna breve para el briefing..." maxlength="90" />
+        <textarea name="explanation" rows="2" maxlength="600" placeholder="Explicación detallada para leer en voz alta (opcional)..."></textarea>
         <button type="submit" class="btn-primary full-w">${icon('save', 'hud-ico-xs')}<span>Guardar jugada</span></button>
       </form>
     </details>

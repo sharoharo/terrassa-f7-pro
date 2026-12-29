@@ -280,6 +280,26 @@ export function evaluateVoiceAlerts(store, coach, reason = '') {
     }
   }
 
+  // Desajuste de emparejamiento / hueco del XI (`matchupScore`) o crisis fusionada
+  if (['rival', 'swap', 'formation', 'playbookApply', 'roster', 'goal'].includes(reason)) {
+    const autos = store.getActiveAutomations?.() || [];
+    const crisis = autos.find((a) => a.trigger === 'crisis_fused');
+    if (crisis) {
+      coach.say(crisis.speech || crisis.headline, {
+        priority: 'critical',
+        key: crisis.id,
+      });
+      return;
+    }
+    const gap = autos.find((a) => a.trigger === 'matchup_gap' && a.priority === 'high');
+    if (gap) {
+      coach.say(gap.speech || gap.headline, {
+        priority: 'soft',
+        key: `matchup_${gap.suppressionKey || gap.id}`,
+      });
+    }
+  }
+
   // Riesgo de incumplir el mínimo de partes
   if (['mode', 'swap', 'autoLineup', 'periodEnd'].includes(reason)) {
     const strictNorm = state.match.competitionRules?.strictNormative !== false && state.match.strictNormative !== false;

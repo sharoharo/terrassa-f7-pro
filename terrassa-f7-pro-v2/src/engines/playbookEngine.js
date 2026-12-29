@@ -158,9 +158,11 @@ export function mirrorStepHorizontally(step) {
 
 /**
  * Puntúa y ordena las jugadas de la biblioteca según el rival actual
- * (esquema, altura de bloque y etiquetas de peligro).
+ * (esquema, altura de bloque y etiquetas de peligro) y, cuando se facilitan
+ * `activeStarters` + `players`, prioriza jugadas coherentes con los 7 titulares
+ * actuales en el campo y avisa si el lanzador/rol fijado no está dentro.
  */
-export function rankPlaysForRival(playbook = [], rival = {}) {
+export function rankPlaysForRival(playbook = [], rival = {}, options = {}) {
   const form = rival?.formation && rival.formation !== 'free' ? rival.formation : null;
   const block = rival?.style?.block || 'mid';
   const threatTags = new Set();
@@ -168,10 +170,29 @@ export function rankPlaysForRival(playbook = [], rival = {}) {
     (th.tags || []).forEach((t) => threatTags.add(t));
   });
 
+  const activeStarterIds = Array.isArray(options?.activeStarters)
+    ? options.activeStarters.filter(Boolean)
+    : [];
+  const activeStarterSet = new Set(activeStarterIds);
+  const allPlayers = Array.isArray(options?.players) ? options.players : [];
+  const activePlayers = activeStarterIds
+    .map((id) => allPlayers.find((p) => p.id === id))
+    .filter(Boolean);
+  const outfieldActive = activePlayers.filter((p) => !p.isGK && (p.primaryPos || p.primarySlot) !== 'P');
+  const xiPool = outfieldActive.length ? outfieldActive : activePlayers;
+  const hasXI = xiPool.length > 0;
+
+  const avgSkill = (key) =>
+    xiPool.reduce((acc, p) => acc + (Number(p?.skills?.[key]) || 3), 0) / Math.max(1, xiPool.length);
+  const maxSkill = (key) =>
+    Math.max(...xiPool.map((p) => Number(p?.skills?.[key]) || 3));
+
   return (playbook || [])
     .map((play) => {
       let score = 0;
       const matchReasons = [];
+      const missingLockedWarnings = [];
+      let missingLockedTaker = false;
       const vsF = Array.isArray(play.vsFormations) ? play.vsFormations : [];
       const vsB = Array.isArray(play.vsBlocks) ? play.vsBlocks : [];
       const vsT = Array.isArray(play.vsTags) ? play.vsTags : [];
@@ -190,13 +211,72 @@ export function rankPlaysForRival(playbook = [], rival = {}) {
         score += Math.min(3, hitTags.length * 1.5);
         matchReasons.push(`frena ${hitTags.join('/')}`);
       }
+
+      // Coherencia con los 7 titulares actualmente en el campo (solo si se pasan activeStarters + players)
+      let xiCoherence = 0;
+      if (hasXI) {
+        if (play.phase === 'ABP') {
+          const bestAbp = maxSkill('balonParado');
+          if (bestAbp >= 4) {
+            xiCoherence += 1.6;
+            matchReasons.push(`ABP listo (${bestAbp}/5)`);
+          } else if (bestAbp <= 2) {
+            xiCoherence -= 1.2;
+          }
+        } else if (play.phase === 'SAL') {
+          const avgPass = avgSkill('pase');
+          if (avgPass >= 3.6) {
+            xiCoherence += 1.4;
+            matchReasons.push('7 con buena salida');
+          } else if (avgPass <= 2.4) {
+            xiCoherence -= 1.0;
+          }
+        } else if (play.phase === 'T-OF' || play.phase === 'ATA') {
+          const bestPace = maxSkill('ritmo');
+          const bestGol = maxSkill('gol');
+          if (bestPace >= 4 && bestGol >= 4) {
+            xiCoherence += 1.4;
+            matchReasons.push('7 vertical y con gol');
+          }
+        } else if (play.phase === 'DEF' || play.phase === 'T-DF') {
+          const avgDef = avgSkill('defensa');
+          if (avgDef >= 3.5) {
+            xiCoherence += 1.2;
+            matchReasons.push('7 sólido en defensa');
+          }
+        }
+
+        // Aviso si el lanzador o rol fijado manualmente no está actualmente en el campo
+        const locks = play.lockedRoles && typeof play.lockedRoles === 'object' ? play.lockedRoles : {};
+        Object.entries(locks).forEach(([role, pid]) => {
+          if (!pid) return;
+          if (!activeStarterSet.has(pid)) {
+            const pObj = allPlayers.find((p) => p.id === pid);
+            const pName = pObj ? `#${pObj.dorsal ?? pObj.number} ${pObj.name}` : 'jugador fijado';
+            const rShort = ROLE_SHORT_LABELS[role] || role;
+            const isTaker = role === 'LANZADOR_ABP';
+            if (isTaker) missingLockedTaker = true;
+            missingLockedWarnings.push(
+              isTaker
+                ? `Lanzador fijado (${pName}) no está en el campo`
+                : `${rShort} fijado (${pName}) fuera del campo`
+            );
+            xiCoherence -= isTaker ? 1.5 : 0.8;
+          }
+        });
+        score += xiCoherence;
+      }
+
       if (play.favorite && score > 0) score += 0.5;
 
       const hasSpecificScout = Boolean(form || block !== 'mid' || threatTags.size > 0);
       return {
         play,
         score: Math.round(score * 10) / 10,
+        xiCoherence: Math.round(xiCoherence * 10) / 10,
         matchReasons,
+        missingLockedWarnings,
+        missingLockedTaker,
         matchesRival: hasSpecificScout ? score >= 3 : score >= 2,
       };
     })
@@ -371,22 +451,203 @@ export function resolvePlayToLineup(play, activeStarters, players, matrix = {}, 
 }
 
 /**
+ * Explicaciones didácticas completas de las 18 jugadas semilla (objetivo, ejecución paso a paso y consigna clave)
+ * diseñadas para mostrar en pizarra y ser narradas en voz alta al equipo.
+ */
+export const PLAY_EXPLANATIONS = {
+  play_abp_cor_01: {
+    goal: 'Sacar a dos defensores de su zona con un 2 contra 1 en corto y sorprender con un centro tenso al primer palo.',
+    detail: 'Primero jugamos en corto hacia el apoyo que se acerca a la esquina para atraer al marcador rival y cambiar el ángulo del centro. En cuanto el apoyo controla o devuelve, mete un balón tenso hacia el primer palo donde ataca el rematador, mientras el segundo rematador cierra el segundo palo y el jugador de rechace protege la frontal.',
+    tip: 'Si el rival solo envía un jugador al corto, podemos encarar directo hacia línea de fondo en 2 contra 1.',
+  },
+  play_abp_cor_02: {
+    goal: 'Liberar al mejor rematador en el segundo palo mediante un bloqueo limpio dentro del área.',
+    detail: 'Colocamos a un bloqueador en la zona del punto de penalti para frenar la carrera del marcador rival. El rematador del segundo palo parte desde atrás para ganar impulso y entrar solo al golpeo cuando el lanzador pone el centro bombeado al segundo palo, con el rechace y la cobertura atentos por detrás.',
+    tip: 'El bloqueo debe ser con el cuerpo quieto y sin agarrar para evitar falta en ataque.',
+  },
+  play_abp_fal_01: {
+    goal: 'Superar la barrera en una falta frontal cambiando el ángulo de golpeo con un toque lateral rápido.',
+    detail: 'El lanzador amaga el disparo directo para fijar a la barrera y al portero rival, y en el último instante pisa o toca suave hacia el costado. El golpeador que llega de cara dispara limpio hacia el palo libre mientras dos compañeros atacan el rechace del portero.',
+    tip: 'El pase lateral debe ir raso y con la fuerza justa para golpear al primer toque sin dar tiempo a salir a la barrera.',
+  },
+  play_sal_pre_01: {
+    goal: 'Romper la presión alta del rival usando al delantero como tercer hombre para activar al extremo libre.',
+    detail: 'El portero inicia atrayendo al delantero rival hacia un lado para liberar la línea de pase interior. Buscamos al delantero que viene a recibir de cara, quien descarga al primer toque hacia el compañero que llega de frente o abre rápido al extremo del lado libre para salir con ventaja.',
+    tip: 'El delantero debe perfilarse antes de recibir y descargar a un toque sin girarse si tiene la marca encima.',
+  },
+  play_sal_por_02: {
+    goal: 'Salir jugando con amplitud máxima en 3-3 aprovechando el carril que deja libre el delantero rival.',
+    detail: 'Los dos defensas exteriores se abren casi hasta las esquinas del área y los extremos suben altos para estirar al rival. El portero lee hacia dónde presiona el punta contrario y entrega al central del lado opuesto para progresar por fuera o filtrar por dentro.',
+    tip: 'Paciencia en el portero: dos segundos de pausa obligan al rival a decidir qué lado tapa.',
+  },
+  play_ata_ban_01: {
+    goal: 'Generar superioridad 2 contra 1 en banda para llegar a línea de fondo y rematar con pase atrás.',
+    detail: 'El extremo conduce hacia dentro para atraer al lateral rival y abrir el pasillo exterior. En ese momento el defensa de banda dobla por fuera a máxima velocidad, recibe al espacio y pone el pase atrás hacia el punto de penalti donde llegan los rematadores desde segunda línea.',
+    tip: 'El pase atrás es más peligroso que el centro raso al primer palo porque los defensas corren mirando hacia su portería.',
+  },
+  play_ata_int_02: {
+    goal: 'Atraer a todo el bloque rival a una banda para girar el juego rápido y dejar un 1 contra 1 aislado en el lado contrario.',
+    detail: 'Combinamos en corto en la banda izquierda con apoyo y central para obligar al equipo rival a bascular por completo. En cuanto se libera el eje central, cambiamos la orientación en dos toques hacia el extremo derecho, que recibe abierto con espacio para encarar en uno contra uno.',
+    tip: 'El extremo del lado débil debe mantenerse bien abierto pegado a la línea de banda para no achicar su propio espacio.',
+  },
+  play_tof_con_01: {
+    goal: 'Castigar al rival desordenado tras robo mediante una conducción vertical central y doble ruptura exterior.',
+    detail: 'Al recuperar en zona media, el conductor ataca directo el carril central para fijar a los defensas rivales. Simultáneamente, los dos jugadores exteriores esprintan abriendo líneas de pase a izquierda y derecha para elegir el pase al espacio y finalizar rápido antes del repliegue.',
+    tip: 'Conducir mirando al frente y soltar el balón justo cuando el último defensa salte a encimar.',
+  },
+  play_tof_rob_02: {
+    goal: 'Aprovechar un robo interior con un pase inmediato en diagonal a la espalda de la defensa rival.',
+    detail: 'Tras interceptar en el centro del campo, no frenamos la jugada: buscamos al instante la ruptura diagonal del delantero más rápido entre central y lateral. El segundo atacante acompaña por el lado opuesto para el remate al segundo palo o el rechace.',
+    tip: 'El primer pase tras robo debe ser hacia delante siempre que haya espacio a la espalda.',
+  },
+  play_def_pre_02: {
+    goal: 'Llevar al rival hacia una banda y encerrarlo en una trampa de presión 2 contra 1 para robar alto.',
+    detail: 'El delantero orienta su carrera tapando el pase atrás al central para obligar al rival a jugar hacia la banda. En cuanto el balón llega a la línea lateral, extremo y lateral saltan juntos en doble acoso mientras el medio cierra el pase interior y la defensa vigila la espalda.',
+    tip: 'La banda actúa como un defensor extra: nunca dejar que el rival vuelva a girar hacia el centro.',
+  },
+  play_def_blo_03: {
+    goal: 'Mantener un bloque medio compacto 3-2-1 que cierre todos los pases interiores y robe en el eje.',
+    detail: 'Todo el equipo bascula junto a la altura del balón manteniendo las líneas a menos de diez metros entre sí. El punta tapa el pase al mediocentro rival, los dos interiores cierran pasillos hacia dentro y los tres defensas protegen la espalda esperando el error en el pase exterior.',
+    tip: 'Hablar mucho desde atrás para bascular todos al mismo tiempo cuando el rival cambia de banda.',
+  },
+  play_tdf_rep_01: {
+    goal: 'Evitar el contraataque rival tras pérdida combinando acoso inmediato al balón con repliegue interior.',
+    detail: 'El jugador más cercano al balón presiona durante tres segundos para impedir que el rival levante la cabeza y lance en largo. Mientras tanto, el resto del equipo corre hacia atrás cerrando primero el pasillo central hacia nuestra portería para proteger el eje.',
+    tip: 'Al replegar, correr siempre hacia nuestra portería por dentro, nunca detrás del balón persiguiendo sombras.',
+  },
+  play_abp_cen_01: {
+    goal: 'Sorprender desde el pitido inicial llevando el balón atrás y atacando rápido en diagonal por banda.',
+    detail: 'Al sonar el silbato con la señal "Uno", el delantero toca atrás al mediocentro o central y arranca fijando a los defensores rivales. El extremo sale lanzado por fuera en diagonal para recibir el balón en ventaja, buscando el centro rápido o el mano a mano.',
+    tip: 'Timing exacto: el extremo no debe cruzar la línea del medio campo antes del pitido y primer toque.',
+  },
+  play_abp_ban_01: {
+    goal: 'Aprovechar que en el saque de banda no hay fuera de juego para hacer pared y atacar el segundo palo.',
+    detail: 'El delantero se desmarca alto viniendo de cara para recibir el saque de banda y devolver de primeras al sacador o al apoyo interior. Con la defensa rival girada hacia la banda, metemos un balón curvo al segundo palo donde entra libre el extremo contrario.',
+    tip: 'En saque de banda el delantero puede colocarse por detrás del último defensa sin caer en fuera de juego.',
+  },
+  play_abp_fal_02: {
+    goal: 'Crear un pasillo libre al primer palo mediante una pantalla en el área y asegurar el remate en ambos palos.',
+    detail: 'Con la señal "Pantalla", un compañero se sitúa en el punto de penalti bloqueando la salida del marcador. El rematador ataca fuerte el primer palo buscando el centro tenso del lanzador, mientras el segundo palo entra atento a cualquier peinada o balón pasado.',
+    tip: 'El centro debe ir tenso entre el portero y el punto de penalti: la zona más difícil de defender.',
+  },
+  play_def_cor_01: {
+    goal: 'Defender el córner rival con seguridad combinando zona en el área pequeña, marcas individuales y salida al contraataque.',
+    detail: 'Un jugador vigila el saque en corto y el primer palo, otro defiende libre la zona del área pequeña para despejar cualquier centro cerrado y tres compañeros marcan pegados al cuerpo a los rematadores rivales. El delantero más rápido espera arriba en el centro del campo para lanzar la contra en cuanto despejemos.',
+    tip: 'En marca individual, mirar siempre al rival y al balón a la vez sin perder el contacto.',
+  },
+  play_sal_pue_03: {
+    goal: 'Superar la presión hombre a hombre en saque de puerta usando al portero como séptimo jugador de apoyo.',
+    detail: 'Si el rival tapa a nuestros dos centrales en la salida, el defensa devuelve con calma hacia el portero, que ofrece una línea de pase limpia y atrae al delantero rival. Con ese movimiento queda libre el lado contrario para girar el balón hacia el extremo o defensa abierto.',
+    tip: 'El portero debe ofrecer apoyo ligeramente abierto a un lado de la portería, nunca delante de los tres palos.',
+  },
+  play_def_ult_04: {
+    goal: 'Asegurar el resultado en los últimos minutos cerrando espacios en bloque 3-3 compacto y evitando riesgos.',
+    detail: 'Juntamos dos líneas muy sólidas de tres jugadores separadas por pocos metros para no conceder disparos ni pases filtrados. Evitamos faltas innecesarias cerca del área, despejamos siempre hacia banda lejos del centro y, si recuperamos, protegemos el balón llevándolo hacia las esquinas rivales.',
+    tip: 'Máxima concentración en rebotes y saques rápidos del rival: no desconectar hasta el pitido final.',
+  },
+};
+
+const ROLE_SPEECH_NAMES = {
+  LANZADOR_ABP: 'Lanzador',
+  APOYO_CORTO: 'Apoyo corto',
+  REMATE_1P: 'Primer palo',
+  REMATE_2P: 'Segundo palo',
+  BLOQUEO: 'Bloqueo',
+  RECHACE: 'Rechace',
+  COBERTURA: 'Cobertura',
+  SALIDA_BASE: 'Salida',
+  RUPTURA: 'Ruptura',
+  CIERRE: 'Portería',
+};
+
+function normalizeForSpeech(text = '') {
+  return String(text || '')
+    .replace(/🔒/g, '')
+    .replace(/\b(\d+)\s*[×x]\s*(\d+)\b/gi, '$1 contra $2')
+    .replace(/\b1\s*v\s*1\b/gi, 'uno contra uno')
+    .replace(/\b2\s*v\s*1\b/gi, 'dos contra uno')
+    .replace(/\b3\s*v\s*2\b/gi, 'tres contra dos')
+    .replace(/\bABP\b/g, 'balón parado')
+    .replace(/\bDC\b/g, 'delantero')
+    .replace(/\b1\.º\b/g, 'primer')
+    .replace(/\b2\.º\b/g, 'segundo')
+    .replace(/[→↔⇄]/g, ', ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/**
+ * Devuelve la explicación estructurada de cualquier jugada (semilla o propia).
+ */
+export function getPlayExplanation(play) {
+  if (!play) return { goal: '', detail: '', tip: '', fullText: '' };
+  const seedExp = PLAY_EXPLANATIONS[play.id] || null;
+  const customText = typeof play.explanation === 'string' ? play.explanation.trim() : '';
+  const goal = seedExp?.goal || '';
+  const detail = customText || seedExp?.detail || play.notes || '';
+  const tip = !customText ? (seedExp?.tip || (play.notes && detail !== play.notes ? play.notes : '')) : (play.notes || '');
+  const stepNames = (play.steps || []).map((s, i) => s?.label || `Paso ${i + 1}`);
+  const fullText = [goal, detail, tip ? `Clave: ${tip}` : ''].filter(Boolean).join(' ');
+  return { goal, detail, tip, stepNames, fullText };
+}
+
+/**
+ * Genera una narración natural en español lista para `VoiceCoach` (jugada completa o paso concreto,
+ * incluyendo el reparto real de roles con los nombres de los 7 titulares en el campo).
+ */
+export function buildPlayNarration(play, { assignments = [], stepIndex = null, includeRoles = true } = {}) {
+  if (!play) return '';
+  const exp = getPlayExplanation(play);
+  const parts = [];
+
+  if (stepIndex !== null && play.steps?.[stepIndex]) {
+    const step = play.steps[stepIndex];
+    parts.push(`${play.title}. Paso ${stepIndex + 1} de ${play.steps.length}: ${step.label || `Paso ${stepIndex + 1}`}.`);
+    if (exp.detail) parts.push(exp.detail);
+  } else {
+    parts.push(`${play.title}.`);
+    if (exp.goal) parts.push(`Objetivo: ${exp.goal}`);
+    if (exp.detail) parts.push(exp.detail);
+    if ((play.steps?.length || 0) >= 2) {
+      const stepsSummary = play.steps
+        .map((st, idx) => `Paso ${idx + 1}, ${st.label || `movimiento ${idx + 1}`}`)
+        .join('. ');
+      parts.push(`Secuencia: ${stepsSummary}.`);
+    }
+    if (exp.tip) parts.push(`Clave: ${exp.tip}`);
+  }
+
+  if (includeRoles && Array.isArray(assignments) && assignments.length > 0) {
+    const rolePhrases = assignments
+      .filter((a) => a && a.playerName && a.playerName !== 'Libre')
+      .map((a) => `${ROLE_SPEECH_NAMES[a.role] || a.roleShort}: ${a.playerName}`);
+    if (rolePhrases.length) {
+      parts.push(`Reparto en el campo: ${rolePhrases.join(', ')}.`);
+    }
+  }
+
+  return normalizeForSpeech(parts.join(' '));
+}
+
+/**
  * Fusiona jugadas semilla faltantes y completa metadatos `vsFormations`/`vsBlocks`/`vsTags`
- * sin borrar las ediciones, bloqueos de rol ni jugadas propias del entrenador.
+ * y explicaciones didácticas sin borrar las ediciones, bloqueos de rol ni jugadas propias.
  */
 export function mergeMissingSeedPlays(existingPlays, teamId = DEFAULT_TEAM_ID) {
   const seeds = createSeedPlaybook(teamId);
   if (!Array.isArray(existingPlays) || existingPlays.length === 0) return seeds;
   const enriched = existingPlays.map((p) => {
     const meta = SEED_RIVAL_META[p.id];
-    if (!meta) return p.lockedRoles ? p : { ...p, lockedRoles: {} };
+    const seedExp = PLAY_EXPLANATIONS[p.id];
+    if (!meta && !seedExp) return p.lockedRoles ? p : { ...p, lockedRoles: {} };
     return {
       ...p,
       lockedRoles: p.lockedRoles && typeof p.lockedRoles === 'object' ? p.lockedRoles : {},
-      vsFormations: Array.isArray(p.vsFormations) ? p.vsFormations : meta.vsFormations,
-      vsBlocks: Array.isArray(p.vsBlocks) ? p.vsBlocks : meta.vsBlocks,
-      vsTags: Array.isArray(p.vsTags) ? p.vsTags : meta.vsTags,
-      rivalTip: p.rivalTip || meta.rivalTip,
+      vsFormations: Array.isArray(p.vsFormations) ? p.vsFormations : meta?.vsFormations,
+      vsBlocks: Array.isArray(p.vsBlocks) ? p.vsBlocks : meta?.vsBlocks,
+      vsTags: Array.isArray(p.vsTags) ? p.vsTags : meta?.vsTags,
+      rivalTip: p.rivalTip || meta?.rivalTip,
+      explanation: p.explanation || seedExp?.detail || '',
     };
   });
   const ids = new Set(enriched.map((p) => p.id));
@@ -401,6 +662,7 @@ export function createSeedPlaybook(teamId = DEFAULT_TEAM_ID) {
         isSeed: true,
         lockedRoles: {},
         ...(SEED_RIVAL_META[def.id] || {}),
+        explanation: PLAY_EXPLANATIONS[def.id]?.detail || '',
         ...def,
       },
       teamId

@@ -196,20 +196,20 @@ function drawMomentZone(ctx, momentId, metrics, lanesOn) {
   ctx.setLineDash([]);
 
   const text = `${m.label} · ${m.name}`;
-  ctx.font = '700 10.5px "Inter", sans-serif';
-  const tw = ctx.measureText(text).width + 18;
-  const tx = metrics.isPortrait ? rx + rw - tw - 8 : rx + 8;
-  const ty = metrics.isPortrait ? ry + rh - 28 : ry + (lanesOn ? 24 : 8);
-  ctx.fillStyle = 'rgba(10, 16, 24, 0.78)';
-  roundRect(ctx, tx, ty, tw, 20, 6);
+  ctx.font = '700 9.5px "Inter", sans-serif';
+  const tw = ctx.measureText(text).width + 16;
+  const tx = metrics.isPortrait ? rx + rw - tw - 6 : rx + 6;
+  const ty = metrics.isPortrait ? ry + rh - 22 : ry + (lanesOn ? 22 : 6);
+  ctx.fillStyle = 'rgba(10, 16, 24, 0.54)';
+  roundRect(ctx, tx, ty, tw, 17, 5);
   ctx.fill();
   ctx.fillStyle = m.color;
   ctx.beginPath();
-  ctx.arc(tx + 8, ty + 10, 3, 0, Math.PI * 2);
+  ctx.arc(tx + 7, ty + 8.5, 2.5, 0, Math.PI * 2);
   ctx.fill();
-  ctx.fillStyle = '#f8fafc';
+  ctx.fillStyle = 'rgba(248, 250, 252, 0.84)';
   ctx.textAlign = 'left';
-  ctx.fillText(text, tx + 15, ty + 13.5);
+  ctx.fillText(text, tx + 13, ty + 11.5);
   ctx.restore();
 }
 
