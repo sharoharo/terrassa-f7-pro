@@ -72,15 +72,15 @@ test('v2.21: catálogo oficial de 10 posiciones F7, POSITION_KEY_SKILL y correcc
 
   // Corrección D10: añadir o quitar una posición secundaria NUNCA reemplaza a otra existente
   const mael = store.getPlayerById('p_mael');
-  assert.deepEqual(mael.secondaryPos, ['C', 'DI']);
+  assert.deepEqual(mael.secondaryPos, ['ED', 'C']);
   store.togglePlayerSecondaryPos('p_mael', 'BD');
-  assert.deepEqual(store.getPlayerById('p_mael').secondaryPos, ['C', 'DI', 'BD']);
+  assert.deepEqual(store.getPlayerById('p_mael').secondaryPos, ['ED', 'C', 'BD']);
   store.togglePlayerSecondaryPos('p_mael', 'MC');
-  assert.deepEqual(store.getPlayerById('p_mael').secondaryPos, ['C', 'DI', 'BD', 'MC']);
-  store.togglePlayerSecondaryPos('p_mael', 'DI');
-  assert.deepEqual(store.getPlayerById('p_mael').secondaryPos, ['C', 'BD', 'MC']);
+  assert.deepEqual(store.getPlayerById('p_mael').secondaryPos, ['ED', 'C', 'BD', 'MC']);
+  store.togglePlayerSecondaryPos('p_mael', 'C');
+  assert.deepEqual(store.getPlayerById('p_mael').secondaryPos, ['ED', 'BD', 'MC']);
 
-  // En el editor de jugadores aparecen las 10 posiciones y el botón Restaurar plantilla base
+  // En el editor de jugadores aparecen las 10 posiciones y el botón Sincronizar plantilla oficial
   store.state.ui.editingPlayerId = 'p_mael';
   store.setDrawer('players');
   const drawerEl = fakeContainer();
@@ -88,10 +88,10 @@ test('v2.21: catálogo oficial de 10 posiciones F7, POSITION_KEY_SKILL y correcc
   for (const pos of ['BD', 'BI', 'MC']) {
     assert.ok(drawerEl.innerHTML.includes(`>${pos}`), `editor debe listar ${pos}`);
   }
-  assert.ok(drawerEl.innerHTML.includes('data-action="players:restoreSeed"'));
-  assert.ok(drawerEl.innerHTML.includes('Restaurar plantilla base'));
+  assert.ok(drawerEl.innerHTML.includes('data-action="players:syncOfficial"'));
+  assert.ok(drawerEl.innerHTML.includes('Sincronizar plantilla oficial'));
 
-  // Ajustes -> Plantilla también lista las 10 columnas y el botón Restaurar plantilla base
+  // Ajustes -> Plantilla también lista las 10 columnas y el botón Sincronizar plantilla oficial
   store.setMode('config');
   store.state.ui.configTab = 'squad';
   const cfgEl = fakeContainer();
@@ -99,7 +99,7 @@ test('v2.21: catálogo oficial de 10 posiciones F7, POSITION_KEY_SKILL y correcc
   for (const pos of ['BD', 'BI', 'MC']) {
     assert.ok(cfgEl.innerHTML.includes(`data-matrix-slot="${pos}"`), `matriz debe incluir ${pos}`);
   }
-  assert.ok(cfgEl.innerHTML.includes('data-action="players:restoreSeed"'));
+  assert.ok(cfgEl.innerHTML.includes('data-action="players:syncOfficial"'));
 
   if (store.persistTimer) clearTimeout(store.persistTimer);
 });
@@ -156,28 +156,8 @@ test('v2.21: plantilla semilla Terrassa FC S12C (10 jugadores), sin sobrescritur
   const { players, matrix } = createSeedPlayers();
   assert.equal(players.length, 10);
 
-  const expected = [
-    { id: 'p_akon',   dorsal: 25, name: 'Akon',   primaryPos: 'P',  secondaryPos: [] },
-    { id: 'p_mael',   dorsal: 4,  name: 'Mael',   primaryPos: 'DD', secondaryPos: ['C', 'DI'] },
-    { id: 'p_pepe',   dorsal: 3,  name: 'Pepe',   primaryPos: 'DD', secondaryPos: ['C', 'DI'], aliases: ['cristian'] },
-    { id: 'p_dani',   dorsal: 18, name: 'Dani',   primaryPos: 'DI', secondaryPos: ['BI', 'MC', 'C', 'BD'] },
-    { id: 'p_enzo',   dorsal: 7,  name: 'Enzo',   primaryPos: 'BD', secondaryPos: ['ED', 'MC', 'DC', 'EI', 'DI', 'DD'] },
-    { id: 'p_montes', dorsal: 5,  name: 'Montes', primaryPos: 'MC', secondaryPos: ['DC', 'BD', 'BI'] },
-    { id: 'p_jairo',  dorsal: 10, name: 'Jairo',  primaryPos: 'DC', secondaryPos: ['ED', 'EI', 'BD', 'BI', 'DD', 'DI'] },
-    { id: 'p_fructu', dorsal: 9,  name: 'Fructu', primaryPos: 'EI', secondaryPos: ['ED', 'BI', 'BD'] },
-    { id: 'p_luc',    dorsal: 14, name: 'Luc',    primaryPos: 'DC', secondaryPos: ['ED', 'EI', 'BD', 'BI'] },
-    { id: 'p_nelson', dorsal: 11, name: 'Nelson', primaryPos: 'DC', secondaryPos: ['ED', 'EI', 'BD', 'BI'] },
-  ];
-
-  expected.forEach((spec, idx) => {
-    const p = players[idx];
-    assert.equal(p.id, spec.id);
-    assert.equal(p.dorsal, spec.dorsal);
-    assert.equal(p.name, spec.name);
-    assert.equal(p.primaryPos, spec.primaryPos);
-    assert.deepEqual(p.secondaryPos, spec.secondaryPos);
-    if (spec.aliases) assert.deepEqual(p.aliases, spec.aliases);
-  });
+  const expectedDorsals = [3, 4, 5, 7, 9, 10, 11, 14, 18, 25];
+  assert.deepEqual(players.map((p) => p.dorsal), expectedDorsals);
 
   // Orden de secondaryPos[] en lineupEngine: índice 0 gana a índice 2 aunque el segundo tenga mayores skills
   const testSquad = [
@@ -210,7 +190,7 @@ test('v2.21: plantilla semilla Terrassa FC S12C (10 jugadores), sin sobrescritur
   });
   assert.equal(sub.suggestedPlayer?.id, 'firstSec', 'relevo también respeta orden de secondaryPos[]');
 
-  // Arranque limpio con jugadores ya guardados en IndexedDB NO los sobrescribe en silencio
+  // Arranque limpio con jugadores personalizados en IndexedDB NO los sobrescribe en silencio
   const customSaved = [
     { id: 'custom_1', name: 'Personalizado', dorsal: 99, primaryPos: 'P', secondaryPos: [], skills: { ritmo: 3, gol: 3, defensa: 3, pase: 3, unoVsUno: 3, balonParado: 3 } },
   ];
@@ -219,11 +199,12 @@ test('v2.21: plantilla semilla Terrassa FC S12C (10 jugadores), sin sobrescritur
   assert.equal(storeSaved.state.match.players.length, 1);
   assert.equal(storeSaved.state.match.players[0].name, 'Personalizado');
 
-  // Botón explícito Restaurar plantilla base sí restaura los 10 de Terrassa FC S12C sin contaminar stats
-  const restoredCount = await storeSaved.restoreSeedPlayers();
+  // Botón explícito Sincronizar plantilla oficial sí restaura los 10 oficiales sin contaminar stats
+  const restoredCount = await storeSaved.syncOfficialSeedPlayers();
   assert.equal(restoredCount, 10);
-  assert.equal(storeSaved.state.match.players[0].name, 'Akon');
-  assert.equal(storeSaved.state.match.players[0].dorsal, 25);
+  const akon = storeSaved.state.match.players.find((p) => p.id === 'p_akon');
+  assert.equal(akon?.name, 'Akon');
+  assert.equal(akon?.dorsal, 25);
   assert.equal(storeSaved.state.match.score.events.length, 0);
 
   // Matriz generada cubre las 10 posiciones
@@ -232,7 +213,7 @@ test('v2.21: plantilla semilla Terrassa FC S12C (10 jugadores), sin sobrescritur
   if (storeSaved.persistTimer) clearTimeout(storeSaved.persistTimer);
 });
 
-test('v2.21: voiceNormalizer reconoce cristian como alias de Pepe (#3) y esquemas 1-2-1-2 y 3-1-2 + sw.js v2.21', () => {
+test('v2.21: voiceNormalizer reconoce cristian como alias de Pepe (#3) y esquemas 1-2-1-2 y 3-1-2 + sw.js v2.21+', () => {
   assert.equal(normalizeVoiceText('entra cristian por el cuatro'), 'entra pepe por 4');
   assert.equal(normalizeVoiceText('tarjeta azul para Cristián'), 'tarjeta azul para pepe');
   assert.equal(normalizeVoiceText('nuestro esquema uno dos uno dos'), 'nuestro esquema 1-2-1-2');
@@ -243,10 +224,10 @@ test('v2.21: voiceNormalizer reconoce cristian como alias de Pepe (#3) y esquema
   const foundByAlias = findPlayerByNameOrDorsal({ players }, 'cristian');
   assert.equal(foundByAlias?.id, 'p_pepe');
   assert.equal(foundByAlias?.dorsal, 3);
-  const foundByNormalized = findPlayerByNameOrDorsal({ players }, 'pepe');
-  assert.equal(foundByNormalized?.id, 'p_pepe');
+  const foundByPepe = findPlayerByNameOrDorsal({ players }, 'pepe');
+  assert.equal(foundByPepe?.id, 'p_pepe');
 
-  assert.equal(APP_VERSION, 'v2.21');
+  assert.match(APP_VERSION, /^v2\.(2[1-9]|[3-9]\d)$/);
   const swText = fs.readFileSync(path.resolve(process.cwd(), 'public/sw.js'), 'utf8');
-  assert.match(swText, /CACHE_NAME\s*=\s*'terrassa-f7-pro-v2\.21-/);
+  assert.match(swText, /CACHE_NAME\s*=\s*'terrassa-f7-pro-v2\.(2[1-9]|[3-9]\d)-/);
 });

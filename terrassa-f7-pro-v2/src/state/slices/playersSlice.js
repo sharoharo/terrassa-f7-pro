@@ -60,6 +60,16 @@ export function updatePlayerInMatch(match, playerId, patch) {
       }
     });
   }
+  const isManualProfileEdit =
+    patch.name !== undefined ||
+    patch.fullName !== undefined ||
+    patch.dorsal !== undefined ||
+    patch.number !== undefined ||
+    patch.primaryPos !== undefined ||
+    patch.primarySlot !== undefined ||
+    patch.secondaryPos !== undefined ||
+    patch.skills !== undefined ||
+    patch.aliases !== undefined;
   const merged = normalizePlayer(
     {
       ...cur,
@@ -70,6 +80,7 @@ export function updatePlayerInMatch(match, playerId, patch) {
       primarySlot: nextPrimary,
       secondaryPos: nextSec,
       aliases: patch.aliases !== undefined ? patch.aliases : cur.aliases,
+      userEdited: patch.userEdited !== undefined ? Boolean(patch.userEdited) : (Boolean(cur.userEdited) || isManualProfileEdit),
     },
     match.team_id
   );
@@ -104,6 +115,7 @@ export function addPlayerToMatch(match, { name, number, dorsal, primarySlot, pri
       secondaryPos: [],
       available: true,
       status: 'available',
+      userEdited: true,
       skills: { ritmo: 3, gol: 3, defensa: 3, pase: 3, unoVsUno: 3, balonParado: 3 },
     },
     match.team_id

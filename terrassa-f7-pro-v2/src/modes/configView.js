@@ -325,7 +325,7 @@ function buildSquadTab(store) {
       <div class="cfg-card-head-row">
         <h2>Matriz de aptitudes (1–10)</h2>
         <div class="chip-row">
-          <button type="button" class="btn-secondary sm-btn" data-action="players:restoreSeed" title="Restaurar plantilla base Terrassa FC S12C (10 jugadores)">${icon('refresh', 'hud-ico-xs')}<span>Restaurar plantilla base</span></button>
+          <button type="button" class="btn-secondary sm-btn" data-action="players:syncOfficial" title="Sincronizar plantilla oficial Terrassa FC S12C (web y acta)">${icon('refresh', 'hud-ico-xs')}<span>Sincronizar plantilla oficial</span></button>
           <button type="button" class="btn-secondary sm-btn" data-action="players:exportJson">${icon('download', 'hud-ico-xs')}<span>Exportar</span></button>
           <button type="button" class="btn-secondary sm-btn" data-action="players:copyJson">${icon('copy', 'hud-ico-xs')}<span>Copiar</span></button>
           <label class="btn-secondary sm-btn file-btn">

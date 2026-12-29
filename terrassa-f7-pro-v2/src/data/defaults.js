@@ -7,7 +7,8 @@
 
 import { DEFAULT_TEAM_ID, stampEntity } from '../utils/ids.js';
 
-export const APP_VERSION = 'v2.21';
+export const APP_VERSION = 'v2.22';
+export const OFFICIAL_SQUAD_VERSION = 'terrassa-s12c-official-2026-v2.22';
 
 export const F7_POSITIONS = ['P', 'DD', 'DI', 'C', 'BD', 'BI', 'MC', 'ED', 'EI', 'DC'];
 
@@ -389,6 +390,7 @@ export function normalizePlayer(raw, teamId = DEFAULT_TEAM_ID) {
       number: dorsal,
       available,
       status,
+      userEdited: Boolean(raw?.userEdited),
       primaryPos: pPos,
       primarySlot: pPos,
       secondaryPos: sec,
@@ -436,109 +438,238 @@ export function buildMatrixFromPlayers(players, existingMatrix = {}) {
 export function createSeedPlayers(teamId = DEFAULT_TEAM_ID) {
   const raw = [
     {
-      id: 'p_akon',
-      name: 'Akon',
-      fullName: 'Otoniel Bello Rodríguez',
-      dorsal: 25,
-      primaryPos: 'P',
-      secondaryPos: [],
-      aliases: [],
-      skills: { ritmo: 3, gol: 1, defensa: 4, pase: 4, unoVsUno: 2, balonParado: 3 },
+      id: 'p_pepe',
+      name: 'Christian',
+      fullName: 'Christian Magalhaes de Oliveira',
+      dorsal: 3,
+      primaryPos: 'ED',
+      secondaryPos: ['DD'],
+      aliases: ['pepe', 'cristian'],
+      skills: { ritmo: 5, gol: 2, defensa: 5, pase: 4, unoVsUno: 3, balonParado: 3 },
     },
     {
       id: 'p_mael',
       name: 'Mael',
-      fullName: 'Caballero Pérez',
+      fullName: 'Mael Caballero Perez',
       dorsal: 4,
       primaryPos: 'DD',
-      secondaryPos: ['C', 'DI'],
+      secondaryPos: ['ED', 'C'],
       aliases: [],
       skills: { ritmo: 4, gol: 2, defensa: 5, pase: 4, unoVsUno: 3, balonParado: 3 },
-    },
-    {
-      id: 'p_pepe',
-      name: 'Pepe',
-      fullName: 'Christian Magalhaes de Oliveira',
-      dorsal: 3,
-      primaryPos: 'DD',
-      secondaryPos: ['C', 'DI'],
-      aliases: ['cristian'],
-      skills: { ritmo: 3, gol: 2, defensa: 5, pase: 4, unoVsUno: 3, balonParado: 3 },
-    },
-    {
-      id: 'p_dani',
-      name: 'Dani',
-      fullName: 'Sánchez Vilches',
-      dorsal: 18,
-      primaryPos: 'DI',
-      secondaryPos: ['BI', 'MC', 'C', 'BD'],
-      aliases: [],
-      skills: { ritmo: 4, gol: 3, defensa: 4, pase: 4, unoVsUno: 3, balonParado: 4 },
-    },
-    {
-      id: 'p_enzo',
-      name: 'Enzo',
-      fullName: 'López Canet',
-      dorsal: 7,
-      primaryPos: 'BD',
-      secondaryPos: ['ED', 'MC', 'DC', 'EI', 'DI', 'DD'],
-      aliases: [],
-      skills: { ritmo: 5, gol: 4, defensa: 3, pase: 4, unoVsUno: 4, balonParado: 4 },
     },
     {
       id: 'p_montes',
       name: 'Montes',
       fullName: 'Hugo Montes Bello',
       dorsal: 5,
-      primaryPos: 'MC',
-      secondaryPos: ['DC', 'BD', 'BI'],
-      aliases: [],
-      skills: { ritmo: 4, gol: 4, defensa: 3, pase: 5, unoVsUno: 4, balonParado: 4 },
+      primaryPos: 'ED',
+      secondaryPos: ['EI', 'DC'],
+      aliases: ['hugo montes'],
+      skills: { ritmo: 5, gol: 4, defensa: 3, pase: 3, unoVsUno: 4, balonParado: 3 },
     },
     {
-      id: 'p_jairo',
-      name: 'Jairo',
-      fullName: 'Tomás Alarcón',
-      dorsal: 10,
-      primaryPos: 'DC',
-      secondaryPos: ['ED', 'EI', 'BD', 'BI', 'DD', 'DI'],
+      id: 'p_enzo',
+      name: 'Enzo',
+      fullName: 'Enzo López Canet',
+      dorsal: 7,
+      primaryPos: 'ED',
+      secondaryPos: ['EI', 'DC'],
       aliases: [],
-      skills: { ritmo: 5, gol: 4, defensa: 3, pase: 4, unoVsUno: 5, balonParado: 5 },
+      skills: { ritmo: 5, gol: 4, defensa: 3, pase: 3, unoVsUno: 4, balonParado: 4 },
     },
     {
       id: 'p_fructu',
       name: 'Fructu',
       fullName: 'Hugo Fructuoso Castro',
       dorsal: 9,
-      primaryPos: 'EI',
-      secondaryPos: ['ED', 'BI', 'BD'],
-      aliases: [],
-      skills: { ritmo: 4, gol: 4, defensa: 3, pase: 4, unoVsUno: 4, balonParado: 3 },
+      primaryPos: 'DI',
+      secondaryPos: ['DD', 'C'],
+      aliases: ['hugo fructuoso'],
+      skills: { ritmo: 4, gol: 2, defensa: 4, pase: 4, unoVsUno: 3, balonParado: 3 },
     },
     {
-      id: 'p_luc',
-      name: 'Luc',
-      fullName: 'Alfred Sprey Martin',
-      dorsal: 14,
-      primaryPos: 'DC',
-      secondaryPos: ['ED', 'EI', 'BD', 'BI'],
+      id: 'p_jairo',
+      name: 'Jairo',
+      fullName: 'Jairo Tomás Alarcón',
+      dorsal: 10,
+      primaryPos: 'EI',
+      secondaryPos: ['DC', 'ED'],
       aliases: [],
-      skills: { ritmo: 4, gol: 5, defensa: 3, pase: 3, unoVsUno: 4, balonParado: 3 },
+      skills: { ritmo: 5, gol: 4, defensa: 3, pase: 4, unoVsUno: 5, balonParado: 5 },
     },
     {
       id: 'p_nelson',
       name: 'Nelson',
-      fullName: 'Matala Boleka',
+      fullName: 'Nelson Matala Boleka',
       dorsal: 11,
-      primaryPos: 'DC',
-      secondaryPos: ['ED', 'EI', 'BD', 'BI'],
+      primaryPos: 'C',
+      secondaryPos: ['DC', 'EI'],
       aliases: [],
-      skills: { ritmo: 4, gol: 4, defensa: 3, pase: 4, unoVsUno: 4, balonParado: 4 },
+      skills: { ritmo: 3, gol: 3, defensa: 4, pase: 5, unoVsUno: 4, balonParado: 4 },
+    },
+    {
+      id: 'p_luc',
+      name: 'Luc',
+      fullName: 'Luc Alfred Sprey Martin',
+      dorsal: 14,
+      primaryPos: 'DC',
+      secondaryPos: ['EI', 'ED'],
+      aliases: [],
+      skills: { ritmo: 4, gol: 5, defensa: 3, pase: 3, unoVsUno: 4, balonParado: 3 },
+    },
+    {
+      id: 'p_dani',
+      name: 'Dani',
+      fullName: 'Daniel Sánchez Vilches',
+      dorsal: 18,
+      primaryPos: 'DI',
+      secondaryPos: ['EI', 'C'],
+      aliases: ['daniel'],
+      skills: { ritmo: 4, gol: 3, defensa: 4, pase: 4, unoVsUno: 3, balonParado: 4 },
+    },
+    {
+      id: 'p_akon',
+      name: 'Akon',
+      fullName: 'Akon Otoniel Bello Rodríguez',
+      dorsal: 25,
+      primaryPos: 'P',
+      secondaryPos: [],
+      aliases: ['otoniel'],
+      skills: { ritmo: 3, gol: 1, defensa: 4, pase: 4, unoVsUno: 2, balonParado: 3 },
     },
   ];
 
-  const players = raw.map((p) => normalizePlayer({ ...p, available: true, status: 'available' }, teamId));
+  const players = raw.map((p) => normalizePlayer({ ...p, available: true, status: 'available', userEdited: false }, teamId));
   const matrix = buildMatrixFromPlayers(players, {});
 
   return { players, matrix };
+}
+
+function sameSkills(a = {}, b = {}) {
+  return (
+    Number(a.ritmo) === Number(b.ritmo) &&
+    Number(a.gol) === Number(b.gol) &&
+    Number(a.defensa) === Number(b.defensa) &&
+    Number(a.pase) === Number(b.pase) &&
+    Number(a.unoVsUno) === Number(b.unoVsUno) &&
+    Number(a.balonParado) === Number(b.balonParado)
+  );
+}
+
+// Huellas exactas de semillas anteriores (v2.0–v2.20, v2.21 y el Dani desincronizado) para migrar solo registros no editados
+const LEGACY_SEED_SNAPSHOTS = {
+  p_akon: [
+    { dorsal: 1, primaryPos: 'P', skills: { ritmo: 3, gol: 1, defensa: 4, pase: 4, unoVsUno: 2, balonParado: 3 } },
+    { dorsal: 25, primaryPos: 'P', skills: { ritmo: 3, gol: 1, defensa: 4, pase: 4, unoVsUno: 2, balonParado: 3 } },
+  ],
+  p_pepe: [
+    { dorsal: 4, primaryPos: 'C', skills: { ritmo: 3, gol: 2, defensa: 5, pase: 4, unoVsUno: 3, balonParado: 3 } },
+    { dorsal: 3, primaryPos: 'DD', skills: { ritmo: 3, gol: 2, defensa: 5, pase: 4, unoVsUno: 3, balonParado: 3 } },
+  ],
+  p_dani: [
+    { dorsal: 3, primaryPos: 'DI', skills: { ritmo: 4, gol: 3, defensa: 4, pase: 4, unoVsUno: 3, balonParado: 4 } },
+    { dorsal: 18, primaryPos: 'DI', skills: { ritmo: 4, gol: 3, defensa: 4, pase: 4, unoVsUno: 3, balonParado: 4 } },
+  ],
+  p_mael: [
+    { dorsal: 2, primaryPos: 'DD', skills: { ritmo: 4, gol: 2, defensa: 5, pase: 4, unoVsUno: 3, balonParado: 3 } },
+    { dorsal: 4, primaryPos: 'DD', skills: { ritmo: 4, gol: 2, defensa: 5, pase: 4, unoVsUno: 3, balonParado: 3 } },
+  ],
+  p_luc: [
+    { dorsal: 9, primaryPos: 'DC', skills: { ritmo: 4, gol: 5, defensa: 3, pase: 3, unoVsUno: 4, balonParado: 3 } },
+    { dorsal: 14, primaryPos: 'DC', skills: { ritmo: 4, gol: 5, defensa: 3, pase: 3, unoVsUno: 4, balonParado: 3 } },
+  ],
+  p_jairo: [
+    { dorsal: 11, primaryPos: 'EI', skills: { ritmo: 5, gol: 4, defensa: 3, pase: 4, unoVsUno: 5, balonParado: 5 } },
+    { dorsal: 10, primaryPos: 'DC', skills: { ritmo: 5, gol: 4, defensa: 3, pase: 4, unoVsUno: 5, balonParado: 5 } },
+  ],
+  p_enzo: [
+    { dorsal: 7, primaryPos: 'ED', skills: { ritmo: 5, gol: 4, defensa: 3, pase: 3, unoVsUno: 4, balonParado: 4 } },
+    { dorsal: 7, primaryPos: 'BD', skills: { ritmo: 5, gol: 4, defensa: 3, pase: 4, unoVsUno: 4, balonParado: 4 } },
+  ],
+  p_nelson: [
+    { dorsal: 10, primaryPos: 'C', skills: { ritmo: 3, gol: 3, defensa: 4, pase: 5, unoVsUno: 4, balonParado: 4 } },
+    { dorsal: 11, primaryPos: 'DC', skills: { ritmo: 4, gol: 4, defensa: 3, pase: 4, unoVsUno: 4, balonParado: 4 } },
+  ],
+  p_fructu: [
+    { dorsal: 6, primaryPos: 'DI', skills: { ritmo: 4, gol: 2, defensa: 4, pase: 4, unoVsUno: 3, balonParado: 3 } },
+    { dorsal: 9, primaryPos: 'EI', skills: { ritmo: 4, gol: 4, defensa: 3, pase: 4, unoVsUno: 4, balonParado: 3 } },
+  ],
+  p_montes: [
+    { dorsal: 8, primaryPos: 'ED', skills: { ritmo: 5, gol: 4, defensa: 3, pase: 3, unoVsUno: 4, balonParado: 3 } },
+    { dorsal: 5, primaryPos: 'MC', skills: { ritmo: 4, gol: 4, defensa: 3, pase: 5, unoVsUno: 4, balonParado: 4 } },
+  ],
+};
+
+export function isDesyncedLegacyDani(player) {
+  if (!player) return false;
+  const cleanName = String(player.name || '').trim().toLowerCase();
+  const isDani = player.id === 'p_dani' || cleanName === 'dani' || cleanName === 'daniel';
+  if (!isDani) return false;
+  const sk = player.skills || {};
+  return (
+    Number(sk.ritmo) === 3 &&
+    Number(sk.gol) === 2 &&
+    Number(sk.unoVsUno) === 4 &&
+    Number(sk.balonParado) === 3
+  );
+}
+
+function matchesUneditedLegacySeed(player) {
+  if (!player || player.userEdited === true) return false;
+  if (isDesyncedLegacyDani(player)) return true;
+  const snaps = LEGACY_SEED_SNAPSHOTS[player.id];
+  if (!snaps) return false;
+  const dorsal = Number(player.dorsal ?? player.number);
+  const pPos = player.primaryPos || player.primarySlot;
+  return snaps.some((s) => s.dorsal === dorsal && s.primaryPos === pPos && sameSkills(player.skills, s.skills));
+}
+
+/**
+ * Migración segura y no destructiva de `IndexedDB → players`:
+ *  - Solo actualiza registros que coincidan con una semilla anterior no editada o con el `Dani` desincronizado.
+ *  - Conserva intactas las ediciones manuales (`userEdited: true` o valores personalizados) y jugadores añadidos.
+ *  - Preserva `available`, `status` y alias personalizados.
+ */
+export function migrateLegacySeedPlayers(savedPlayers = [], { currentVersion = null, teamId = DEFAULT_TEAM_ID } = {}) {
+  const list = Array.isArray(savedPlayers) ? savedPlayers.map((p) => normalizePlayer(p, teamId)) : [];
+  if (!list.length) {
+    return { players: [], migrated: false, migratedIds: [] };
+  }
+
+  const official = createSeedPlayers(teamId).players;
+  const officialById = new Map(official.map((p) => [p.id, p]));
+  const alreadyLatest = currentVersion === OFFICIAL_SQUAD_VERSION;
+  const migratedIds = [];
+
+  const nextPlayers = list.map((p) => {
+    const target = officialById.get(p.id) || (isDesyncedLegacyDani(p) ? officialById.get('p_dani') : null);
+    if (!target) return p;
+
+    // Incluso si la versión ya estaba marcada, corrige cualquier Dani desincronizado no editado manualmente
+    const shouldMigrate = alreadyLatest
+      ? (!p.userEdited && isDesyncedLegacyDani(p))
+      : matchesUneditedLegacySeed(p);
+
+    if (!shouldMigrate) return p;
+
+    migratedIds.push(p.id);
+    const mergedAliases = [...new Set([...(target.aliases || []), ...(p.aliases || [])])];
+    return normalizePlayer(
+      {
+        ...target,
+        id: p.id,
+        available: p.available,
+        status: p.status,
+        aliases: mergedAliases,
+        userEdited: false,
+      },
+      teamId
+    );
+  });
+
+  return {
+    players: nextPlayers,
+    migrated: migratedIds.length > 0,
+    migratedIds,
+  };
 }

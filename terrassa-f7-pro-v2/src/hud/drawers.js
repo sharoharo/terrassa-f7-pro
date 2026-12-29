@@ -476,7 +476,7 @@ function buildPlayersDrawer(store) {
       <button type="button" class="icon-btn-sm" data-action="drawer:close">${icon('close', 'hud-ico-sm')}</button>
     </header>
     <div class="players-io-bar">
-      <button type="button" class="btn-secondary sm-btn" data-action="players:restoreSeed" title="Restaurar plantilla base Terrassa FC S12C (10 jugadores)">${icon('refresh', 'hud-ico-xs')}<span>Restaurar plantilla base</span></button>
+      <button type="button" class="btn-secondary sm-btn" data-action="players:syncOfficial" title="Sincronizar plantilla oficial Terrassa FC S12C (web y acta)">${icon('refresh', 'hud-ico-xs')}<span>Sincronizar plantilla oficial</span></button>
       <button type="button" class="btn-secondary sm-btn" data-action="players:exportJson">${icon('download', 'hud-ico-xs')}<span>Exportar</span></button>
       <button type="button" class="btn-secondary sm-btn" data-action="players:copyJson">${icon('copy', 'hud-ico-xs')}<span>Copiar</span></button>
       <label class="btn-secondary sm-btn file-btn">

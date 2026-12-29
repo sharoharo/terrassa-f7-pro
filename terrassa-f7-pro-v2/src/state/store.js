@@ -11,10 +11,12 @@ import {
   F7_POSITIONS,
   FORMATIONS,
   MATCH_FORMAT_PRESETS,
+  OFFICIAL_SQUAD_VERSION,
   buildMatrixFromPlayers,
   buildRivalPositions,
   buildSubWindowsForMode,
   createSeedPlayers,
+  migrateLegacySeedPlayers,
   normalizePlayer,
 } from '../data/defaults.js';
 import {
@@ -427,12 +429,24 @@ export class SidelineStore {
       this.state.matchHistory = savedHistory;
     }
 
+    const savedCatalogVersion = await this.storage.getMeta?.('playersCatalogVersion');
+    let playersMigrated = false;
     let savedPlayers = (await this.storage.loadPlayers?.()) || [];
     if (savedPlayers.length > 0) {
-      savedPlayers = savedPlayers.map((p) => normalizePlayer(p, this.state.match.team_id));
+      const mig = migrateLegacySeedPlayers(savedPlayers, {
+        currentVersion: savedCatalogVersion,
+        teamId: this.state.match.team_id,
+      });
+      savedPlayers = mig.players;
+      playersMigrated = mig.migrated;
+      if (playersMigrated || savedCatalogVersion !== OFFICIAL_SQUAD_VERSION) {
+        await this.storage.savePlayers?.(savedPlayers);
+        await this.storage.setMeta?.('playersCatalogVersion', OFFICIAL_SQUAD_VERSION);
+      }
     } else {
       savedPlayers = this.state.match.players.map((p) => normalizePlayer(p, this.state.match.team_id));
       await this.storage.savePlayers?.(savedPlayers);
+      await this.storage.setMeta?.('playersCatalogVersion', OFFICIAL_SQUAD_VERSION);
     }
 
     const savedMatch = await this.storage.loadActiveMatch();
@@ -459,7 +473,7 @@ export class SidelineStore {
           savedMatch.team_id
         );
       });
-      savedMatch.matrix = buildMatrixFromPlayers(savedMatch.players, savedMatch.matrix);
+      savedMatch.matrix = buildMatrixFromPlayers(savedMatch.players, playersMigrated ? {} : savedMatch.matrix);
       PART_IDS.forEach((pid) => {
         if (savedMatch.parts[pid] && !Array.isArray(savedMatch.parts[pid].cardEvents)) {
           savedMatch.parts[pid].cardEvents = [];
@@ -470,6 +484,9 @@ export class SidelineStore {
       });
       this.state.match = savedMatch;
       this.syncScoreFromParts();
+      if (playersMigrated) {
+        await this.storage.saveMatch(this.state.match);
+      }
     } else {
       this.state.match = createInitialMatchDoc(this.state.match.team_id, savedPlayers);
       await this.storage.saveMatch(this.state.match);
@@ -3395,14 +3412,22 @@ export class SidelineStore {
 
   // ---- Reset Limpio & Simulación Test 4 × 90 s ----
   async resetMatch({ keepRival = true } = {}) {
+    if (this.persistTimer) {
+      clearTimeout(this.persistTimer);
+      this.persistTimer = null;
+    }
     const isSyntheticTestRival = this.state.match.testMode && this.state.match.rival?.name === 'TEST-F7';
     const prevRival = keepRival && !isSyntheticTestRival ? deepClone(this.state.match.rival) : null;
-    const cleanPlayers = (this.state.match.players || []).map((p) =>
+    const rawResetPlayers = (this.state.match.players || []).map((p) =>
       normalizePlayer(
         { ...p, status: p.available === false ? 'injured' : 'available' },
         this.state.match.team_id
       )
     );
+    const cleanPlayers = migrateLegacySeedPlayers(rawResetPlayers, {
+      currentVersion: OFFICIAL_SQUAD_VERSION,
+      teamId: this.state.match.team_id,
+    }).players;
     const oldMatchId = this.state.match.id;
     try {
       await this.storage.clearTelemetry?.(oldMatchId);
@@ -3439,6 +3464,7 @@ export class SidelineStore {
     this.state.previousMode = 'tactic';
     // Strictly preserve players & audio prefs
     await this.storage.savePlayers?.(cleanPlayers);
+    await this.storage.setMeta?.('playersCatalogVersion', OFFICIAL_SQUAD_VERSION);
     await this.storage.saveMatch(this.state.match);
     this.notify('reset', false);
     return this.state.match;
@@ -3758,7 +3784,11 @@ export class SidelineStore {
     this.updatePlayer(playerId, { secondaryPos: next });
   }
 
-  async restoreSeedPlayers() {
+  async syncOfficialSeedPlayers() {
+    if (this.persistTimer) {
+      clearTimeout(this.persistTimer);
+      this.persistTimer = null;
+    }
     const { players, matrix } = createSeedPlayers(this.state.match.team_id);
     this.state.match.players = players;
     this.state.match.matrix = matrix;
@@ -3798,8 +3828,14 @@ export class SidelineStore {
     Object.values(this.state.match.parts || {}).forEach((part) => reconcileBoard(part));
 
     await this.storage.savePlayers?.(players);
-    this.notify('roster');
+    await this.storage.setMeta?.('playersCatalogVersion', OFFICIAL_SQUAD_VERSION);
+    await this.storage.saveMatch?.(this.state.match);
+    this.notify('roster', false);
     return players.length;
+  }
+
+  async restoreSeedPlayers() {
+    return this.syncOfficialSeedPlayers();
   }
 
   updatePlayerSkill(playerId, skillKey, value) {
@@ -3836,11 +3872,12 @@ export class SidelineStore {
 
   async importPlayersJSON(rawString) {
     const imported = this.storage.parsePlayersImportJSON(rawString);
-    const normalized = imported.map((p) => normalizePlayer(p, this.state.match.team_id));
+    const normalized = imported.map((p) => normalizePlayer({ ...p, userEdited: true }, this.state.match.team_id));
     if (!normalized.length) throw new Error('La plantilla importada está vacía.');
     this.state.match.players = normalized;
     this.state.match.matrix = buildMatrixFromPlayers(normalized, this.state.match.matrix);
     await this.storage.savePlayers(normalized);
+    await this.storage.setMeta?.('playersCatalogVersion', OFFICIAL_SQUAD_VERSION);
     this.notify('roster');
     return normalized.length;
   }
@@ -4097,6 +4134,7 @@ export class SidelineStore {
     this.state.match = createInitialMatchDoc();
     this.state.playbook = createSeedPlaybook();
     await this.storage.savePlayers(this.state.match.players);
+    await this.storage.setMeta?.('playersCatalogVersion', OFFICIAL_SQUAD_VERSION);
     await this.persistNow();
     this.notify('reset', false);
   }
