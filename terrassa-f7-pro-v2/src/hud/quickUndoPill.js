@@ -16,6 +16,7 @@ export function renderQuickUndoPill(container, store) {
     state.ui.activeDrawer ||
     state.ui.setupWizard ||
     state.ui.gestureGuideOpen ||
+    state.ui.partsOverviewOpen ||
     state.ui.leftRailOpen ||
     state.ui.rightRailOpen ||
     state.ui.screenLocked

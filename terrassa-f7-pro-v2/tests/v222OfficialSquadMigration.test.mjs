@@ -251,9 +251,9 @@ test('v2.22: botón explícito Sincronizar plantilla oficial en Jugadores y Ajus
   assert.equal(noOverwrite.migrated, false);
   assert.equal(noOverwrite.players[0].skills.ritmo, 3);
 
-  assert.equal(APP_VERSION, 'v2.22');
+  assert.match(APP_VERSION, /^v2\.(2[2-9]|[3-9]\d)$/);
   const swText = fs.readFileSync(path.resolve(process.cwd(), 'public/sw.js'), 'utf8');
-  assert.match(swText, /CACHE_NAME\s*=\s*'terrassa-f7-pro-v2\.22-/);
+  assert.match(swText, /CACHE_NAME\s*=\s*'terrassa-f7-pro-v2\.(2[2-9]|[3-9]\d)-/);
 
   if (store.persistTimer) clearTimeout(store.persistTimer);
 });

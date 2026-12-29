@@ -288,9 +288,14 @@ function buildRulesTab(store) {
             <input type="range" min="0.0" max="0.6" step="0.05" data-weight="traits" value="${w.traits}" />
           </label>
         </div>
-        <button type="button" class="btn-primary full-w" data-action="lineup:autoAll">
-          ${icon('sparkles', 'hud-ico-sm')}<span>Aplicar y autogenerar ${rangeLabel}</span>
-        </button>
+        <div class="form-row-2">
+          <button type="button" class="btn-primary" data-action="lineup:autoAll">
+            ${icon('sparkles', 'hud-ico-sm')}<span>Aplicar y autogenerar ${rangeLabel}</span>
+          </button>
+          <button type="button" class="btn-secondary" data-action="overview:open">
+            ${icon('plan', 'hud-ico-sm')}<span>Extracto ${periodCount === 1 ? 'P1' : `P1–P${periodCount}`}</span>
+          </button>
+        </div>
       </div>
     </div>
   `;

@@ -578,12 +578,15 @@ function buildLineupDrawer(store) {
       </table>
     </div>
     ${warnsHtml}
-    <footer class="drawer-foot">
+    <footer class="drawer-foot drawer-foot-stack">
+      <button type="button" class="btn-primary full-w" data-action="overview:open">
+        ${icon('plan', 'hud-ico-sm')}<span>${periodCount === 1 ? 'Extracto Parte 1 (1 pantalla)' : `Extracto P1–P${periodCount} (1 pantalla)`}</span>
+      </button>
       <div class="form-row-2">
         <button type="button" class="btn-secondary" data-action="lineup:autoAll">
           ${icon('sparkles', 'hud-ico-sm')}<span>${periodCount === 1 ? 'Autogenerar P1' : `Autogenerar P1–${periodCount}`}</span>
         </button>
-        <button type="button" class="btn-primary" data-action="video:open">
+        <button type="button" class="btn-secondary" data-action="video:open">
           ${icon('film', 'hud-ico-sm')}<span>Vídeo P1</span>
         </button>
       </div>

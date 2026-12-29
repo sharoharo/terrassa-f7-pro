@@ -3,12 +3,12 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-  <meta name="description" content="Terrassa F7 Pro (Sideline Tablet v2.22) — PWA offline F7 Terrassa FC S12C con plantilla oficial web/acta sincronizable, 10 posiciones F7, esquemas 1-2-1-2 y 3-1-2 y 26 jugadas con voz.">
+  <meta name="description" content="Terrassa F7 Pro (Sideline Tablet v2.23) — PWA offline F7 Terrassa FC S12C con extracto de las 4 partes en una sola pantalla, plantilla oficial web/acta, 10 posiciones F7 y 26 jugadas con voz.">
   <meta name="theme-color" content="#154720">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="Terrassa F7">
-  <title>Terrassa F7 Pro — Sideline Tablet v2.22</title>
+  <title>Terrassa F7 Pro — Sideline Tablet v2.23</title>
   <link rel="icon" type="image/svg+xml" href="./public/icon.svg">
   <link rel="manifest" href="./public/manifest.json">
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -66,7 +66,8 @@
     <!-- z-40: Configuration screen (Screen 6) -->
     <div id="config-layer" class="layer-config" role="dialog" aria-modal="true" aria-label="Configuración del partido" hidden></div>
 
-    <!-- z-46/47: Matchday Lineup Intro Video Modal, Setup Wizard & 3-card Gesture Guide -->
+    <!-- z-46/47: Parts Overview Extract, Lineup Intro Video Modal, Setup Wizard & 3-card Gesture Guide -->
+    <div id="parts-overview-layer" class="layer-overview" role="dialog" aria-modal="true" aria-label="Extracto de las 4 partes" hidden></div>
     <div id="lineup-video-layer" class="layer-video" role="dialog" aria-modal="true" aria-label="Vídeo de presentación de alineación" hidden></div>
     <div id="setup-wizard-layer" class="layer-wizard" hidden aria-live="polite"></div>
     <div id="gesture-guide-layer" class="layer-guide" hidden aria-live="polite"></div>

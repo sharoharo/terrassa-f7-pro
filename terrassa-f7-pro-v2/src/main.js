@@ -41,7 +41,13 @@ import { renderConfigView } from './modes/configView.js';
 import { renderMatchSetupWizard } from './modes/matchSetupWizard.js';
 import { renderGestureGuideModal } from './modes/gestureGuideModal.js';
 import { LineupVideoModal } from './modes/lineupVideoModal.js';
+import { renderPartsOverviewModal } from './modes/partsOverviewModal.js';
 import { exportBoardToPNG } from './utils/exportPng.js';
+import {
+  buildPartsOverviewData,
+  exportPartsOverviewToPNG,
+  formatPartsOverviewText,
+} from './utils/partsOverview.js';
 
 const storage = new StorageAdapter();
 const store = new SidelineStore(storage);
@@ -70,6 +76,7 @@ const dom = {
   notes: document.getElementById('part-notes-layer'),
   drawer: document.getElementById('drawer-layer'),
   config: document.getElementById('config-layer'),
+  partsOverview: document.getElementById('parts-overview-layer'),
   setupWizard: document.getElementById('setup-wizard-layer'),
   gestureGuide: document.getElementById('gesture-guide-layer'),
   lineupVideo: document.getElementById('lineup-video-layer'),
@@ -613,7 +620,7 @@ function render(reason = 'update') {
   dom.app.dataset.explain = String(explainMode);
   dom.app.dataset.locked = String(screenLocked);
   dom.app.dataset.railLabels = String(Boolean(store.state.ui.showRailLabels));
-  const modalBlocked = explainMode || store.state.mode === 'config' || Boolean(store.state.ui.activeDrawer) || Boolean(store.state.ui.setupWizard) || Boolean(store.state.ui.gestureGuideOpen);
+  const modalBlocked = explainMode || store.state.mode === 'config' || Boolean(store.state.ui.activeDrawer) || Boolean(store.state.ui.setupWizard) || Boolean(store.state.ui.gestureGuideOpen) || Boolean(store.state.ui.partsOverviewOpen);
   const leftOpen = Boolean(store.state.ui.leftRailOpen) && !modalBlocked;
   const rightOpen = Boolean(store.state.ui.rightRailOpen) && !modalBlocked;
   dom.app.dataset.leftOpen = String(leftOpen);
@@ -659,7 +666,7 @@ function render(reason = 'update') {
           : 980;
     launchBoardTransition(getLiveBoardSnapshotForMotion(board), board, { durationMs });
   } else {
-    if (!['playEditor', 'clock', 'bench', 'drawer', 'guide', 'wizard'].includes(reason)) {
+    if (!['playEditor', 'clock', 'bench', 'drawer', 'guide', 'wizard', 'overview'].includes(reason)) {
       cancelBoardTransition();
     }
     if (!activeTransition) {
@@ -699,6 +706,7 @@ function render(reason = 'update') {
       renderDrawer(dom.drawer, store);
     }
     renderConfigView(dom.config, store);
+    renderPartsOverviewModal(dom.partsOverview, store);
     renderMatchSetupWizard(dom.setupWizard, store);
     renderGestureGuideModal(dom.gestureGuide, store);
   }
@@ -720,13 +728,14 @@ document.addEventListener('pointerdown', (e) => {
     return;
   }
 
-  // Block edge-swipe when modals/drawers/explain/config/wizard/guide are active
+  // Block edge-swipe when modals/drawers/explain/config/wizard/guide/overview are active
   if (
     store.state.ui.explainMode ||
     store.state.mode === 'config' ||
     store.state.ui.activeDrawer ||
     store.state.ui.setupWizard ||
     store.state.ui.gestureGuideOpen ||
+    store.state.ui.partsOverviewOpen ||
     lineupVideoModal?.isOpen
   ) {
     return;
@@ -1783,7 +1792,69 @@ document.addEventListener('click', async (e) => {
     return;
   }
 
-  // Export / Import / Reset / Lineup Video
+  // Export / Import / Reset / Lineup Video / Parts Overview
+  if (act === 'overview:open') {
+    store.openPartsOverview();
+    return;
+  }
+  if (act === 'overview:close') {
+    store.closePartsOverview();
+    return;
+  }
+  if (act.startsWith('overview:goPart:')) {
+    const pid = act.slice(16);
+    store.closePartsOverview();
+    if (PART_IDS.includes(pid)) {
+      store.setMode(pid);
+    }
+    return;
+  }
+  if (act === 'overview:copyText') {
+    try {
+      const overview = buildPartsOverviewData(store);
+      const txt = formatPartsOverviewText(overview);
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(txt);
+        toast('Extracto copiado al portapapeles');
+      } else {
+        toast('Portapapeles no disponible en este navegador');
+      }
+    } catch {
+      toast('No se pudo copiar el extracto');
+    }
+    return;
+  }
+  if (act === 'overview:exportPng') {
+    try {
+      const overview = buildPartsOverviewData(store);
+      const ok = await exportPartsOverviewToPNG(overview);
+      toast(ok ? 'Lámina PNG de las partes descargada' : 'No se pudo generar la lámina PNG');
+    } catch {
+      toast('Error al exportar la lámina PNG');
+    }
+    return;
+  }
+  if (act === 'overview:scheduleSuggestedFinalSubs') {
+    const overview = buildPartsOverviewData(store);
+    const suggested = overview.finalPart?.subs?.suggested || [];
+    const n = store.scheduleFinalPartSubs(suggested);
+    toast(n > 0 ? `${n} cambio${n === 1 ? '' : 's'} fijado${n === 1 ? '' : 's'} en ${overview.finalPart?.shortLabel || 'última parte'}` : 'Sin cambios sugeridos para fijar');
+    return;
+  }
+  if (act.startsWith('overview:applyFinalSubs:')) {
+    const pid = act.slice(24);
+    const n = store.applyPendingSubs(pid);
+    toast(n > 0 ? `${n} cambio${n === 1 ? '' : 's'} aplicado${n === 1 ? '' : 's'}` : 'Sin cambios pendientes');
+    return;
+  }
+  if (act.startsWith('overview:cancelFinalSub:')) {
+    const [, , pid, subId] = act.split(':');
+    if (pid && subId) {
+      store.cancelPendingSub(pid, subId);
+      toast('Cambio eliminado');
+    }
+    return;
+  }
   if (act === 'video:open') {
     store.setDrawer(null);
     lineupVideoModal?.open();
@@ -2601,6 +2672,10 @@ document.addEventListener('keydown', (e) => {
       lineupVideoModal.close();
       return;
     }
+    if (store.state.ui.partsOverviewOpen) {
+      store.closePartsOverview();
+      return;
+    }
     if (store.state.ui.gestureGuideOpen) {
       store.closeGestureGuide({ markSeen: true });
       return;
@@ -2627,7 +2702,7 @@ document.addEventListener('keydown', (e) => {
 new ResizeObserver(() => render('resize')).observe(dom.stage);
 
 function syncRightHandleIfNeeded() {
-  if (store.state.ui.rightRailOpen || store.state.ui.explainMode || store.state.ui.activeDrawer || store.state.mode === 'config') return;
+  if (store.state.ui.rightRailOpen || store.state.ui.explainMode || store.state.ui.activeDrawer || store.state.ui.partsOverviewOpen || store.state.mode === 'config') return;
   const s = store.getRightRailAlertSummary();
   const key = `${s.hasCritical ? 1 : 0}:${s.hasSuggestion ? 1 : 0}:${s.alertCount}`;
   if (key !== lastHandleCriticalKey) {

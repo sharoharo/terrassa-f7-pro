@@ -336,6 +336,7 @@ export class SidelineStore {
         gestureGuideSeen: false,
         gestureGuideOpen: false,
         gestureGuideStep: 0,
+        partsOverviewOpen: false,
       },
     };
   }
@@ -3447,6 +3448,7 @@ export class SidelineStore {
     this.state.ui.selectedVectorId = null;
     this.state.ui.benchSwapPlayerId = null;
     this.state.ui.activeDrawer = null;
+    this.state.ui.partsOverviewOpen = false;
     this.state.ui.leftRailOpen = false;
     this.state.ui.rightRailOpen = false;
     this.state.ui.editingPlayerId = null;
@@ -4102,6 +4104,48 @@ export class SidelineStore {
     return true;
   }
 
+  openPartsOverview() {
+    if (this.state.mode === 'config') {
+      this.state.mode = this.state.previousMode || 'tactic';
+    }
+    this.state.ui.activeDrawer = null;
+    this.state.ui.leftRailOpen = false;
+    this.state.ui.rightRailOpen = false;
+    this.state.ui.setupWizard = null;
+    this.state.ui.gestureGuideOpen = false;
+    this.state.ui.partsOverviewOpen = true;
+    this.notify('overview', false);
+    return true;
+  }
+
+  closePartsOverview() {
+    if (!this.state.ui.partsOverviewOpen) return false;
+    this.state.ui.partsOverviewOpen = false;
+    this.notify('overview', false);
+    return true;
+  }
+
+  scheduleFinalPartSubs(pairs = []) {
+    const activeIds = this.getActivePartIds();
+    const finalPartId = activeIds[activeIds.length - 1];
+    const part = finalPartId ? this.state.match.parts?.[finalPartId] : null;
+    if (!part || !Array.isArray(pairs) || !pairs.length) return 0;
+
+    const validPairs = pairs.filter((pr) => pr && pr.outTokenId && pr.outPlayerId && pr.inPlayerId);
+    if (!validPairs.length) return 0;
+
+    this.pushHistory();
+    part.pendingSubs = validPairs.map((pr) => ({
+      id: uuidv4(),
+      outTokenId: pr.outTokenId,
+      outPlayerId: pr.outPlayerId,
+      inPlayerId: pr.inPlayerId,
+      slot: pr.slot || '',
+    }));
+    this.notify('swap');
+    return part.pendingSubs.length;
+  }
+
   async resetAll() {
     await this.storage.clearAll();
     this.undoStacks = {};
@@ -4117,6 +4161,7 @@ export class SidelineStore {
     this.state.ui.gestureGuideOpen = false;
     this.state.ui.gestureGuideStep = 0;
     this.state.ui.gestureGuideSeen = false;
+    this.state.ui.partsOverviewOpen = false;
     this.state.ui.showRailLabels = false;
     this.state.ui.activePlayMirrored = false;
     this.state.ui.activePlayRolesCardOpen = false;

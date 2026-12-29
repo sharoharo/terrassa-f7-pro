@@ -331,6 +331,7 @@ export function renderRightEdgeHandle(container, store) {
     Boolean(state.ui.activeDrawer) ||
     Boolean(state.ui.setupWizard) ||
     Boolean(state.ui.gestureGuideOpen) ||
+    Boolean(state.ui.partsOverviewOpen) ||
     state.mode === 'config';
 
   if (hideHandle) {
@@ -383,6 +384,7 @@ export function renderLeftEdgeHandle(container, store) {
     Boolean(state.ui.activeDrawer) ||
     Boolean(state.ui.setupWizard) ||
     Boolean(state.ui.gestureGuideOpen) ||
+    Boolean(state.ui.partsOverviewOpen) ||
     state.mode === 'config';
 
   if (hideHandle) {
