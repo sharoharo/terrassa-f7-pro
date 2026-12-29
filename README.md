@@ -1,6 +1,6 @@
-# Terrassa F7 Pro — Sideline Tablet v2.10 (PWA)
+# Terrassa F7 Pro — Sideline Tablet v2.11 (PWA)
 
-Pizarra táctica avanzada y asistente de banquillo **100 % offline-first** para Fútbol 7 (F7), diseñada para tablet y móvil en **orientación vertical permanente** (`100dvh`, sin scroll) con **campo al 100 % del ancho**, **ambos paneles laterales ocultables por *edge-swipe***, **barra de progreso segmentada `P1–P4`** e **iconos SVG nítidos**.
+Pizarra táctica avanzada y asistente de banquillo **100 % offline-first** para Fútbol 7 (F7), diseñada para tablet y móvil en **orientación vertical permanente** (`100dvh`, sin scroll) con **campo al 100 % del ancho**, **doble pulso en fichas**, **formatos de 1 a 4 partes**, **minutos reales por tramos**, **drag & drop desde banquillo** y **asistente de descanso**.
 
 - **Abrir en tablet / móvil (GitHub Pages)**: https://sharoharo.github.io/terrassa-f7-pro/terrassa-f7-pro-v2/
 - **Manual de análisis y algoritmos**: [`algoritmos.html` (web imprimible + PDF)](https://sharoharo.github.io/terrassa-f7-pro/terrassa-f7-pro-v2/algoritmos.html) · [`ALGORITMOS.md`](./terrassa-f7-pro-v2/ALGORITMOS.md)
@@ -9,7 +9,14 @@ Pizarra táctica avanzada y asistente de banquillo **100 % offline-first** para 
 
 ## Evolución de versiones
 
-### `v2.10` (actual — Campo 100 % Ancho y Doble *Edge-Swipe*)
+### `v2.11` (actual — Doble Pulso, Formatos 1–4 Partes, Drag Banquillo, Minutos Reales y Asistente de Descanso)
+- **Doble pulso exclusivo para menús de ficha (`≤ 300 ms`, `< 8 px`, cancelado al arrastrar)**: elimina aperturas accidentales al tocar o arrastrar fichas locales o rivales, con aislamiento estricto de *hit-testing* entre local y rival (sin `TITULAR?` atascado ni cruce de insignias `AZ`).
+- **Partidos reales de `1, 2, 3 o 4` partes + presets editables en Ajustes**: `Liga F7`, `Torneo`, `Amistoso` (`strictNormative = false` sin penalizar `NCR`) y `Test`, con sobrescritura no destructiva de `periodCount`, duración en segundos, mínimo de partes, modo de cambios (`normativa` | `libres` | `ventana`) y bloqueo por tarjeta azul.
+- **Insignias de carga en banquillo + *Drag & Drop* al campo**: cada chip muestra partes/minutos (`0/2p`, `1/2p`, resaltado ámbar bajo mínimo) y permite arrastrar directamente sobre un titular local para sustituirlo (conservando el scroll horizontal y el toque `TITULAR?`).
+- **Minutos reales por tramos (`stints[]`)**: registra entradas/salidas exactas en cambios en vivo, tarjeta azul, `applyPendingSubs`, cierre de parte y *Undo/Redo*; alimenta las estadísticas del cajón de Jugadores (sin `~`) y el desempate de la ventana final de equilibrio.
+- **Asistente de descanso entre partes**: banner flotante no bloqueante (`z-index: 26`, sin romper `100dvh`) con cuenta atrás `2m / 3m / 5m`, avisos de voz a `30 s` y `0 s`, botón de 1 toque para aplicar cambios programados a la siguiente parte (reversible con `Deshacer`) y arranque rápido **`Iniciar P(N)`**.
+
+### `v2.10` (Campo 100 % Ancho y Doble *Edge-Swipe*)
 - **Panel izquierdo también ocultable por *edge-swipe*** (simétrico al derecho): ambos paneles arrancan ocultos (`leftRailOpen: false`, `rightRailOpen: false`) y el terreno de juego ocupa el **100 % del ancho** útil (`0px minmax(0, 1fr) 0px`).
 - **Tiradores discretos en ambos bordes (`28 × 112 px`)**: el izquierdo muestra punto **ámbar** cuando hay herramienta de dibujo activa y punto/pulso **rojo** cuando la pantalla está bloqueada (`screenLocked`); el derecho mantiene el indicador **`CRITICAL`** ante tarjeta azul, lesión o fin de parte.
 - **Ergonomía y exclusión mutua**: abrir un lado cierra el otro; el panel izquierdo se auto-colapsa al elegir una herramienta de dibujo o abrir `Notas 180°`; el *edge-swipe* ignora toques sobre `.pitch-token` o `.vec-node` y ambos tiradores se ocultan en modales, `Ajustes` y `Modo Explicación`.

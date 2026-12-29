@@ -1,7 +1,7 @@
 {
-  "name": "Terrassa F7 Pro — Sideline Tablet v2.10",
+  "name": "Terrassa F7 Pro — Sideline Tablet v2.11",
   "short_name": "Terrassa F7",
-  "description": "Pizarra táctica F7 offline con campo 100 % ancho, paneles izquierdo y derecho ocultables por edge-swipe, iconos SVG nítidos y barra de progreso P1–P4.",
+  "description": "Pizarra táctica F7 offline con doble pulso en fichas, formatos de 1 a 4 partes, minutos reales por tramos, drag & drop desde banquillo y asistente de descanso.",
   "start_url": "../index.html",
   "scope": "../",
   "display": "standalone",

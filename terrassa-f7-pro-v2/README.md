@@ -1,9 +1,16 @@
-# Terrassa F7 Pro — Sideline Tablet v2.10 (PWA)
+# Terrassa F7 Pro — Sideline Tablet v2.11 (PWA)
 
-Pizarra táctica avanzada y asistente de banquillo para Fútbol 7 (F7), 100 % offline-first (`IndexedDB` + `sw.js`), orientación **vertical permanente**, **campo al 100 % del ancho**, **ambos paneles laterales ocultables por *edge-swipe***, **iconos SVG nítidos**, **barra de progreso segmentada `P1–P4`**, **vídeo de inicio de partido 9:16**, **voz natural** y **12 jugadas multi-paso editables**.
+Pizarra táctica avanzada y asistente de banquillo para Fútbol 7 (F7), 100 % offline-first (`IndexedDB` + `sw.js`), orientación **vertical permanente**, **campo al 100 % del ancho**, **doble pulso en fichas**, **formatos editables de 1 a 4 partes**, **minutos reales por tramos**, **drag & drop desde banquillo** y **asistente de descanso**.
 
 - **Manual de análisis y algoritmos**: [`algoritmos.html`](./algoritmos.html) *(imprimible/PDF y cacheado offline)* · [`ALGORITMOS.md`](./ALGORITMOS.md)
 - **Manual completo y checklist interactivo**: [`manual.html`](./manual.html) *(con casillas guardadas y botón Imprimir/PDF)* · [`MANUAL.md`](./MANUAL.md)
+
+## Novedades de `v2.11` (Doble Pulso, Formatos 1–4 Partes, Drag Banquillo, Minutos Reales y Descanso)
+- **Doble pulso exclusivo para menús de ficha (`≤ 300 ms`, `< 8 px`, cancelado al arrastrar)**: con aislamiento estricto de *hit-testing* local vs. rival (sin `TITULAR?` atascado ni cruce de insignias `AZ`).
+- **Partidos de `1, 2, 3 o 4` partes + formatos editables en Ajustes**: `Liga F7`, `Torneo`, `Amistoso` (`strictNormative = false` sin penalizar `NCR`) y `Test`, con sobrescrituras de partes, duración, mínimo de partes, modo de cambios y bloqueo de tarjeta azul.
+- **Banquillo con insignias de carga (`0/2p`, `1/2p`) + *Drag & Drop* al campo**: arrastra cualquier suplente sobre un titular local para sustituirlo (conservando scroll horizontal y toque `TITULAR?`).
+- **Minutos reales por tramos (`stints[]`)**: seguimiento exacto con soporte *Undo/Redo* usado en estadísticas de Jugadores y en el desempate de cambios de la última parte.
+- **Asistente de descanso entre partes**: cuenta atrás `2m / 3m / 5m` con avisos por voz (`30 s` y `0 s`), aplicación en 1 toque de cambios programados a la siguiente parte (reversible con `Deshacer`) y botón **`Iniciar P(N)`**.
 
 ## Novedades de `v2.10` (Campo 100 % Ancho y Doble *Edge-Swipe*)
 - **Panel izquierdo también ocultable por *edge-swipe***: simétrico al derecho; ambos paneles arrancan ocultos y el campo aprovecha el **100 % del ancho** útil (`0px minmax(0, 1fr) 0px`).
