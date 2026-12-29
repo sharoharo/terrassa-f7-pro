@@ -31,7 +31,7 @@ const PHASE_MAP = [
   { id: 'DEF',  rx: /defensa|bloque/ },
 ];
 
-const FORMATION_RX = /\b([0-9]-[0-9](?:-[0-9])?)\b/;
+const FORMATION_RX = /\b([0-9]-[0-9](?:-[0-9]){0,2})\b/;
 
 export class VoiceCommands {
   constructor({ store, coach, onToast, onInterim, onCriticalAction, onApplySuggestion, onDismissSuggestion }) {

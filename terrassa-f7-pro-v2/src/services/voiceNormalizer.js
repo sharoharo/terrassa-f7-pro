@@ -13,10 +13,12 @@ const NUMBER_WORDS = {
   cinco: '5', seis: '6', siete: '7', ocho: '8', nueve: '9',
   diez: '10', once: '11', doce: '12', trece: '13', catorce: '14',
   quince: '15', dieciseis: '16', dieciséis: '16', diecisiete: '17',
-  dieciocho: '18', diecinueve: '19', veinte: '20', treinta: '30', noventa: '90',
+  dieciocho: '18', diecinueve: '19', veinte: '20', veinticinco: '25', treinta: '30', noventa: '90',
 };
 
 const SPOKEN_FORMATIONS = [
+  { rx: /\b(?:1|uno)\s+(?:2|dos)\s+(?:1|uno)\s+(?:2|dos)\b/g, rep: '1-2-1-2' },
+  { rx: /\b(?:3|tres)\s+(?:1|uno)\s+(?:2|dos)\b/g, rep: '3-1-2' },
   { rx: /\b(?:1|uno)\s+(?:2|dos)\s+(?:3|tres)\b/g, rep: '1-2-3' },
   { rx: /\b(?:2|dos)\s+(?:3|tres)\s+(?:1|uno)\b/g, rep: '2-3-1' },
   { rx: /\b(?:3|tres)\s+(?:2|dos)\s+(?:1|uno)\b/g, rep: '3-2-1' },
@@ -34,9 +36,10 @@ export function normalizeVoiceText(rawText) {
 
   text = text.replace(/[¿?¡!.;,]+/g, ' ').replace(/\s+/g, ' ').trim();
 
-  // Common STT aliases
+  // Common STT & squad aliases (cristian -> pepe #3)
   text = text
     .replace(/\b(?:terrasa|teraza|terraca)\b/g, 'terrassa')
+    .replace(/\b(?:christian|cristi[aá]n)\b/g, 'pepe')
     .replace(/\ba\s*b\s*p\b/g, 'abp')
     .replace(/\bmodo\s+test\b/g, 'modo prueba')
     .replace(/\b90\s*s\b/g, '90 segundos');
@@ -54,7 +57,7 @@ export function normalizeVoiceText(rawText) {
     new RegExp(`\\b(entra|por|portero)\\s+(?:el\\s+|la\\s+|dorsal\\s+)?(${numPattern})\\b`, 'g'),
     (_, lead, numWord) => `${lead} ${NUMBER_WORDS[numWord] || numWord}`
   );
-  text = text.replace(/\b(entra|por|portero)\s+(?:el\s+|la\s+|dorsal\s+)(\d+)\b/g, '$1 $2');
+  text = text.replace(/\b(entra|por|portero)\s+(?:el\\s+|la\\s+|dorsal\\s+)(\d+)\b/g, '$1 $2');
 
   // Context-bound number words (dorsal, minuto, añade, prueba, parte, la)
   text = text.replace(
@@ -62,8 +65,11 @@ export function normalizeVoiceText(rawText) {
     (_, lead, numWord) => `${lead} ${NUMBER_WORDS[numWord] || numWord}`
   );
 
-  // Normalize "2 - 3 - 1" -> "2-3-1"
-  text = text.replace(/(\d)\s*-\s*(\d)(?:\s*-\s*(\d))?/g, (_, a, b, c) => (c ? `${a}-${b}-${c}` : `${a}-${b}`));
+  // Normalize "2 - 3 - 1" -> "2-3-1" and "1 - 2 - 1 - 2" -> "1-2-1-2"
+  text = text.replace(
+    /(\d)\s*-\s*(\d)(?:\s*-\s*(\d))?(?:\s*-\s*(\d))?/g,
+    (_, a, b, c, d) => [a, b, c, d].filter(Boolean).join('-')
+  );
 
   return text.replace(/\s+/g, ' ').trim();
 }

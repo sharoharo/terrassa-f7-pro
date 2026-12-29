@@ -132,6 +132,8 @@ export function mirrorStepHorizontally(step) {
   const swapSlotSide = (slot) => {
     if (slot === 'DD') return 'DI';
     if (slot === 'DI') return 'DD';
+    if (slot === 'BD') return 'BI';
+    if (slot === 'BI') return 'BD';
     if (slot === 'ED') return 'EI';
     if (slot === 'EI') return 'ED';
     return slot;
@@ -706,6 +708,9 @@ export function normalizeForSpeech(text = '') {
     .replace(/\bDC\b/g, 'delantero')
     .replace(/\bDD\b/g, 'defensa derecho')
     .replace(/\bDI\b/g, 'defensa izquierdo')
+    .replace(/\bBD\b/g, 'banda derecha')
+    .replace(/\bBI\b/g, 'banda izquierda')
+    .replace(/\bMC\b/g, 'medio centro')
     .replace(/\bED\b/g, 'extremo derecho')
     .replace(/\bEI\b/g, 'extremo izquierdo')
     .replace(/\bPOR\b/g, 'portero')

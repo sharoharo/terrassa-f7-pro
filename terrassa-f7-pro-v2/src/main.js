@@ -1041,6 +1041,11 @@ document.addEventListener('click', async (e) => {
     store.togglePlayerSecondaryPos(parts[2], parts[3]);
     return;
   }
+  if (act === 'players:restoreSeed') {
+    const count = await store.restoreSeedPlayers();
+    toast(`Plantilla base Terrassa FC S12C restaurada (${count} jugadores)`);
+    return;
+  }
   if (act === 'players:exportJson') {
     downloadJsonFile('terrassa-f7-plantilla.json', store.exportPlayersJSON());
     toast('Plantilla JSON exportada');

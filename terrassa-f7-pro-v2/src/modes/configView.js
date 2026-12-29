@@ -13,6 +13,8 @@ import {
   APP_VERSION,
   CHANGES_MODES,
   COMPETITION_PROFILES,
+  F7_POSITIONS,
+  F7_POSITION_LABELS,
   MATCH_FORMAT_PRESETS,
   PERIOD_DURATION_PRESETS,
   PLAYER_STATUS_META,
@@ -295,7 +297,7 @@ function buildRulesTab(store) {
 }
 
 function buildSquadTab(store) {
-  const slots = ['P', 'DI', 'C', 'DD', 'EI', 'ED', 'DC'];
+  const slots = F7_POSITIONS;
   const { players, matrix } = store.state.match;
 
   const rows = players
@@ -309,7 +311,7 @@ function buildSquadTab(store) {
 
       return `
         <tr>
-          <td class="td-player"><strong>#${p.dorsal ?? p.number}</strong> ${escapeHtml(p.name)}</td>
+          <td class="td-player" title="${escapeHtml(p.fullName || p.name)}"><strong>#${p.dorsal ?? p.number}</strong> ${escapeHtml(p.name)}</td>
           <td><select data-player-status-cfg="${p.id}" class="status-sel">${statusOpts}</select></td>
           ${cells}
           <td><button type="button" class="icon-btn-xs" data-action="player:delete:${p.id}">${icon('trash', 'hud-ico-xs')}</button></td>
@@ -323,6 +325,7 @@ function buildSquadTab(store) {
       <div class="cfg-card-head-row">
         <h2>Matriz de aptitudes (1–10)</h2>
         <div class="chip-row">
+          <button type="button" class="btn-secondary sm-btn" data-action="players:restoreSeed" title="Restaurar plantilla base Terrassa FC S12C (10 jugadores)">${icon('refresh', 'hud-ico-xs')}<span>Restaurar plantilla base</span></button>
           <button type="button" class="btn-secondary sm-btn" data-action="players:exportJson">${icon('download', 'hud-ico-xs')}<span>Exportar</span></button>
           <button type="button" class="btn-secondary sm-btn" data-action="players:copyJson">${icon('copy', 'hud-ico-xs')}<span>Copiar</span></button>
           <label class="btn-secondary sm-btn file-btn">
@@ -334,14 +337,14 @@ function buildSquadTab(store) {
       <p class="muted-xs">Guardada en <code>IndexedDB → players</code> (no se borra al resetear partido). Para editar habilidades 1–5, posiciones secundarias y <strong>alias de voz</strong>, abre <strong>Jugadores</strong> en el rail derecho.</p>
       <div class="matrix-scroll">
         <table class="matrix-table">
-          <thead><tr><th>Jugador</th><th>Estado</th>${slots.map((s) => `<th>${s}</th>`).join('')}<th></th></tr></thead>
+          <thead><tr><th>Jugador</th><th>Estado</th>${slots.map((s) => `<th title="${escapeHtml(F7_POSITION_LABELS[s] || s)}">${s}</th>`).join('')}<th></th></tr></thead>
           <tbody>${rows}</tbody>
         </table>
       </div>
       <form id="cfg-add-player-form" class="add-player-row">
         <input type="text" name="name" placeholder="Nuevo jugador" required maxlength="18" />
         <input type="number" name="number" placeholder="#" min="1" max="99" value="${players.length + 1}" />
-        <select name="primarySlot">${slots.map((s) => `<option value="${s}">${s}</option>`).join('')}</select>
+        <select name="primarySlot">${slots.map((s) => `<option value="${s}">${s} — ${escapeHtml(F7_POSITION_LABELS[s] || s)}</option>`).join('')}</select>
         <button type="submit" class="btn-primary">${icon('plus', 'hud-ico-xs')}<span>Añadir</span></button>
       </form>
     </div>

@@ -17,6 +17,7 @@ import {
   APP_VERSION,
   DRAW_COLORS,
   F7_POSITIONS,
+  F7_POSITION_LABELS,
   PLAYER_STATUS_META,
   RIVAL_FORMATION_IDS,
   RIVAL_THREAT_TAGS,
@@ -386,21 +387,25 @@ function buildPlayersDrawer(store) {
               <label class="cfg-field">
                 <span>Posición 1.ª</span>
                 <select data-pedit-id="${p.id}" data-pedit-field="primaryPos">
-                  ${F7_POSITIONS.map((pos) => `<option value="${pos}" ${pPos === pos ? 'selected' : ''}>${pos}</option>`).join('')}
+                  ${F7_POSITIONS.map((pos) => `<option value="${pos}" ${pPos === pos ? 'selected' : ''}>${pos} — ${escapeHtml(F7_POSITION_LABELS[pos] || pos)}</option>`).join('')}
                 </select>
               </label>
             </div>
+            ${p.fullName ? `<p class="muted-xs" style="margin:0 0 4px;">Ficha: ${escapeHtml(p.fullName)}</p>` : ''}
             <label class="cfg-field">
-              <span>Alias de voz (separados por comas, ej: «miel, mayel»)</span>
+              <span>Alias de voz (separados por comas, ej: «cristian»)</span>
               <input type="text" data-pedit-id="${p.id}" data-pedit-field="aliases" value="${escapeHtml((p.aliases || []).join(', '))}" placeholder="alias1, alias2" />
             </label>
             <div class="pedit-sec">
-              <span class="pill-tag">POSICIONES SECUNDARIAS</span>
+              <span class="pill-tag">POSICIONES SECUNDARIAS (orden de prioridad)</span>
               <div class="chip-row">
                 ${F7_POSITIONS.filter((pos) => pos !== pPos)
-                  .map(
-                    (pos) => `<button type="button" class="chip-btn sm-chip ${secList.includes(pos) ? 'is-active' : ''}" data-action="player:toggleSec:${p.id}:${pos}">${pos}</button>`
-                  )
+                  .map((pos) => {
+                    const secIdx = secList.indexOf(pos);
+                    const isOn = secIdx >= 0;
+                    const label = F7_POSITION_LABELS[pos] || pos;
+                    return `<button type="button" class="chip-btn sm-chip ${isOn ? 'is-active' : ''}" data-action="player:toggleSec:${p.id}:${pos}" title="${escapeHtml(label)}${isOn ? ` (prioridad #${secIdx + 1}, toca para quitar)` : ' (toca para añadir)'}">${pos}${isOn ? `·${secIdx + 1}` : ''}</button>`;
+                  })
                   .join('')}
               </div>
             </div>
@@ -437,7 +442,7 @@ function buildPlayersDrawer(store) {
               <span class="pi-dorsal" style="background:${state.match.homeColor}">${dorsal}</span>
               <div class="pi-meta">
                 <div class="pi-name">
-                  <strong>${escapeHtml(p.name)}</strong>
+                  <strong title="${escapeHtml(p.fullName || p.name)}">${escapeHtml(p.name)}</strong>
                   <span class="pi-slot">${escapeHtml(pPos)}${secList.length ? ` (${secList.join('/')})` : ''}${slotNow ? ` · En campo` : ''}</span>
                 </div>
                 <div class="pi-sub">
@@ -471,6 +476,7 @@ function buildPlayersDrawer(store) {
       <button type="button" class="icon-btn-sm" data-action="drawer:close">${icon('close', 'hud-ico-sm')}</button>
     </header>
     <div class="players-io-bar">
+      <button type="button" class="btn-secondary sm-btn" data-action="players:restoreSeed" title="Restaurar plantilla base Terrassa FC S12C (10 jugadores)">${icon('refresh', 'hud-ico-xs')}<span>Restaurar plantilla base</span></button>
       <button type="button" class="btn-secondary sm-btn" data-action="players:exportJson">${icon('download', 'hud-ico-xs')}<span>Exportar</span></button>
       <button type="button" class="btn-secondary sm-btn" data-action="players:copyJson">${icon('copy', 'hud-ico-xs')}<span>Copiar</span></button>
       <label class="btn-secondary sm-btn file-btn">
@@ -478,14 +484,14 @@ function buildPlayersDrawer(store) {
         <input type="file" id="drawer-import-players" accept="application/json" hidden />
       </label>
     </div>
-    <p class="muted-xs">Persistente en <code>players</code> (no se borra al resetear partido). Prioridad de relevos: 1) mín. 2 partes → 2) <code>primaryPos</code> → 3) <code>secondaryPos</code> → 4) habilidad clave.</p>
+    <p class="muted-xs">Persistente en <code>players</code> (no se borra al resetear partido). Prioridad de relevos: 1) mín. partes → 2) <code>primaryPos</code> → 3) orden en <code>secondaryPos[]</code> → 4) habilidad clave.</p>
     <div class="players-info-list">${rows}</div>
     <details class="save-play-details" style="margin-top:8px;">
       <summary class="ico-inline">${icon('plus', 'hud-ico-xs')}<span>Añadir nuevo jugador</span></summary>
       <form id="cfg-add-player-form" class="add-player-row" style="margin-top:6px;">
         <input type="text" name="name" placeholder="Nombre" required maxlength="18" />
         <input type="number" name="number" placeholder="#" min="1" max="99" value="${state.match.players.length + 1}" />
-        <select name="primarySlot">${F7_POSITIONS.map((s) => `<option value="${s}">${s}</option>`).join('')}</select>
+        <select name="primarySlot">${F7_POSITIONS.map((s) => `<option value="${s}">${s} — ${escapeHtml(F7_POSITION_LABELS[s] || s)}</option>`).join('')}</select>
         <button type="submit" class="btn-primary sm-btn">${icon('plus', 'hud-ico-xs')}<span>Añadir</span></button>
       </form>
     </details>

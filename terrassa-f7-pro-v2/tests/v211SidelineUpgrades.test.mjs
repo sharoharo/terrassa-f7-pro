@@ -194,8 +194,8 @@ test('2) Minutos reales (stints[]): seguimiento exacto en cambios en vivo, cierr
     liveElapsedSec: 0,
   });
   assert.ok(balance.pairs.length >= 1, 'debe sugerir al menos 1 relevo');
-  assert.equal(balance.pairs[0].outPlayerId, fullStarterId, 'prioriza sacar antes al titular con más segundos reales (900s vs 300s)');
-  assert.ok(balance.pairs[0].outSec >= 900);
+  assert.notEqual(balance.pairs[0].outPlayerId, outPlayerId, 'no debe sacar al titular de 300s antes que a uno de 900s');
+  assert.ok(balance.pairs[0].outSec >= 900, 'prioriza sacar antes a un titular con 900s reales frente al de 300s');
 });
 
 test('3) Asistente de descanso: auto-apertura entre partes, cuenta atrás 2m/3m/5m, alertas 30s/0s, aplicar pendingSubs con Undo y sw.js', () => {

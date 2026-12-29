@@ -11,11 +11,14 @@ import { FORMATIONS, DEFAULT_LINEUP_WEIGHTS } from '../data/defaults.js';
 
 export const POSITION_KEY_SKILL = {
   P:  ['defensa', 'pase'],
-  C:  ['defensa', 'pase'],
-  DI: ['defensa', 'ritmo'],
   DD: ['defensa', 'ritmo'],
-  EI: ['ritmo', 'unoVsUno'],
+  DI: ['defensa', 'ritmo'],
+  C:  ['defensa', 'pase'],
+  BD: ['ritmo', 'pase'],
+  BI: ['ritmo', 'pase'],
+  MC: ['pase', 'defensa'],
   ED: ['ritmo', 'unoVsUno'],
+  EI: ['ritmo', 'unoVsUno'],
   DC: ['gol', 'unoVsUno'],
 };
 
@@ -55,6 +58,11 @@ export function getPositionMatchRank(player, slot) {
   return 0;
 }
 
+export function getSecondaryPositionIndex(player, slot) {
+  const sec = Array.isArray(player?.secondaryPos) ? player.secondaryPos : [];
+  return sec.indexOf(slot);
+}
+
 export function scorePlayerForSlot({
   player,
   matrix,
@@ -64,13 +72,15 @@ export function scorePlayerForSlot({
   weights = DEFAULT_LINEUP_WEIGHTS,
 }) {
   const posRank = getPositionMatchRank(player, slot); // 2 | 1 | 0
+  const secIndex = posRank === 1 ? getSecondaryPositionIndex(player, slot) : -1;
   const keySkill = getPlayerKeySkillScore(player, slot); // 1..5
-  const apt = Number(matrix?.[player.id]?.[slot]) || (posRank === 2 ? 9 : posRank === 1 ? 7 : 4);
+  const apt = Number(matrix?.[player.id]?.[slot]) || (posRank === 2 ? 10 : posRank === 1 ? Math.max(6, 8 - Math.min(2, secIndex)) : 4);
   const fairness = Math.max(1, 10 - playedCount * 2.3) + (benchedLast ? 2.8 : 0);
 
   // Explicit strict hierarchy weighting:
-  //   primaryPos (+14), secondaryPos (+7), keySkill (1..5 -> up to +5), fairness/apt tiebreak
-  const posBonus = posRank === 2 ? 14 : posRank === 1 ? 7 : 0;
+  //   primaryPos (+14), secondaryPos (+7 + orden en secondaryPos[]), keySkill (1..5 -> up to +5), fairness/apt tiebreak
+  const secOrderBonus = posRank === 1 && secIndex >= 0 ? Math.max(0, 1.5 - secIndex * 0.25) : 0;
+  const posBonus = posRank === 2 ? 14 : posRank === 1 ? 7 + secOrderBonus : 0;
   const total =
     posBonus +
     keySkill * 1.15 +
@@ -80,6 +90,7 @@ export function scorePlayerForSlot({
   return {
     total: Math.round(total * 100) / 100,
     posRank,
+    secIndex,
     keySkill,
     apt,
     trait: keySkill,
@@ -213,10 +224,10 @@ export function generateLineup({
   const chosenIds = new Set();
   const starters = {};
 
-  // Order slots: GK first, then spine, then flanks
+  // Order slots: GK first, then spine (C, MC, DC), then flanks (DI/DD, BI/BD, EI/ED)
   const orderedSlots = [...slots].sort((a, b) => {
-    const prio = { P: 0, C: 1, DC: 2, DI: 3, DD: 4, EI: 5, ED: 6 };
-    return (prio[a] ?? 9) - (prio[b] ?? 9);
+    const prio = { P: 0, C: 1, MC: 2, DC: 3, DI: 4, DD: 5, BI: 6, BD: 7, EI: 8, ED: 9 };
+    return (prio[a] ?? 12) - (prio[b] ?? 12);
   });
 
   orderedSlots.forEach((slot) => {
@@ -253,6 +264,10 @@ export function generateLineup({
         if (b.need !== a.need) return b.need - a.need;
         // 2) primaryPos (2) > secondaryPos (1) > other (0)
         if (b.score.posRank !== a.score.posRank) return b.score.posRank - a.score.posRank;
+        // 2b) Orden explícito dentro de secondaryPos[] (menor índice = mayor prioridad antes de skills/equidad)
+        if (a.score.posRank === 1 && b.score.posRank === 1 && a.score.secIndex !== b.score.secIndex) {
+          return a.score.secIndex - b.score.secIndex;
+        }
         // 3) Habilidad clave de la posición (1..5)
         if (b.score.keySkill !== a.score.keySkill) return b.score.keySkill - a.score.keySkill;
         // 4) Tiebreak por equidad / aptitud
@@ -263,7 +278,11 @@ export function generateLineup({
       const pick = candidates[0];
       chosenIds.add(pick.player.id);
       starters[slot] = pick.player.id;
-      const posTxt = pick.score.posRank === 2 ? 'pos.1ª' : pick.score.posRank === 1 ? 'pos.2ª' : 'poliv.';
+      const posTxt = pick.score.posRank === 2
+        ? 'pos.1ª'
+        : pick.score.posRank === 1
+          ? `pos.2ª #${pick.score.secIndex + 1}`
+          : 'poliv.';
       const reasonParts = [posTxt, `hab ${pick.score.keySkill}/5`];
       if (pick.minTier >= 3 && minReq > 0) reasonParts.push(`urg. mín. ${minReq}p`);
       else if (pick.need > 0) reasonParts.push(`faltan ${pick.need}p`);
@@ -295,7 +314,7 @@ export function generateLineup({
 /**
  * Sugiere en 1 toque el mejor suplente ante Tarjeta Azul o Lesión.
  * Prioridad estricta:
- *   1) Mínimo de partes, 2) primaryPos, 3) secondaryPos, 4) habilidad clave.
+ *   1) Mínimo de partes, 2) primaryPos, 3) orden en secondaryPos[], 4) habilidad clave.
  */
 export function suggestBlueCardReplacement({
   lockedPlayerId,
@@ -329,12 +348,21 @@ export function suggestBlueCardReplacement({
     .sort((a, b) => {
       if (b.need !== a.need) return b.need - a.need;
       if (b.score.posRank !== a.score.posRank) return b.score.posRank - a.score.posRank;
+      if (a.score.posRank === 1 && b.score.posRank === 1 && a.score.secIndex !== b.score.secIndex) {
+        return a.score.secIndex - b.score.secIndex;
+      }
       if (b.score.keySkill !== a.score.keySkill) return b.score.keySkill - a.score.keySkill;
       return b.score.total - a.score.total;
     });
 
   const best = candidates[0] || null;
-  const posLabel = best ? (best.score.posRank === 2 ? 'pos. principal' : best.score.posRank === 1 ? 'pos. secundaria' : 'polivalente') : '';
+  const posLabel = best
+    ? (best.score.posRank === 2
+      ? 'pos. principal'
+      : best.score.posRank === 1
+        ? `pos. secundaria #${best.score.secIndex + 1}`
+        : 'polivalente')
+    : '';
   const needLabel = best?.need > 0 ? `necesita ${best.need}p · ` : '';
   return {
     suggestedPlayer: best?.player || null,

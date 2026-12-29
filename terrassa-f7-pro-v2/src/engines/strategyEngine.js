@@ -6,7 +6,7 @@
 
 import { rankPlaysForRival } from './playbookEngine.js';
 
-const RIVAL_FORM_COUNTERS = {
+export const RIVAL_FORM_COUNTERS = {
   '2-2-2': {
     formation: '2-3-1',
     phase: 'SAL',
@@ -26,6 +26,21 @@ const RIVAL_FORM_COUNTERS = {
     formation: '2-3-1',
     phase: 'ATA',
     note: 'Superioridad numérica por dentro entre sus dos líneas de tres.',
+  },
+  '1-2-3': {
+    formation: '3-1-2',
+    phase: 'DEF',
+    note: 'Línea de 3 más pivote MC para contener su tridente ofensivo y salir por bandas.',
+  },
+  '1-2-1-2': {
+    formation: '3-1-2',
+    phase: 'ATA',
+    note: 'Amplitud con extremos abiertos y pivote MC para rodear su rombo interior.',
+  },
+  '3-1-2': {
+    formation: '1-2-1-2',
+    phase: 'SAL',
+    note: 'Escalonar salida en rombo (C, DD/DI y MC) para superar a sus 2 puntas y fijar su pivote.',
   },
 };
 

@@ -7,9 +7,22 @@
 
 import { DEFAULT_TEAM_ID, stampEntity } from '../utils/ids.js';
 
-export const APP_VERSION = 'v2.20';
+export const APP_VERSION = 'v2.21';
 
-export const F7_POSITIONS = ['P', 'DD', 'DI', 'C', 'ED', 'EI', 'DC'];
+export const F7_POSITIONS = ['P', 'DD', 'DI', 'C', 'BD', 'BI', 'MC', 'ED', 'EI', 'DC'];
+
+export const F7_POSITION_LABELS = {
+  P:  'Portero',
+  DD: 'Defensa derecho',
+  DI: 'Defensa izquierdo',
+  C:  'Defensa central',
+  BD: 'Banda derecha',
+  BI: 'Banda izquierda',
+  MC: 'Medio centro',
+  ED: 'Extremo derecho',
+  EI: 'Extremo izquierdo',
+  DC: 'Delantero centro',
+};
 
 export const SKILL_META = {
   ritmo:       { label: 'Ritmo',        short: 'RIT' },
@@ -129,6 +142,21 @@ export const FORMATIONS = {
       { slot: 'DC', x: 0.45, y: 0.50 },
     ],
   },
+  '3-1-2': {
+    id: '3-1-2',
+    name: '3-1-2',
+    color: '#14b8a6',
+    desc: 'Línea de 3 (DD, C, DI), pivote MC y dos extremos abiertos (ED, EI).',
+    positions: [
+      { slot: 'P',  x: 0.07, y: 0.50 },
+      { slot: 'DI', x: 0.23, y: 0.20 },
+      { slot: 'C',  x: 0.20, y: 0.50 },
+      { slot: 'DD', x: 0.23, y: 0.80 },
+      { slot: 'MC', x: 0.34, y: 0.50 },
+      { slot: 'EI', x: 0.45, y: 0.24 },
+      { slot: 'ED', x: 0.45, y: 0.76 },
+    ],
+  },
   '2-2-2': {
     id: '2-2-2',
     name: '2-2-2',
@@ -159,13 +187,39 @@ export const FORMATIONS = {
       { slot: 'ED', x: 0.45, y: 0.82 },
     ],
   },
+  '1-2-1-2': {
+    id: '1-2-1-2',
+    name: '1-2-1-2',
+    color: '#ec4899',
+    desc: 'Rombo escalonado: apoyo central C, base DD/DI, interior MC y puntas/bandas ED/EI.',
+    positions: [
+      { slot: 'P',  x: 0.07, y: 0.50 },
+      { slot: 'C',  x: 0.19, y: 0.50 },
+      { slot: 'DI', x: 0.28, y: 0.24 },
+      { slot: 'DD', x: 0.28, y: 0.76 },
+      { slot: 'MC', x: 0.37, y: 0.50 },
+      { slot: 'EI', x: 0.46, y: 0.26 },
+      { slot: 'ED', x: 0.46, y: 0.74 },
+    ],
+  },
 };
 
-export const RIVAL_FORMATION_IDS = ['3-3', '2-3-1', '3-2-1', '2-2-2', '1-2-3', 'free'];
+export const RIVAL_FORMATION_IDS = ['3-3', '2-3-1', '3-2-1', '3-1-2', '2-2-2', '1-2-3', '1-2-1-2', 'free'];
 
 export function buildRivalPositions(formationId = '2-3-1', flipped = false) {
   const base = FORMATIONS[formationId] || FORMATIONS['2-3-1'];
-  const mirrorSlots = { P: 'P', DI: 'DD', DD: 'DI', C: 'C', EI: 'ED', ED: 'EI', DC: 'DC' };
+  const mirrorSlots = {
+    P: 'P',
+    DI: 'DD',
+    DD: 'DI',
+    C: 'C',
+    BI: 'BD',
+    BD: 'BI',
+    MC: 'MC',
+    EI: 'ED',
+    ED: 'EI',
+    DC: 'DC',
+  };
   return base.positions.map((pos, idx) => {
     const x = flipped ? 1 - (0.52 - pos.x * 0.85) : 1 - pos.x;
     const y = flipped ? pos.y : 1 - pos.y;
@@ -295,9 +349,15 @@ export function normalizePlayer(raw, teamId = DEFAULT_TEAM_ID) {
   const pPos = F7_POSITIONS.includes(raw?.primaryPos || raw?.primarySlot)
     ? (raw.primaryPos || raw.primarySlot)
     : 'C';
-  const sec = Array.isArray(raw?.secondaryPos)
-    ? raw.secondaryPos.filter((s) => F7_POSITIONS.includes(s) && s !== pPos)
-    : [];
+  // Conserva estrictamente el orden y todos los elementos válidos sin reemplazar unos por otros (D10)
+  const sec = [];
+  if (Array.isArray(raw?.secondaryPos)) {
+    raw.secondaryPos.forEach((s) => {
+      if (F7_POSITIONS.includes(s) && s !== pPos && !sec.includes(s)) {
+        sec.push(s);
+      }
+    });
+  }
   const t = raw?.traits || {};
   const skills = {
     ritmo: clamp5(raw?.skills?.ritmo ?? Math.round((t.velocidad || 6) / 2)),
@@ -323,6 +383,7 @@ export function normalizePlayer(raw, teamId = DEFAULT_TEAM_ID) {
     {
       id: raw?.id || `p_${Math.random().toString(36).slice(2, 10)}`,
       name: String(raw?.name || 'Jugador').trim().slice(0, 24),
+      fullName: String(raw?.fullName || '').trim().slice(0, 64),
       aliases,
       dorsal,
       number: dorsal,
@@ -351,16 +412,20 @@ export function buildMatrixFromPlayers(players, existingMatrix = {}) {
   const matrix = {};
   (players || []).forEach((p) => {
     const prev = existingMatrix?.[p.id] || {};
+    const secList = Array.isArray(p.secondaryPos) ? p.secondaryPos : [];
     const row = {};
     F7_POSITIONS.forEach((pos) => {
       if (prev[pos] !== undefined) {
         row[pos] = Number(prev[pos]) || 5;
       } else if (pos === p.primaryPos) {
-        row[pos] = 9;
-      } else if ((p.secondaryPos || []).includes(pos)) {
-        row[pos] = 7;
+        row[pos] = 10;
       } else {
-        row[pos] = p.primaryPos === 'P' ? 2 : 4;
+        const secIdx = secList.indexOf(pos);
+        if (secIdx >= 0) {
+          row[pos] = Math.max(6, 8 - Math.min(2, secIdx));
+        } else {
+          row[pos] = p.primaryPos === 'P' ? 2 : 4;
+        }
       }
     });
     matrix[p.id] = row;
@@ -371,62 +436,109 @@ export function buildMatrixFromPlayers(players, existingMatrix = {}) {
 export function createSeedPlayers(teamId = DEFAULT_TEAM_ID) {
   const raw = [
     {
-      id: 'p_akon', name: 'Akon', dorsal: 1, primaryPos: 'P', secondaryPos: [],
+      id: 'p_akon',
+      name: 'Akon',
+      fullName: 'Otoniel Bello Rodríguez',
+      dorsal: 25,
+      primaryPos: 'P',
+      secondaryPos: [],
+      aliases: [],
       skills: { ritmo: 3, gol: 1, defensa: 4, pase: 4, unoVsUno: 2, balonParado: 3 },
-      apt: { P: 10, DI: 2, C: 3, DD: 2, EI: 2, ED: 2, DC: 1 },
     },
     {
-      id: 'p_pepe', name: 'Pepe', dorsal: 4, primaryPos: 'C', secondaryPos: ['DI', 'DD'],
-      skills: { ritmo: 3, gol: 2, defensa: 5, pase: 4, unoVsUno: 3, balonParado: 3 },
-      apt: { P: 3, DI: 7, C: 10, DD: 7, EI: 4, ED: 4, DC: 4 },
-    },
-    {
-      id: 'p_dani', name: 'Dani', dorsal: 3, primaryPos: 'DI', secondaryPos: ['EI', 'C'],
-      skills: { ritmo: 4, gol: 3, defensa: 4, pase: 4, unoVsUno: 3, balonParado: 4 },
-      apt: { P: 1, DI: 10, C: 6, DD: 6, EI: 8, ED: 5, DC: 4 },
-    },
-    {
-      id: 'p_mael', name: 'Mael', dorsal: 2, primaryPos: 'DD', secondaryPos: ['ED', 'C'],
+      id: 'p_mael',
+      name: 'Mael',
+      fullName: 'Caballero Pérez',
+      dorsal: 4,
+      primaryPos: 'DD',
+      secondaryPos: ['C', 'DI'],
+      aliases: [],
       skills: { ritmo: 4, gol: 2, defensa: 5, pase: 4, unoVsUno: 3, balonParado: 3 },
-      apt: { P: 1, DI: 6, C: 7, DD: 10, EI: 5, ED: 7, DC: 4 },
     },
     {
-      id: 'p_luc', name: 'Luc', dorsal: 9, primaryPos: 'DC', secondaryPos: ['EI', 'ED'],
-      skills: { ritmo: 4, gol: 5, defensa: 3, pase: 3, unoVsUno: 4, balonParado: 3 },
-      apt: { P: 1, DI: 3, C: 6, DD: 3, EI: 7, ED: 7, DC: 10 },
+      id: 'p_pepe',
+      name: 'Pepe',
+      fullName: 'Christian Magalhaes de Oliveira',
+      dorsal: 3,
+      primaryPos: 'DD',
+      secondaryPos: ['C', 'DI'],
+      aliases: ['cristian'],
+      skills: { ritmo: 3, gol: 2, defensa: 5, pase: 4, unoVsUno: 3, balonParado: 3 },
     },
     {
-      id: 'p_jairo', name: 'Jairo', dorsal: 11, primaryPos: 'EI', secondaryPos: ['DC', 'ED'],
+      id: 'p_dani',
+      name: 'Dani',
+      fullName: 'Sánchez Vilches',
+      dorsal: 18,
+      primaryPos: 'DI',
+      secondaryPos: ['BI', 'MC', 'C', 'BD'],
+      aliases: [],
+      skills: { ritmo: 4, gol: 3, defensa: 4, pase: 4, unoVsUno: 3, balonParado: 4 },
+    },
+    {
+      id: 'p_enzo',
+      name: 'Enzo',
+      fullName: 'López Canet',
+      dorsal: 7,
+      primaryPos: 'BD',
+      secondaryPos: ['ED', 'MC', 'DC', 'EI', 'DI', 'DD'],
+      aliases: [],
+      skills: { ritmo: 5, gol: 4, defensa: 3, pase: 4, unoVsUno: 4, balonParado: 4 },
+    },
+    {
+      id: 'p_montes',
+      name: 'Montes',
+      fullName: 'Hugo Montes Bello',
+      dorsal: 5,
+      primaryPos: 'MC',
+      secondaryPos: ['DC', 'BD', 'BI'],
+      aliases: [],
+      skills: { ritmo: 4, gol: 4, defensa: 3, pase: 5, unoVsUno: 4, balonParado: 4 },
+    },
+    {
+      id: 'p_jairo',
+      name: 'Jairo',
+      fullName: 'Tomás Alarcón',
+      dorsal: 10,
+      primaryPos: 'DC',
+      secondaryPos: ['ED', 'EI', 'BD', 'BI', 'DD', 'DI'],
+      aliases: [],
       skills: { ritmo: 5, gol: 4, defensa: 3, pase: 4, unoVsUno: 5, balonParado: 5 },
-      apt: { P: 1, DI: 5, C: 4, DD: 4, EI: 10, ED: 8, DC: 9 },
     },
     {
-      id: 'p_enzo', name: 'Enzo', dorsal: 7, primaryPos: 'ED', secondaryPos: ['EI', 'DC'],
-      skills: { ritmo: 5, gol: 4, defensa: 3, pase: 3, unoVsUno: 4, balonParado: 4 },
-      apt: { P: 1, DI: 4, C: 4, DD: 6, EI: 8, ED: 10, DC: 8 },
+      id: 'p_fructu',
+      name: 'Fructu',
+      fullName: 'Hugo Fructuoso Castro',
+      dorsal: 9,
+      primaryPos: 'EI',
+      secondaryPos: ['ED', 'BI', 'BD'],
+      aliases: [],
+      skills: { ritmo: 4, gol: 4, defensa: 3, pase: 4, unoVsUno: 4, balonParado: 3 },
     },
     {
-      id: 'p_nelson', name: 'Nelson', dorsal: 10, primaryPos: 'C', secondaryPos: ['DC', 'EI'],
-      skills: { ritmo: 3, gol: 3, defensa: 4, pase: 5, unoVsUno: 4, balonParado: 4 },
-      apt: { P: 2, DI: 6, C: 9, DD: 6, EI: 7, ED: 7, DC: 7 },
+      id: 'p_luc',
+      name: 'Luc',
+      fullName: 'Alfred Sprey Martin',
+      dorsal: 14,
+      primaryPos: 'DC',
+      secondaryPos: ['ED', 'EI', 'BD', 'BI'],
+      aliases: [],
+      skills: { ritmo: 4, gol: 5, defensa: 3, pase: 3, unoVsUno: 4, balonParado: 3 },
     },
     {
-      id: 'p_fructu', name: 'Fructu', dorsal: 6, primaryPos: 'DI', secondaryPos: ['DD', 'C'],
-      skills: { ritmo: 4, gol: 2, defensa: 4, pase: 4, unoVsUno: 3, balonParado: 3 },
-      apt: { P: 2, DI: 9, C: 7, DD: 8, EI: 6, ED: 5, DC: 4 },
-    },
-    {
-      id: 'p_montes', name: 'Montes', dorsal: 8, primaryPos: 'ED', secondaryPos: ['EI', 'DC'],
-      skills: { ritmo: 5, gol: 4, defensa: 3, pase: 3, unoVsUno: 4, balonParado: 3 },
-      apt: { P: 1, DI: 4, C: 5, DD: 5, EI: 9, ED: 9, DC: 8 },
+      id: 'p_nelson',
+      name: 'Nelson',
+      fullName: 'Matala Boleka',
+      dorsal: 11,
+      primaryPos: 'DC',
+      secondaryPos: ['ED', 'EI', 'BD', 'BI'],
+      aliases: [],
+      skills: { ritmo: 4, gol: 4, defensa: 3, pase: 4, unoVsUno: 4, balonParado: 4 },
     },
   ];
 
   const players = raw.map((p) => normalizePlayer({ ...p, available: true, status: 'available' }, teamId));
-  const matrix = {};
-  raw.forEach((p) => {
-    matrix[p.id] = { ...p.apt };
-  });
+  const matrix = buildMatrixFromPlayers(players, {});
 
   return { players, matrix };
 }

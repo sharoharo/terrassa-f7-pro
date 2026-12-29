@@ -8,6 +8,7 @@ import { DEFAULT_TEAM_ID, deepClone, nowIso, stampEntity, uuidv4, clamp01 } from
 import {
   COMPETITION_PROFILES,
   DEFAULT_LINEUP_WEIGHTS,
+  F7_POSITIONS,
   FORMATIONS,
   MATCH_FORMAT_PRESETS,
   buildMatrixFromPlayers,
@@ -122,7 +123,9 @@ function buildStarterMapFromPlayers(players, formationId = '3-3') {
   const map = {};
   form.positions.forEach((pos) => {
     const exact = avail.find((p) => !used.has(p.id) && (p.primaryPos || p.primarySlot) === pos.slot);
-    const sec = avail.find((p) => !used.has(p.id) && (p.secondaryPos || []).includes(pos.slot));
+    const sec = avail
+      .filter((p) => !used.has(p.id) && (p.secondaryPos || []).includes(pos.slot))
+      .sort((a, b) => (a.secondaryPos || []).indexOf(pos.slot) - (b.secondaryPos || []).indexOf(pos.slot))[0];
     const any = avail.find((p) => !used.has(p.id));
     const pick = exact || sec || any || null;
     if (pick) {
@@ -3749,10 +3752,54 @@ export class SidelineStore {
 
   togglePlayerSecondaryPos(playerId, pos) {
     const p = this.getPlayerById(playerId);
-    if (!p || pos === (p.primaryPos || p.primarySlot)) return;
+    if (!p || !F7_POSITIONS.includes(pos) || pos === (p.primaryPos || p.primarySlot)) return;
     const cur = Array.isArray(p.secondaryPos) ? [...p.secondaryPos] : [];
     const next = cur.includes(pos) ? cur.filter((x) => x !== pos) : [...cur, pos];
     this.updatePlayer(playerId, { secondaryPos: next });
+  }
+
+  async restoreSeedPlayers() {
+    const { players, matrix } = createSeedPlayers(this.state.match.team_id);
+    this.state.match.players = players;
+    this.state.match.matrix = matrix;
+    const validIds = new Set(players.map((p) => p.id));
+    const isFreshMatch =
+      !this.state.match.clock?.running &&
+      (Number(this.state.match.clock?.elapsedSec) || 0) === 0 &&
+      !(this.state.match.score?.events || []).length;
+
+    const reconcileBoard = (board) => {
+      if (!board || !Array.isArray(board.homeTokens)) return;
+      const starterMap = buildStarterMapFromPlayers(players, board.formationId || '3-3');
+      if (isFreshMatch) {
+        board.homeTokens.forEach((tok) => {
+          tok.playerId = starterMap[tok.slot] || null;
+        });
+        return;
+      }
+      const used = new Set(
+        board.homeTokens.map((t) => t.playerId).filter((id) => id && validIds.has(id))
+      );
+      board.homeTokens.forEach((tok) => {
+        if (tok.playerId && validIds.has(tok.playerId)) return;
+        const candidate = starterMap[tok.slot];
+        if (candidate && !used.has(candidate)) {
+          tok.playerId = candidate;
+          used.add(candidate);
+        } else {
+          const fallback = players.find((p) => !used.has(p.id));
+          tok.playerId = fallback ? fallback.id : null;
+          if (fallback) used.add(fallback.id);
+        }
+      });
+    };
+
+    reconcileBoard(this.state.match.tacticBoard);
+    Object.values(this.state.match.parts || {}).forEach((part) => reconcileBoard(part));
+
+    await this.storage.savePlayers?.(players);
+    this.notify('roster');
+    return players.length;
   }
 
   updatePlayerSkill(playerId, skillKey, value) {

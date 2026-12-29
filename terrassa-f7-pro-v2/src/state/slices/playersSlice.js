@@ -3,7 +3,7 @@
  * estadísticas del partido actual y cambios por nombre / alias / dorsal.
  */
 
-import { buildMatrixFromPlayers, normalizePlayer } from '../../data/defaults.js';
+import { F7_POSITIONS, buildMatrixFromPlayers, normalizePlayer } from '../../data/defaults.js';
 import { uuidv4 } from '../../utils/ids.js';
 
 function cleanStr(s) {
@@ -52,11 +52,19 @@ export function updatePlayerInMatch(match, playerId, patch) {
   const cur = match.players[idx];
   const nextPrimary = patch.primaryPos ?? patch.primarySlot ?? cur.primaryPos ?? cur.primarySlot;
   const rawSec = patch.secondaryPos !== undefined ? patch.secondaryPos : (cur.secondaryPos || []);
-  const nextSec = Array.isArray(rawSec) ? rawSec.filter((s) => s !== nextPrimary) : [];
+  const nextSec = [];
+  if (Array.isArray(rawSec)) {
+    rawSec.forEach((s) => {
+      if (F7_POSITIONS.includes(s) && s !== nextPrimary && !nextSec.includes(s)) {
+        nextSec.push(s);
+      }
+    });
+  }
   const merged = normalizePlayer(
     {
       ...cur,
       ...patch,
+      fullName: patch.fullName !== undefined ? patch.fullName : cur.fullName,
       dorsal: patch.dorsal ?? patch.number ?? cur.dorsal,
       primaryPos: nextPrimary,
       primarySlot: nextPrimary,
@@ -70,6 +78,13 @@ export function updatePlayerInMatch(match, playerId, patch) {
   if (patch.primaryPos !== undefined || patch.primarySlot !== undefined) {
     if (!match.matrix[playerId]) match.matrix[playerId] = {};
     match.matrix[playerId][merged.primaryPos] = Math.max(9, Number(match.matrix[playerId][merged.primaryPos]) || 9);
+  }
+  if (patch.secondaryPos !== undefined) {
+    if (!match.matrix[playerId]) match.matrix[playerId] = {};
+    merged.secondaryPos.forEach((pos, secIdx) => {
+      const floor = Math.max(6, 8 - Math.min(2, secIdx));
+      match.matrix[playerId][pos] = Math.max(floor, Number(match.matrix[playerId][pos]) || floor);
+    });
   }
   return true;
 }
