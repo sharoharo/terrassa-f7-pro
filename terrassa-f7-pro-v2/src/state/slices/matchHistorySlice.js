@@ -27,6 +27,8 @@ export function buildMatchArchiveReport(match, telemetry = [], partIds = ['part1
     homeName: match.homeName || 'TERRASSA',
     rivalName: match.rival?.name || 'RIVAL',
     isTestMatch: Boolean(match.testMode || match.clock?.testMode),
+    periodCount: partIds.length,
+    formatPresetId: match.formatPresetId || match.competitionRules?.id || 'liga_f7',
     periodDurationSec: Number(match.periodDurationSec) || 900,
     score: { team: goalsHome, rival: goalsAway },
     periodScores,

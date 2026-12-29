@@ -62,8 +62,12 @@ function collectSegmentMarkers(part, match, durationSec) {
 export function computeMatchProgressState(store) {
   const { state } = store;
   const { match } = state;
+  const periodCount = Math.max(
+    1,
+    Math.min(4, Number(store.getPeriodCount ? store.getPeriodCount() : (match.periodCount ?? match.competitionRules?.periodCount ?? match.competitionRules?.periodsCount ?? 4)) || 4)
+  );
   const clock = match.clock || { period: 1, elapsedSec: 0, running: false };
-  const activePeriod = Math.max(1, Math.min(4, Number(clock.period) || 1));
+  const activePeriod = Math.max(1, Math.min(periodCount, Number(clock.period) || 1));
   const elapsedSec = Math.max(0, store.getLiveElapsedSec());
   const durationSec = Math.max(10, store.getPeriodDurationSec());
   const running = Boolean(clock.running);
@@ -72,7 +76,7 @@ export function computeMatchProgressState(store) {
   const testMode = Boolean(match.testMode);
   const overtime = !isFin && elapsedSec >= durationSec;
 
-  const segments = [1, 2, 3, 4].map((p) => {
+  const segments = Array.from({ length: periodCount }, (_, idx) => idx + 1).map((p) => {
     const partId = `part${p}`;
     const part = match.parts?.[partId] || { goals: [], cardEvents: [] };
     let status = 'pending';
@@ -112,6 +116,7 @@ export function computeMatchProgressState(store) {
   return {
     isPizarra,
     isFin,
+    periodCount,
     activePeriod,
     elapsedSec,
     durationSec,
@@ -169,8 +174,8 @@ export function renderMatchProgressBar(store) {
     .join('');
 
   return `
-    <div id="match-progress-bar" class="match-progress-bar ${prog.isPizarra ? 'is-pizarra-mode' : ''} ${prog.overtime ? 'is-overtime' : ''}" role="group" aria-label="Progreso del partido por partes">
-      <div class="mp-segments">${segHtml}</div>
+    <div id="match-progress-bar" class="match-progress-bar ${prog.isPizarra ? 'is-pizarra-mode' : ''} ${prog.overtime ? 'is-overtime' : ''}" data-period-count="${prog.periodCount}" role="group" aria-label="Progreso del partido por partes">
+      <div class="mp-segments" style="--mp-cols:${prog.periodCount}">${segHtml}</div>
       <div class="mp-meta">
         ${prog.testMode ? '<span class="mp-test-pill" title="Modo prueba activo">TEST</span>' : ''}
         <span id="mp-readout" class="mp-readout ${prog.isPizarra ? 'is-pizarra' : ''}">${escapeHtml(prog.readout)}</span>
@@ -180,8 +185,8 @@ export function renderMatchProgressBar(store) {
           class="mp-end-btn"
           data-action="period:end"
           ${prog.overtime && !prog.isFin ? '' : 'hidden'}
-          title="${prog.activePeriod >= 4 ? 'Finalizar partido' : `Cerrar Parte ${prog.activePeriod}`}"
-        >${prog.activePeriod >= 4 ? 'Final' : 'Fin parte'}</button>
+          title="${prog.activePeriod >= prog.periodCount ? 'Finalizar partido' : `Cerrar Parte ${prog.activePeriod}`}"
+        >${prog.activePeriod >= prog.periodCount ? 'Final' : 'Fin parte'}</button>
       </div>
     </div>
   `;
@@ -197,6 +202,7 @@ export function updateMatchProgressOnly(store) {
 
   root.classList.toggle('is-pizarra-mode', prog.isPizarra);
   root.classList.toggle('is-overtime', prog.overtime);
+  root.dataset.periodCount = String(prog.periodCount);
 
   prog.segments.forEach((seg) => {
     const btn = root.querySelector(`[data-mp-period="${seg.period}"]`);
@@ -218,6 +224,6 @@ export function updateMatchProgressOnly(store) {
   const endBtn = document.getElementById('mp-end-btn');
   if (endBtn) {
     endBtn.hidden = !(prog.overtime && !prog.isFin);
-    endBtn.textContent = prog.activePeriod >= 4 ? 'Final' : 'Fin parte';
+    endBtn.textContent = prog.activePeriod >= prog.periodCount ? 'Final' : 'Fin parte';
   }
 }

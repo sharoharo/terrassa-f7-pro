@@ -34,8 +34,9 @@ const RIVAL_FORM_COUNTERS = {
  *   - En P4 perdiendo o `goal_diff` con -2+: prioriza REMONTADA (`2-2-2 T-OF`).
  *   - En P1–P3 (o si aún queda margen): prioriza CONTENCIÓN (`3-2-1 DEF`) para frenar la racha.
  */
-export function getConcededStreakPlan({ diff = 0, periodNum = 1, objective = 'win' } = {}) {
-  const isLateChase = (periodNum >= 4 && diff < 0) || (objective === 'goal_diff' && diff <= -2);
+export function getConcededStreakPlan({ diff = 0, periodNum = 1, periodCount = 4, objective = 'win' } = {}) {
+  const totalP = Math.max(1, Math.min(4, Number(periodCount) || 4));
+  const isLateChase = (periodNum >= totalP && diff < 0) || (objective === 'goal_diff' && diff <= -2);
   if (isLateChase) {
     return {
       mode: 'comeback',
@@ -94,8 +95,10 @@ export function computeStrategyRecommendation({
   warningsCount = 0,
   playbook = [],
   concededStreak = false,
+  periodCount = 4,
 }) {
   const diff = (scores?.home || 0) - (scores?.away || 0);
+  const totalP = Math.max(1, Math.min(4, Number(periodCount) || 4));
   const periodNum = mode?.startsWith('part') ? Number(mode.replace('part', '')) : 1;
   const minute = Math.floor((timerSeconds || 0) / 60);
   const rivalBlock = rival?.style?.block || 'mid';
@@ -122,8 +125,8 @@ export function computeStrategyRecommendation({
       hasActionableDelta = true;
     }
     confidence = 0.84;
-  } else if (concededStreak || diff <= -2 || (diff < 0 && (periodNum >= 4 || objective === 'goal_diff'))) {
-    const streakPlan = getConcededStreakPlan({ diff, periodNum, objective });
+  } else if (concededStreak || diff <= -2 || (diff < 0 && (periodNum >= totalP || objective === 'goal_diff'))) {
+    const streakPlan = getConcededStreakPlan({ diff, periodNum, periodCount: totalP, objective });
     recommendedFormation = streakPlan.formation;
     recommendedPhase = streakPlan.phase;
     priorityTag = streakPlan.priorityTag;
@@ -131,7 +134,7 @@ export function computeStrategyRecommendation({
     adjustments.push(...streakPlan.adjustments);
     confidence = streakPlan.confidence;
     hasActionableDelta = true;
-  } else if (diff >= 2 && periodNum >= 3 && objective !== 'goal_diff') {
+  } else if (diff >= 2 && periodNum >= Math.max(1, totalP - 1) && objective !== 'goal_diff') {
     recommendedFormation = '3-2-1';
     recommendedPhase = 'DEF';
     priorityTag = 'PROTEGER';
@@ -238,6 +241,7 @@ export function buildRivalChangeProposal({
   activeFormation = '3-3',
   warningsCount = 0,
   playbook = [],
+  periodCount = 4,
   stamp = Date.now(),
 }) {
   const rec = computeStrategyRecommendation({
@@ -249,6 +253,7 @@ export function buildRivalChangeProposal({
     activeFormation,
     warningsCount,
     playbook,
+    periodCount,
   });
   const topPlay = rec.recommendedPlays?.[0] || null;
   const playPart = topPlay ? ` Jugada sugerida: ${topPlay.code}.` : '';

@@ -9,8 +9,10 @@ import {
   COMPETITION_PROFILES,
   DEFAULT_LINEUP_WEIGHTS,
   FORMATIONS,
+  MATCH_FORMAT_PRESETS,
   buildMatrixFromPlayers,
   buildRivalPositions,
+  buildSubWindowsForMode,
   createSeedPlayers,
   normalizePlayer,
 } from '../data/defaults.js';
@@ -29,9 +31,11 @@ import {
   checkPreEndWarning as sliceCheckPreEnd,
   checkQuarterTimeAnnouncement as sliceCheckQuarter,
   formatDurationShort,
+  getPeriodCount as sliceGetPeriodCount,
   getQuarterCheckpoints,
   getLiveElapsedSec as sliceGetLiveElapsedSec,
   getPeriodDurationSec as sliceGetPeriodDurationSec,
+  normalizePeriodCount,
   pauseClock as slicePauseClock,
   resetClock as sliceResetClock,
   resumeClock as sliceResumeClock,
@@ -40,10 +44,13 @@ import {
 } from './slices/clockSlice.js';
 import {
   addPlayerToMatch,
+  closeOpenPartStints,
   deletePlayerFromMatch,
+  ensurePartStintsInitialized,
   findHomePlayerByDorsal as sliceFindHomeByDorsal,
   findPlayerByNameOrDorsal as sliceFindByNameOrDorsal,
   getPlayerMatchStats as sliceGetPlayerStats,
+  reconcilePartStintsWithTokens,
   updatePlayerInMatch,
 } from './slices/playersSlice.js';
 import {
@@ -85,6 +92,7 @@ function createInitialPart(partId, number, formationId, starterMap, rivalFormati
     briefingPlayId: null,
     briefingSummary: '',
     pendingSubs: [],
+    stints: [],
     lastBenchSnapshot: [],
     blueCardOriginPart: null,
     goals,
@@ -154,6 +162,11 @@ export function createInitialMatchDoc(teamId = DEFAULT_TEAM_ID, customPlayers = 
       homeColor: '#d91b24',
       date: new Date().toISOString().slice(0, 10),
       competition: 'Liga F7',
+      formatPresetId: 'liga_f7',
+      periodCount: 4,
+      changesMode: 'normativa',
+      blueCardLocksRest: true,
+      strictNormative: true,
       venue: '',
       partDurationMin: 15,
       periodDurationSec: 900,
@@ -246,6 +259,7 @@ export class SidelineStore {
       ui: {
         selectedVectorId: null,
         selectedTokenId: null,
+        selectedTokenTeam: null,
         benchSwapPlayerId: null,
         activeDrawer: null, // null | 'lineup' | 'playbook' | 'players' | 'assistant' | 'rivalStyle' | 'score' | 'goal' | 'modePicker' | 'voiceHelp'
         strategyExpanded: false,
@@ -275,8 +289,70 @@ export class SidelineStore {
         activePlayAssignments: [],
         lastRivalAnalysis: null,
         criticalUndo: null,
+        breakTimer: null,
       },
     };
+  }
+
+  _normalizeMatchFormat(match) {
+    if (!match) return;
+    if (!match.competitionRules || typeof match.competitionRules !== 'object') {
+      match.competitionRules = deepClone(MATCH_FORMAT_PRESETS[0]);
+    }
+    const rules = match.competitionRules;
+    const periodCount = normalizePeriodCount(
+      match.periodCount ?? rules.periodCount ?? rules.periodsCount,
+      4
+    );
+    match.periodCount = periodCount;
+    rules.periodCount = periodCount;
+    rules.periodsCount = periodCount;
+
+    const rawChanges = match.changesMode || rules.changesMode;
+    const inferredChanges = rawChanges && ['normativa', 'libres', 'ventana'].includes(rawChanges)
+      ? rawChanges
+      : Array.isArray(rules.subWindows) && rules.subWindows.slice(0, periodCount).every((w) => String(w).startsWith('live'))
+        ? 'libres'
+        : 'normativa';
+    match.changesMode = inferredChanges;
+    rules.changesMode = inferredChanges;
+
+    if (!Array.isArray(rules.subWindows) || rules.subWindows.length < 4) {
+      rules.subWindows = buildSubWindowsForMode(inferredChanges, periodCount);
+    }
+
+    if (!rules.blueCard || typeof rules.blueCard !== 'object') {
+      rules.blueCard = { locksRestOfMatch: true, allowsReplacement: true, countsAsPlayedCurrent: true };
+    }
+    const blueLocks = match.blueCardLocksRest !== undefined
+      ? Boolean(match.blueCardLocksRest)
+      : rules.blueCardLocksRest !== undefined
+        ? Boolean(rules.blueCardLocksRest)
+        : rules.blueCard.locksRestOfMatch !== false;
+    match.blueCardLocksRest = blueLocks;
+    rules.blueCardLocksRest = blueLocks;
+    rules.blueCard.locksRestOfMatch = blueLocks;
+
+    const strictNorm = match.strictNormative !== undefined
+      ? Boolean(match.strictNormative)
+      : rules.strictNormative !== undefined
+        ? Boolean(rules.strictNormative)
+        : rules.id !== 'amistoso';
+    match.strictNormative = strictNorm;
+    rules.strictNormative = strictNorm;
+
+    const minP = Math.max(0, Math.min(periodCount, Math.round(Number(rules.minPeriodsPerPlayer ?? 2) || 0)));
+    rules.minPeriodsPerPlayer = minP;
+
+    match.formatPresetId = match.formatPresetId || rules.id || 'liga_f7';
+    match.testMode = Boolean(match.testMode ?? rules.testMode);
+    rules.testMode = match.testMode;
+
+    if (!match.clock) {
+      match.clock = { period: 1, elapsedSec: 0, running: false, lastTickAt: null };
+    }
+    match.clock.period = Math.max(1, Math.min(periodCount, Number(match.clock.period) || 1));
+    if (match.testMode) match.clock.testMode = true;
   }
 
   async hydrate() {
@@ -322,6 +398,7 @@ export class SidelineStore {
       savedMatch.preEndAnnounced = Boolean(savedMatch.preEndAnnounced);
       savedMatch.autoPauseOnPeriodEnd = savedMatch.autoPauseOnPeriodEnd !== false;
       savedMatch.testMode = Boolean(savedMatch.testMode);
+      this._normalizeMatchFormat(savedMatch);
       savedMatch.players = savedPlayers.map((sp) => {
         const prev = (savedMatch.players || []).find((mp) => mp.id === sp.id);
         return normalizePlayer(
@@ -333,6 +410,9 @@ export class SidelineStore {
       PART_IDS.forEach((pid) => {
         if (savedMatch.parts[pid] && !Array.isArray(savedMatch.parts[pid].cardEvents)) {
           savedMatch.parts[pid].cardEvents = [];
+        }
+        if (savedMatch.parts[pid] && !Array.isArray(savedMatch.parts[pid].stints)) {
+          savedMatch.parts[pid].stints = [];
         }
       });
       this.state.match = savedMatch;
@@ -390,6 +470,14 @@ export class SidelineStore {
   }
 
   // ---- Active Board Helpers ----
+  getPeriodCount() {
+    return sliceGetPeriodCount(this.state.match);
+  }
+
+  getActivePartIds() {
+    return PART_IDS.slice(0, this.getPeriodCount());
+  }
+
   getActiveBoardKey() {
     if (PART_IDS.includes(this.state.mode)) return this.state.mode;
     if (this.state.mode === 'config' && PART_IDS.includes(this.state.previousMode)) {
@@ -421,7 +509,7 @@ export class SidelineStore {
     let team = 0;
     let rival = 0;
     const events = [];
-    PART_IDS.forEach((pid) => {
+    this.getActivePartIds().forEach((pid) => {
       const part = this.state.match.parts[pid];
       if (!part) return;
       (part.goals || []).forEach((g) => {
@@ -475,8 +563,10 @@ export class SidelineStore {
 
   isCurrentSubWindowLive(part) {
     if (!part) return true;
-    const windows = this.state.match.competitionRules?.subWindows || ['break_1', 'break_2', 'break_3', 'live_4'];
-    const win = windows[part.number - 1] || (part.number >= 4 ? `live_${part.number}` : `break_${part.number}`);
+    const totalP = this.getPeriodCount();
+    const rules = this.state.match.competitionRules || {};
+    const windows = Array.isArray(rules.subWindows) ? rules.subWindows : buildSubWindowsForMode(this.state.match.changesMode || rules.changesMode || 'normativa', totalP);
+    const win = windows[part.number - 1] || (part.number >= totalP ? `live_${part.number}` : `break_${part.number}`);
     return String(win).startsWith('live');
   }
 
@@ -499,13 +589,14 @@ export class SidelineStore {
       rivalHidden: this.state.ui.rivalHidden,
       teamVisible: this.state.ui.teamVisible,
       pendingSubs: Array.isArray(board.pendingSubs) ? board.pendingSubs : [],
+      stints: Array.isArray(board.stints) ? board.stints : undefined,
       cardEvents: Array.isArray(board.cardEvents) ? board.cardEvents : undefined,
       playerStatuses,
     });
   }
 
   _applySnapshot(board, snap) {
-    const { playerStatuses, pendingSubs, cardEvents, zones, overlays, rivalVisible, rivalHidden, teamVisible, ...boardFields } = snap || {};
+    const { playerStatuses, pendingSubs, stints, cardEvents, zones, overlays, rivalVisible, rivalHidden, teamVisible, ...boardFields } = snap || {};
     Object.assign(board, boardFields);
     board.zones = Array.isArray(zones) ? zones : [];
     if (overlays && typeof overlays === 'object') {
@@ -516,6 +607,9 @@ export class SidelineStore {
     if (typeof teamVisible === 'boolean') this.state.ui.teamVisible = teamVisible;
     if (Array.isArray(board.pendingSubs) || Array.isArray(pendingSubs)) {
       board.pendingSubs = Array.isArray(pendingSubs) ? pendingSubs : [];
+    }
+    if (Array.isArray(board.stints) || Array.isArray(stints)) {
+      board.stints = Array.isArray(stints) ? stints : [];
     }
     if (Array.isArray(board.cardEvents) || Array.isArray(cardEvents)) {
       board.cardEvents = Array.isArray(cardEvents) ? cardEvents : [];
@@ -579,23 +673,30 @@ export class SidelineStore {
   // ---- 6-Screen Navigation ----
   setMode(newMode) {
     if (!MODES.includes(newMode)) return;
-    if (this.state.mode === newMode) {
-      if (newMode === 'config') {
+    let targetMode = newMode;
+    if (PART_IDS.includes(targetMode)) {
+      const pNum = Number(targetMode.replace('part', ''));
+      const maxP = this.getPeriodCount();
+      if (pNum > maxP) targetMode = `part${maxP}`;
+    }
+    if (this.state.mode === targetMode) {
+      if (targetMode === 'config') {
         this.state.mode = this.state.previousMode || 'tactic';
         this.notify('mode', false);
       }
       return;
     }
     if (this.state.mode !== 'config') this.state.previousMode = this.state.mode;
-    this.state.mode = newMode;
+    this.state.mode = targetMode;
     this.state.ui.selectedTokenId = null;
+    this.state.ui.selectedTokenTeam = null;
     this.state.ui.selectedVectorId = null;
     this.state.ui.benchSwapPlayerId = null;
     this.state.ui.blueCardPrompt = null;
-    if (PART_IDS.includes(newMode)) {
-      this.state.match.status = String(this.state.match.parts[newMode].number);
+    if (PART_IDS.includes(targetMode)) {
+      this.state.match.status = String(this.state.match.parts[targetMode].number);
     }
-    if (newMode === 'config') {
+    if (targetMode === 'config') {
       this.state.ui.activeDrawer = null;
       this.state.ui.leftRailOpen = false;
       this.state.ui.rightRailOpen = false;
@@ -786,7 +887,7 @@ export class SidelineStore {
   setModeByBadge(badge, { resetClock = false } = {}) {
     const b = String(badge || 'P').toUpperCase();
     if (['1', '2', '3', '4'].includes(b)) {
-      const targetP = Number(b);
+      const targetP = Math.max(1, Math.min(this.getPeriodCount(), Number(b)));
       this.state.ui.activeDrawer = null;
       if (!this.state.match.clock) {
         this.state.match.clock = { period: targetP, elapsedSec: 0, running: false, lastTickAt: null };
@@ -800,7 +901,7 @@ export class SidelineStore {
           this.state.match.preEndAnnounced = false;
         }
       }
-      this.setMode(`part${b}`);
+      this.setMode(`part${targetP}`);
       return;
     }
     this.state.ui.activeDrawer = null;
@@ -818,9 +919,10 @@ export class SidelineStore {
     }
     const targetTeam = team === 'away' ? 'away' : 'home';
     const active = this.getCurrentPart();
+    const activePartIds = this.getActivePartIds();
     const order = active
-      ? [active.id, ...PART_IDS.slice().reverse().filter((id) => id !== active.id)]
-      : PART_IDS.slice().reverse();
+      ? [active.id, ...activePartIds.slice().reverse().filter((id) => id !== active.id)]
+      : activePartIds.slice().reverse();
     for (const pid of order) {
       const part = this.state.match.parts[pid];
       if (!part?.goals?.length) continue;
@@ -876,16 +978,22 @@ export class SidelineStore {
     const gkToken = (board.homeTokens || []).find((t) => t.slot === 'P');
     if (!gkToken) return { ok: false, reason: 'No hay puesto de portero en este dibujo.' };
     this.pushHistory();
+    const isPart = PART_IDS.includes(this.state.mode);
+    const elapsedSec = isPart ? this.getLiveElapsedSec() : 0;
+    if (isPart && (this.state.match.clock?.running || elapsedSec > 0)) {
+      ensurePartStintsInitialized(board, 0);
+    }
     const prevGkId = gkToken.playerId;
     const otherToken = (board.homeTokens || []).find((t) => t.playerId === player.id && t.id !== gkToken.id);
     if (otherToken) otherToken.playerId = prevGkId;
     gkToken.playerId = player.id;
+    if (isPart) reconcilePartStintsWithTokens(board, elapsedSec);
     this.notify('swap');
     return { ok: true, name: player.name };
   }
 
   getPlayerMatchStats(playerId) {
-    return sliceGetPlayerStats(this.state.match, this.getLiveElapsedSec(), playerId, PART_IDS);
+    return sliceGetPlayerStats(this.state.match, this.getLiveElapsedSec(), playerId, this.getActivePartIds());
   }
 
   // ---- Voz (persistida en meta; no se borra al resetear partido) ----
@@ -1097,6 +1205,7 @@ export class SidelineStore {
     this.state.tool.active = toolId;
     if (toolId !== 'move') {
       this.state.ui.selectedTokenId = null;
+      this.state.ui.selectedTokenTeam = null;
       this.state.ui.selectedVectorId = null;
     }
     this.notify('tool', false);
@@ -1107,8 +1216,9 @@ export class SidelineStore {
     this.notify('tool', false);
   }
 
-  selectToken(tokenId) {
+  selectToken(tokenId, team = null) {
     this.state.ui.selectedTokenId = tokenId;
+    this.state.ui.selectedTokenTeam = team;
     this.state.ui.selectedVectorId = null;
     this.notify('selection', false);
   }
@@ -1116,12 +1226,14 @@ export class SidelineStore {
   selectVector(vectorId) {
     this.state.ui.selectedVectorId = vectorId;
     this.state.ui.selectedTokenId = null;
+    this.state.ui.selectedTokenTeam = null;
     this.notify('selection', false);
   }
 
   clearSelection() {
-    if (this.state.ui.selectedTokenId || this.state.ui.selectedVectorId || this.state.ui.blueCardPrompt) {
+    if (this.state.ui.selectedTokenId || this.state.ui.selectedTokenTeam || this.state.ui.selectedVectorId || this.state.ui.blueCardPrompt) {
       this.state.ui.selectedTokenId = null;
+      this.state.ui.selectedTokenTeam = null;
       this.state.ui.selectedVectorId = null;
       this.state.ui.blueCardPrompt = null;
       this.notify('selection', false);
@@ -1134,6 +1246,11 @@ export class SidelineStore {
     const board = this.getActiveBoard();
     const rules = this.state.match.competitionRules;
     this.pushHistory();
+    const isPart = PART_IDS.includes(this.state.mode);
+    const elapsedSec = isPart ? this.getLiveElapsedSec() : 0;
+    if (isPart && (this.state.match.clock?.running || elapsedSec > 0)) {
+      ensurePartStintsInitialized(board, 0);
+    }
 
     const isEligible = (pid) => {
       const p = this.getPlayerById(pid);
@@ -1168,6 +1285,7 @@ export class SidelineStore {
       x: pos.x,
       y: pos.y,
     }));
+    if (isPart) reconcilePartStintsWithTokens(board, elapsedSec);
     this.notify('formation');
   }
 
@@ -1183,6 +1301,7 @@ export class SidelineStore {
       activeFormation: this.getActiveBoard().formationId,
       warningsCount: this.getWarnings().length,
       playbook: this.state.playbook,
+      periodCount: this.getPeriodCount(),
     });
     // Clear previous rival_change dismissals so the new analysis surfaces immediately
     if (Array.isArray(this.state.ui.dismissedSuggestionIds)) {
@@ -1516,7 +1635,12 @@ export class SidelineStore {
     const live = this.isCurrentSubWindowLive(part);
     if (live) {
       this.pushHistory();
+      const elapsedSec = this.getLiveElapsedSec();
+      if (this.state.match.clock?.running || elapsedSec > 0) {
+        ensurePartStintsInitialized(part, 0);
+      }
       token.playerId = inPlayerId;
+      reconcilePartStintsWithTokens(part, elapsedSec);
       this.state.ui.benchSwapPlayerId = null;
       this.notify('swap');
       return { mode: 'live', playerName: this.getPlayerById(inPlayerId)?.name || '' };
@@ -1543,12 +1667,17 @@ export class SidelineStore {
     const part = this.state.match.parts[partId];
     if (!part || !part.pendingSubs?.length) return 0;
     this.pushHistory();
+    const elapsedSec = this.getLiveElapsedSec();
+    if (this.state.match.clock?.running || elapsedSec > 0) {
+      ensurePartStintsInitialized(part, 0);
+    }
     const count = part.pendingSubs.length;
     part.pendingSubs.forEach((sub) => {
       const token = part.homeTokens.find((t) => t.id === sub.outTokenId);
       if (token) token.playerId = sub.inPlayerId;
     });
     part.pendingSubs = [];
+    reconcilePartStintsWithTokens(part, elapsedSec);
     this.notify('swap');
     return count;
   }
@@ -1605,7 +1734,7 @@ export class SidelineStore {
       if (status === 'blue_card') part.blueCardOriginPart = part.id;
       const token = part.homeTokens.find((t) => t.id === tokenId);
       const benchIds = this.getBenchPlayers(part).map((bp) => bp.id);
-      const history = buildPlayedCountsBeforePart(this.state.match.parts, part.number - 1);
+      const history = buildPlayedCountsBeforePart(this.state.match.parts, part.number - 1, this.getPeriodCount());
       const suggestion = suggestBlueCardReplacement({
         lockedPlayerId: playerId,
         slot: token?.slot || p.primaryPos || p.primarySlot,
@@ -1628,11 +1757,13 @@ export class SidelineStore {
         reason: suggestion.reason,
       };
       this.state.ui.selectedTokenId = null;
+      this.state.ui.selectedTokenTeam = null;
       this.notify('blueCard');
       return suggestion;
     }
 
     this.state.ui.selectedTokenId = null;
+    this.state.ui.selectedTokenTeam = null;
     this.notify('roster');
     return null;
   }
@@ -1644,7 +1775,12 @@ export class SidelineStore {
     const token = part?.homeTokens.find((t) => t.id === prompt.tokenId);
     if (token && replacementPlayerId) {
       this.pushHistory();
+      const elapsedSec = this.getLiveElapsedSec();
+      if (this.state.match.clock?.running || elapsedSec > 0) {
+        ensurePartStintsInitialized(part, 0);
+      }
       token.playerId = replacementPlayerId;
+      reconcilePartStintsWithTokens(part, elapsedSec);
     }
     this.state.ui.blueCardPrompt = null;
     this.notify('swap');
@@ -1662,8 +1798,9 @@ export class SidelineStore {
     players.forEach((p) => { playedCounts[p.id] = 0; });
     let lastBenchedIds = [];
     const allWarnings = [];
+    const activePartIds = this.getActivePartIds();
 
-    PART_IDS.forEach((pid, idx) => {
+    activePartIds.forEach((pid, idx) => {
       const part = this.state.match.parts[pid];
       const res = generateLineup({
         players,
@@ -2047,9 +2184,10 @@ export class SidelineStore {
 
   undoLastGoal() {
     const active = this.getCurrentPart();
+    const activePartIds = this.getActivePartIds();
     const order = active
-      ? [active.id, ...PART_IDS.slice().reverse().filter((id) => id !== active.id)]
-      : PART_IDS.slice().reverse();
+      ? [active.id, ...activePartIds.slice().reverse().filter((id) => id !== active.id)]
+      : activePartIds.slice().reverse();
     for (const pid of order) {
       const part = this.state.match.parts[pid];
       if (part?.goals?.length) {
@@ -2073,7 +2211,13 @@ export class SidelineStore {
   }
 
   resumeClock() {
-    if (sliceResumeClock(this.state.match)) this.notify('timer');
+    if (sliceResumeClock(this.state.match)) {
+      this.state.ui.breakTimer = null;
+      const curP = Math.max(1, Math.min(this.getPeriodCount(), Number(this.state.match.clock?.period) || 1));
+      const curPart = this.state.match.parts?.[`part${curP}`];
+      if (curPart) ensurePartStintsInitialized(curPart, 0);
+      this.notify('timer');
+    }
   }
 
   toggleTimer() {
@@ -2082,7 +2226,8 @@ export class SidelineStore {
   }
 
   startPeriod(periodNum) {
-    const p = Math.max(1, Math.min(4, Number(periodNum) || 1));
+    const totalPeriods = this.getPeriodCount();
+    const p = Math.max(1, Math.min(totalPeriods, Number(periodNum) || 1));
     this.state.match.clock = {
       ...(this.state.match.clock || {}),
       period: p,
@@ -2095,8 +2240,13 @@ export class SidelineStore {
     this.state.match.status = String(p);
     this.state.mode = `part${p}`;
     this.state.ui.activeDrawer = null;
+    this.state.ui.breakTimer = null;
 
     const part = this.state.match.parts[`part${p}`];
+    if (part) {
+      part.stints = [];
+      ensurePartStintsInitialized(part, 0);
+    }
     const warnings = [];
     const tokens = part?.homeTokens || [];
     if (!tokens.find((t) => t.slot === 'P' && t.playerId)) warnings.push('falta portero');
@@ -2104,7 +2254,7 @@ export class SidelineStore {
     if (emptyCount > 0) warnings.push(`hay ${emptyCount} hueco${emptyCount > 1 ? 's' : ''} sin cubrir`);
 
     this.notify('periodStart');
-    return { period: p, warnings };
+    return { period: p, periodCount: totalPeriods, warnings };
   }
 
   endPeriod() {
@@ -2116,15 +2266,21 @@ export class SidelineStore {
     this.state.match.periodEndAnnounced = true;
     this.state.match.preEndAnnounced = true;
 
-    const currentP = c.period || 1;
+    const totalPeriods = this.getPeriodCount();
+    const currentP = Math.max(1, Math.min(totalPeriods, Number(c.period) || 1));
     const curPart = this.state.match.parts[`part${currentP}`];
+    if (curPart) {
+      if (finalSec > 0) ensurePartStintsInitialized(curPart, 0);
+      closeOpenPartStints(curPart, finalSec);
+    }
     const pendingSubsCount = curPart?.pendingSubs?.length || 0;
     const score = this.syncScoreFromParts();
 
-    if (currentP >= 4) {
+    if (currentP >= totalPeriods) {
       this.state.match.status = 'FIN';
+      this.state.ui.breakTimer = null;
       this.notify('periodEnd');
-      return { period: 4, isFinal: true, nextPeriod: null, score, pendingSubsCount };
+      return { period: currentP, periodCount: totalPeriods, isFinal: true, nextPeriod: null, score, pendingSubsCount };
     }
 
     const nextP = currentP + 1;
@@ -2133,8 +2289,170 @@ export class SidelineStore {
     this.state.match.preEndAnnounced = false;
     this.state.match.status = String(nextP);
     this.state.mode = `part${nextP}`;
+    this.openBreakTimer({
+      fromPeriod: currentP,
+      nextPeriod: nextP,
+      durationSec: Number(this.state.match.breakDurationSec) || 120,
+      autoStart: true,
+      silent: true,
+    });
     this.notify('periodEnd');
-    return { period: currentP, isFinal: false, nextPeriod: nextP, score, pendingSubsCount };
+    return {
+      period: currentP,
+      periodCount: totalPeriods,
+      isFinal: false,
+      nextPeriod: nextP,
+      score,
+      pendingSubsCount,
+      breakTimer: this.state.ui.breakTimer,
+    };
+  }
+
+  // ---- Break Assistant (Descanso entre partes: crono 2/3/5m + auto-aplicar cambios) ----
+  openBreakTimer({ fromPeriod = 1, nextPeriod = 2, durationSec = 120, autoStart = true, silent = false } = {}) {
+    const dur = Math.max(30, Math.min(900, Math.round(Number(durationSec) || 120)));
+    this.state.ui.breakTimer = {
+      fromPeriod,
+      nextPeriod,
+      fromPartId: `part${fromPeriod}`,
+      nextPartId: `part${nextPeriod}`,
+      durationSec: dur,
+      remainingSec: dur,
+      running: Boolean(autoStart),
+      lastTickAt: autoStart ? Date.now() : null,
+      warned30: false,
+      endedAnnounced: false,
+    };
+    if (!silent) this.notify('breakTimer', false);
+    return this.state.ui.breakTimer;
+  }
+
+  getBreakRemainingSec(nowMs = Date.now()) {
+    const bt = this.state.ui.breakTimer;
+    if (!bt) return 0;
+    if (!bt.running || !bt.lastTickAt) return Math.max(0, Number(bt.remainingSec) || 0);
+    const delta = Math.max(0, (nowMs - bt.lastTickAt) / 1000);
+    return Math.max(0, (Number(bt.remainingSec) || 0) - delta);
+  }
+
+  setBreakTimerDuration(seconds) {
+    const bt = this.state.ui.breakTimer;
+    const dur = Math.max(30, Math.min(900, Math.round(Number(seconds) || 120)));
+    this.state.match.breakDurationSec = dur;
+    if (!bt) return null;
+    bt.durationSec = dur;
+    bt.remainingSec = dur;
+    bt.running = true;
+    bt.lastTickAt = Date.now();
+    bt.warned30 = false;
+    bt.endedAnnounced = false;
+    this.notify('breakTimer', false);
+    return bt;
+  }
+
+  toggleBreakTimer() {
+    const bt = this.state.ui.breakTimer;
+    if (!bt) return null;
+    if (bt.running) {
+      bt.remainingSec = this.getBreakRemainingSec();
+      bt.running = false;
+      bt.lastTickAt = null;
+    } else {
+      if (bt.remainingSec <= 0) {
+        bt.remainingSec = bt.durationSec;
+        bt.warned30 = false;
+        bt.endedAnnounced = false;
+      }
+      bt.running = true;
+      bt.lastTickAt = Date.now();
+    }
+    this.notify('breakTimer', false);
+    return bt;
+  }
+
+  dismissBreakTimer() {
+    if (!this.state.ui.breakTimer) return;
+    this.state.ui.breakTimer = null;
+    this.notify('breakTimer', false);
+  }
+
+  checkBreakTimerAlerts(nowMs = Date.now()) {
+    const bt = this.state.ui.breakTimer;
+    if (!bt || !bt.running) return null;
+    const rem = this.getBreakRemainingSec(nowMs);
+    if (rem <= 0 && !bt.endedAnnounced) {
+      bt.remainingSec = 0;
+      bt.running = false;
+      bt.lastTickAt = null;
+      bt.endedAnnounced = true;
+      this.notify('breakTimer', false);
+      return { kind: 'done', nextPeriod: bt.nextPeriod, remainingSec: 0 };
+    }
+    if (rem > 0 && rem <= 30 && !bt.warned30) {
+      bt.warned30 = true;
+      return { kind: 'warn30', nextPeriod: bt.nextPeriod, remainingSec: Math.ceil(rem) };
+    }
+    return null;
+  }
+
+  getBreakPendingSubs() {
+    const bt = this.state.ui.breakTimer;
+    const fromPartId = bt?.fromPartId || null;
+    const nextPartId = bt?.nextPartId || `part${Math.min(this.getPeriodCount(), Number(this.state.match.clock?.period) || 1)}`;
+    const fromSubs = fromPartId ? (this.state.match.parts?.[fromPartId]?.pendingSubs || []) : [];
+    const nextSubs = this.state.match.parts?.[nextPartId]?.pendingSubs || [];
+    return {
+      count: fromSubs.length + nextSubs.length,
+      fromPartId,
+      nextPartId,
+      fromSubs,
+      nextSubs,
+    };
+  }
+
+  applyBreakPendingSubs() {
+    const info = this.getBreakPendingSubs();
+    const targetPart = this.state.match.parts?.[info.nextPartId];
+    if (!targetPart || info.count === 0) return 0;
+
+    // Ensure undo stack records snapshot on target part
+    const prevMode = this.state.mode;
+    this.state.mode = info.nextPartId;
+    this.pushHistory();
+
+    const applyList = (subs) => {
+      let applied = 0;
+      subs.forEach((sub) => {
+        if (!sub?.inPlayerId) return;
+        const tokens = targetPart.homeTokens || [];
+        let targetTok =
+          (sub.outPlayerId ? tokens.find((t) => t.playerId === sub.outPlayerId) : null) ||
+          (sub.outTokenId ? tokens.find((t) => t.id === sub.outTokenId) : null) ||
+          (sub.slot ? tokens.find((t) => t.slot === sub.slot) : null);
+        if (!targetTok) return;
+        // Avoid duplicating inPlayerId if already on pitch in another slot
+        const dupTok = tokens.find((t) => t.playerId === sub.inPlayerId && t.id !== targetTok.id);
+        const prevPlayerId = targetTok.playerId;
+        targetTok.playerId = sub.inPlayerId;
+        if (dupTok) dupTok.playerId = prevPlayerId;
+        applied += 1;
+      });
+      return applied;
+    };
+
+    let totalApplied = 0;
+    if (info.fromPartId && info.fromSubs.length) {
+      totalApplied += applyList(info.fromSubs);
+      this.state.match.parts[info.fromPartId].pendingSubs = [];
+    }
+    if (info.nextSubs.length) {
+      totalApplied += applyList(info.nextSubs);
+      targetPart.pendingSubs = [];
+    }
+
+    this.state.mode = prevMode;
+    this.notify('swap');
+    return totalApplied;
   }
 
   checkQuarterTimeAnnouncement() {
@@ -2155,6 +2473,13 @@ export class SidelineStore {
   checkPeriodEndAnnouncement() {
     const res = sliceCheckPeriodEnd(this.state.match, () => this.syncScoreFromParts());
     if (!res) return null;
+    if (res.autoPaused) {
+      const curPart = this.state.match.parts?.[`part${res.period}`];
+      if (curPart) {
+        ensurePartStintsInitialized(curPart, 0);
+        closeOpenPartStints(curPart, res.duration);
+      }
+    }
     this.recordTelemetry({
       trigger: 'period_end',
       suggestionId: `period_end_${res.period}`,
@@ -2172,6 +2497,9 @@ export class SidelineStore {
 
   resetTimer() {
     sliceResetClock(this.state.match);
+    const curP = Math.max(1, Math.min(this.getPeriodCount(), Number(this.state.match.clock?.period) || 1));
+    const curPart = this.state.match.parts?.[`part${curP}`];
+    if (curPart) curPart.stints = [];
     this.notify('timer');
   }
 
@@ -2250,9 +2578,13 @@ export class SidelineStore {
       };
     }
 
-    const periodNum = this.state.mode?.startsWith('part')
-      ? Number(this.state.mode.replace('part', ''))
-      : (this.state.match.clock?.period || 1);
+    const totalPeriods = this.getPeriodCount();
+    const periodNum = Math.min(
+      totalPeriods,
+      this.state.mode?.startsWith('part')
+        ? Number(this.state.mode.replace('part', ''))
+        : (this.state.match.clock?.period || 1)
+    );
 
     const rec = computeStrategyRecommendation({
       scores: this.getTotalScores(),
@@ -2263,6 +2595,7 @@ export class SidelineStore {
       activeFormation: this.getActiveBoard().formationId,
       warningsCount: this.getWarnings().length,
       playbook: this.state.playbook,
+      periodCount: totalPeriods,
     });
 
     if (rec.hasActionableDelta) {
@@ -2283,30 +2616,33 @@ export class SidelineStore {
       };
     }
 
-    // Normative compliance guard in advanced periods (P2+ or urgent impossibility in any period)
-    const normRisk = getPlayersAtMinPeriodsRisk({
-      parts: this.state.match.parts,
-      players: this.state.match.players,
-      rules: this.state.match.competitionRules,
-      currentPeriod: periodNum,
-    });
-    const urgentRisk = normRisk.atRisk.filter((r) => r.cannotReach || periodNum >= 2);
-    if (urgentRisk.length > 0) {
-      const names = urgentRisk.slice(0, 2).map((r) => r.player.name).join(' y ');
-      const extra = urgentRisk.length > 2 ? ` y ${urgentRisk.length - 2} más` : '';
-      const msg = `Control de normativa: ${names}${extra} bajo el mínimo de ${normRisk.minReq} partes.`;
-      return {
-        hasProposal: true,
-        speech: msg,
-        suggestion: {
-          id: `norm_risk_${periodNum}_${urgentRisk.length}`,
-          trigger: 'normative_control',
-          priority: 'soft',
-          headline: 'Control de mínimo de partes',
-          detail: msg,
-          actionType: 'open_lineup',
-        },
-      };
+    // Normative compliance guard in advanced periods (skipped when strictNormative === false)
+    const strictNorm = this.state.match.competitionRules?.strictNormative !== false && this.state.match.strictNormative !== false;
+    if (strictNorm) {
+      const normRisk = getPlayersAtMinPeriodsRisk({
+        parts: this.state.match.parts,
+        players: this.state.match.players,
+        rules: this.state.match.competitionRules,
+        currentPeriod: periodNum,
+      });
+      const urgentRisk = normRisk.atRisk.filter((r) => r.cannotReach || periodNum >= 2);
+      if (urgentRisk.length > 0) {
+        const names = urgentRisk.slice(0, 2).map((r) => r.player.name).join(' y ');
+        const extra = urgentRisk.length > 2 ? ` y ${urgentRisk.length - 2} más` : '';
+        const msg = `Control de normativa: ${names}${extra} bajo el mínimo de ${normRisk.minReq} partes.`;
+        return {
+          hasProposal: true,
+          speech: msg,
+          suggestion: {
+            id: `norm_risk_${periodNum}_${urgentRisk.length}`,
+            trigger: 'normative_control',
+            priority: 'soft',
+            headline: 'Control de mínimo de partes',
+            detail: msg,
+            actionType: 'open_lineup',
+          },
+        };
+      }
     }
 
     return {
@@ -2319,7 +2655,7 @@ export class SidelineStore {
   // ---- Match History & Archive (separates official vs test) ----
   async archiveCurrentMatch() {
     this.syncScoreFromParts();
-    const report = buildMatchArchiveReport(this.state.match, this.state.telemetry || [], PART_IDS);
+    const report = buildMatchArchiveReport(this.state.match, this.state.telemetry || [], this.getActivePartIds());
     const next = [report, ...(this.state.matchHistory || []).filter((r) => r.matchId !== report.matchId)];
     this.state.matchHistory = next;
     await this.storage.setMeta?.('matchHistory', next);
@@ -2351,9 +2687,10 @@ export class SidelineStore {
     this.notify('config', false);
   }
 
-  // ---- Interactive P1–P4 Matrix Toggle ----
+  // ---- Interactive P1–PN Matrix Toggle ----
   togglePlayerInPart(playerId, partNum) {
-    const pid = `part${Math.max(1, Math.min(4, Number(partNum) || 1))}`;
+    const maxP = this.getPeriodCount();
+    const pid = `part${Math.max(1, Math.min(maxP, Number(partNum) || 1))}`;
     const part = this.state.match.parts?.[pid];
     if (!part) return null;
     const tokens = part.homeTokens || [];
@@ -2388,24 +2725,31 @@ export class SidelineStore {
       const tok = part?.homeTokens?.find((t) => t.id === tokenId);
       if (tok) {
         this.pushHistory();
+        const elapsedSec = this.getLiveElapsedSec();
+        if (this.state.match.clock?.running || elapsedSec > 0) ensurePartStintsInitialized(part, 0);
         tok.playerId = inPlayerId;
+        reconcilePartStintsWithTokens(part, elapsedSec);
         this.state.ui.blueCardPrompt = null;
         this.notify('swap');
         return true;
       }
     }
     if (suggestion.actionType === 'apply_p4_balance' && Array.isArray(suggestion.balancePairs) && suggestion.balancePairs.length) {
-      const part4 = this.state.match.parts?.part4;
-      if (part4) {
+      const targetPartId = suggestion.partId || `part${this.getPeriodCount()}`;
+      const targetPart = this.state.match.parts?.[targetPartId];
+      if (targetPart) {
         this.pushHistory();
+        const elapsedSec = this.getLiveElapsedSec();
+        if (this.state.match.clock?.running || elapsedSec > 0) ensurePartStintsInitialized(targetPart, 0);
         let applied = 0;
         suggestion.balancePairs.forEach((pair) => {
-          const tok = (part4.homeTokens || []).find((t) => t.id === pair.tokenId);
+          const tok = (targetPart.homeTokens || []).find((t) => t.id === pair.tokenId);
           if (tok && pair.inPlayerId) {
             tok.playerId = pair.inPlayerId;
             applied += 1;
           }
         });
+        reconcilePartStintsWithTokens(targetPart, elapsedSec);
         if (!Array.isArray(this.state.ui.dismissedSuggestionIds)) this.state.ui.dismissedSuggestionIds = [];
         if (suggestion.id && !this.state.ui.dismissedSuggestionIds.includes(suggestion.id)) {
           this.state.ui.dismissedSuggestionIds.push(suggestion.id);
@@ -2498,7 +2842,9 @@ export class SidelineStore {
     this.state.telemetry = [];
     this.state.ui.dismissedSuggestionIds = [];
     this.state.ui.blueCardPrompt = null;
+    this.state.ui.breakTimer = null;
     this.state.ui.selectedTokenId = null;
+    this.state.ui.selectedTokenTeam = null;
     this.state.ui.selectedVectorId = null;
     this.state.ui.benchSwapPlayerId = null;
     this.state.ui.activeDrawer = null;
@@ -2551,11 +2897,13 @@ export class SidelineStore {
     this.state.telemetry = [];
     this.state.ui.dismissedSuggestionIds = [];
     this.state.ui.blueCardPrompt = null;
+    this.state.ui.breakTimer = null;
     this.state.ui.activeDrawer = null;
     this.state.ui.leftRailOpen = false;
     this.state.ui.rightRailOpen = false;
     this.state.ui.editingPlayerId = null;
     this.state.ui.selectedTokenId = null;
+    this.state.ui.selectedTokenTeam = null;
     this.state.ui.selectedVectorId = null;
     this.state.ui.benchSwapPlayerId = null;
     this.state.ui.notesOpen = false;
@@ -2563,6 +2911,14 @@ export class SidelineStore {
     this.state.ui.activePlayStep = 0;
 
     const doc = createInitialMatchDoc(this.state.match.team_id, cleanPlayers, rivalTest);
+    const testPreset = deepClone(MATCH_FORMAT_PRESETS.find((p) => p.id === 'test') || MATCH_FORMAT_PRESETS[0]);
+    doc.formatPresetId = 'test';
+    doc.competition = 'Test';
+    doc.competitionRules = testPreset;
+    doc.periodCount = 4;
+    doc.changesMode = testPreset.changesMode || 'normativa';
+    doc.blueCardLocksRest = true;
+    doc.strictNormative = true;
     doc.testMode = true;
     doc.periodDurationSec = 90;
     doc.partDurationMin = 1.5;
@@ -2580,21 +2936,223 @@ export class SidelineStore {
     return doc;
   }
 
+  // ---- Match Format Presets & Non-Destructive Overrides ----
+  applyMatchFormatPreset(presetId) {
+    const preset = MATCH_FORMAT_PRESETS.find((p) => p.id === presetId)
+      || COMPETITION_PROFILES.find((p) => p.id === presetId);
+    if (!preset) return null;
+
+    const match = this.state.match;
+    const nextRules = deepClone(preset);
+    const nextPeriods = normalizePeriodCount(nextRules.periodCount ?? nextRules.periodsCount, 4);
+    const nextChanges = ['normativa', 'libres', 'ventana'].includes(nextRules.changesMode)
+      ? nextRules.changesMode
+      : 'normativa';
+    const nextBlueLocks = nextRules.blueCardLocksRest !== undefined
+      ? Boolean(nextRules.blueCardLocksRest)
+      : nextRules.blueCard?.locksRestOfMatch !== false;
+    const nextStrict = nextRules.strictNormative !== false;
+    const nextTest = Boolean(nextRules.testMode);
+    const nextMin = Math.max(0, Math.min(nextPeriods, Math.round(Number(nextRules.minPeriodsPerPlayer ?? 0) || 0)));
+
+    nextRules.periodCount = nextPeriods;
+    nextRules.periodsCount = nextPeriods;
+    nextRules.minPeriodsPerPlayer = nextMin;
+    nextRules.changesMode = nextChanges;
+    nextRules.subWindows = buildSubWindowsForMode(nextChanges, nextPeriods);
+    nextRules.blueCardLocksRest = nextBlueLocks;
+    nextRules.blueCard = {
+      ...(nextRules.blueCard || { allowsReplacement: true, countsAsPlayedCurrent: true }),
+      locksRestOfMatch: nextBlueLocks,
+    };
+    nextRules.strictNormative = nextStrict;
+    nextRules.testMode = nextTest;
+
+    match.formatPresetId = preset.id;
+    match.competition = preset.name || match.competition;
+    match.competitionRules = nextRules;
+    match.periodCount = nextPeriods;
+    match.changesMode = nextChanges;
+    match.blueCardLocksRest = nextBlueLocks;
+    match.strictNormative = nextStrict;
+    match.testMode = nextTest;
+
+    if (preset.periodDurationSec) {
+      sliceSetPeriodDuration(match, preset.periodDurationSec, { testMode: nextTest });
+    } else if (match.clock) {
+      match.clock.testMode = nextTest;
+    }
+
+    this._clampActivePeriodToFormat(nextPeriods);
+    this.syncScoreFromParts();
+    this.notify('config');
+    return {
+      presetId: preset.id,
+      periodCount: nextPeriods,
+      periodDurationSec: this.getPeriodDurationSec(),
+      minPeriodsPerPlayer: nextMin,
+      changesMode: nextChanges,
+      blueCardLocksRest: nextBlueLocks,
+      strictNormative: nextStrict,
+      testMode: nextTest,
+    };
+  }
+
+  updateMatchFormatOverrides(patch = {}) {
+    if (!patch || typeof patch !== 'object') return null;
+    const match = this.state.match;
+    this._normalizeMatchFormat(match);
+    const rules = match.competitionRules;
+
+    let periodCount = this.getPeriodCount();
+    if (patch.periodCount !== undefined || patch.periodsCount !== undefined) {
+      periodCount = normalizePeriodCount(patch.periodCount ?? patch.periodsCount, periodCount);
+      match.periodCount = periodCount;
+      rules.periodCount = periodCount;
+      rules.periodsCount = periodCount;
+    }
+
+    if (patch.changesMode !== undefined && ['normativa', 'libres', 'ventana'].includes(patch.changesMode)) {
+      match.changesMode = patch.changesMode;
+      rules.changesMode = patch.changesMode;
+      rules.subWindows = buildSubWindowsForMode(patch.changesMode, periodCount);
+    } else if (patch.periodCount !== undefined || patch.periodsCount !== undefined) {
+      rules.subWindows = buildSubWindowsForMode(match.changesMode || rules.changesMode || 'normativa', periodCount);
+    }
+
+    if (patch.minPeriodsPerPlayer !== undefined) {
+      const clampedMin = Math.max(0, Math.min(periodCount, Math.round(Number(patch.minPeriodsPerPlayer) || 0)));
+      rules.minPeriodsPerPlayer = clampedMin;
+    } else if (rules.minPeriodsPerPlayer > periodCount) {
+      rules.minPeriodsPerPlayer = periodCount;
+    }
+
+    if (patch.blueCardLocksRest !== undefined) {
+      const locks = Boolean(patch.blueCardLocksRest);
+      match.blueCardLocksRest = locks;
+      rules.blueCardLocksRest = locks;
+      if (!rules.blueCard) rules.blueCard = { allowsReplacement: true, countsAsPlayedCurrent: true };
+      rules.blueCard.locksRestOfMatch = locks;
+    }
+
+    if (patch.strictNormative !== undefined) {
+      const strict = Boolean(patch.strictNormative);
+      match.strictNormative = strict;
+      rules.strictNormative = strict;
+    }
+
+    if (patch.testMode !== undefined) {
+      const isTest = Boolean(patch.testMode);
+      match.testMode = isTest;
+      rules.testMode = isTest;
+      if (match.clock) match.clock.testMode = isTest;
+    }
+
+    if (patch.periodDurationSec !== undefined) {
+      sliceSetPeriodDuration(match, patch.periodDurationSec, {
+        testMode: patch.testMode !== undefined ? Boolean(patch.testMode) : undefined,
+      });
+    }
+
+    this._clampActivePeriodToFormat(periodCount);
+    this.syncScoreFromParts();
+    this.notify('config');
+    return {
+      periodCount,
+      periodDurationSec: this.getPeriodDurationSec(),
+      minPeriodsPerPlayer: rules.minPeriodsPerPlayer,
+      changesMode: match.changesMode,
+      blueCardLocksRest: match.blueCardLocksRest,
+      strictNormative: match.strictNormative,
+      testMode: Boolean(match.testMode),
+    };
+  }
+
+  _clampActivePeriodToFormat(periodCount) {
+    const match = this.state.match;
+    const maxP = normalizePeriodCount(periodCount, 4);
+    if (!match.clock) {
+      match.clock = { period: 1, elapsedSec: 0, running: false, lastTickAt: null };
+    }
+    const prevP = Number(match.clock.period) || 1;
+    if (prevP > maxP) {
+      match.clock.period = maxP;
+    }
+    if (match.status === 'FIN' && match.clock.period < maxP) {
+      match.status = String(match.clock.period);
+      match.periodEndAnnounced = false;
+    } else if (/^[1-4]$/.test(String(match.status)) && Number(match.status) > maxP) {
+      match.status = String(maxP);
+    }
+    if (PART_IDS.includes(this.state.mode)) {
+      const mNum = Number(this.state.mode.replace('part', ''));
+      if (mNum > maxP) this.state.mode = `part${maxP}`;
+    }
+    if (PART_IDS.includes(this.state.previousMode)) {
+      const pmNum = Number(this.state.previousMode.replace('part', ''));
+      if (pmNum > maxP) this.state.previousMode = `part${maxP}`;
+    }
+  }
+
   // ---- Config / Rules / Roster (persistent players store) ----
   selectCompetitionProfile(profileId) {
+    if (MATCH_FORMAT_PRESETS.some((p) => p.id === profileId)) {
+      return this.applyMatchFormatPreset(profileId);
+    }
     const prof = COMPETITION_PROFILES.find((p) => p.id === profileId);
-    if (!prof) return;
+    if (!prof) return null;
+    this.state.match.formatPresetId = prof.id;
     this.state.match.competitionRules = deepClone(prof);
+    this._normalizeMatchFormat(this.state.match);
+    this._clampActivePeriodToFormat(this.getPeriodCount());
+    this.syncScoreFromParts();
     this.notify('config');
+    return prof;
   }
 
   updateCompetitionRules(patch) {
-    Object.assign(this.state.match.competitionRules, patch);
+    const match = this.state.match;
+    Object.assign(match.competitionRules, patch);
+    if (patch.periodCount !== undefined || patch.periodsCount !== undefined) {
+      const pc = normalizePeriodCount(patch.periodCount ?? patch.periodsCount, this.getPeriodCount());
+      match.periodCount = pc;
+      match.competitionRules.periodCount = pc;
+      match.competitionRules.periodsCount = pc;
+      this._clampActivePeriodToFormat(pc);
+    }
+    if (patch.minPeriodsPerPlayer !== undefined) {
+      match.competitionRules.minPeriodsPerPlayer = Math.max(
+        0,
+        Math.min(this.getPeriodCount(), Math.round(Number(patch.minPeriodsPerPlayer) || 0))
+      );
+    }
+    if (patch.changesMode !== undefined && ['normativa', 'libres', 'ventana'].includes(patch.changesMode)) {
+      match.changesMode = patch.changesMode;
+      match.competitionRules.changesMode = patch.changesMode;
+      match.competitionRules.subWindows = buildSubWindowsForMode(patch.changesMode, this.getPeriodCount());
+    }
+    if (patch.blueCardLocksRest !== undefined) {
+      const locks = Boolean(patch.blueCardLocksRest);
+      match.blueCardLocksRest = locks;
+      match.competitionRules.blueCardLocksRest = locks;
+      if (match.competitionRules.blueCard) match.competitionRules.blueCard.locksRestOfMatch = locks;
+    }
+    if (patch.strictNormative !== undefined) {
+      const strict = Boolean(patch.strictNormative);
+      match.strictNormative = strict;
+      match.competitionRules.strictNormative = strict;
+    }
+    this.syncScoreFromParts();
     this.notify('config');
   }
 
   updateBlueCardRules(patch) {
     Object.assign(this.state.match.competitionRules.blueCard, patch);
+    if (patch.locksRestOfMatch !== undefined) {
+      const locks = Boolean(patch.locksRestOfMatch);
+      this.state.match.blueCardLocksRest = locks;
+      this.state.match.competitionRules.blueCardLocksRest = locks;
+    }
     this.notify('config');
   }
 
@@ -2714,6 +3272,7 @@ export class SidelineStore {
   async importBundleJSON(rawString) {
     const { match, players, playbook, telemetry, matchHistory, settings } = this.storage.parseImportBundle(rawString);
     this.state.match = match;
+    this._normalizeMatchFormat(this.state.match);
     if (Array.isArray(players) && players.length > 0) {
       const normalized = players.map((p) => normalizePlayer(p, match.team_id));
       this.state.match.players = normalized;
@@ -2743,6 +3302,10 @@ export class SidelineStore {
     this.redoStacks = {};
     this.state.telemetry = [];
     this.state.ui.dismissedSuggestionIds = [];
+    this.state.ui.breakTimer = null;
+    this.state.ui.benchSwapPlayerId = null;
+    this.state.ui.selectedTokenId = null;
+    this.state.ui.selectedTokenTeam = null;
     this.state.match = createInitialMatchDoc();
     this.state.playbook = createSeedPlaybook();
     await this.storage.savePlayers(this.state.match.players);

@@ -9,7 +9,15 @@
  *   - sync:     Sincronización nube opcional (Supabase Auth + RLS + JSONB)
  */
 
-import { APP_VERSION, COMPETITION_PROFILES, PERIOD_DURATION_PRESETS, PLAYER_STATUS_META, RIVAL_FORMATION_IDS } from '../data/defaults.js';
+import {
+  APP_VERSION,
+  CHANGES_MODES,
+  COMPETITION_PROFILES,
+  MATCH_FORMAT_PRESETS,
+  PERIOD_DURATION_PRESETS,
+  PLAYER_STATUS_META,
+  RIVAL_FORMATION_IDS,
+} from '../data/defaults.js';
 import { listSpanishVoices } from '../services/voiceCoach.js';
 import { formatDurationShort } from '../state/store.js';
 import { escapeHtml } from '../utils/ids.js';
@@ -26,6 +34,8 @@ export function renderConfigView(container, store) {
 
   const tab = state.ui.configTab || 'data';
   const { match } = state;
+  const periodCount = store.getPeriodCount ? store.getPeriodCount() : 4;
+  const durShort = formatDurationShort(store.getPeriodDurationSec());
 
   let body = '';
   if (tab === 'rules') body = buildRulesTab(store);
@@ -41,7 +51,7 @@ export function renderConfigView(container, store) {
       <header class="cfg-head">
         <div>
           <h1>Ajustes · ${escapeHtml(match.homeName)} vs ${escapeHtml(match.rival.name)}</h1>
-          <p class="muted-xs">Terrassa F7 Pro <strong>${APP_VERSION}</strong> · <span class="badge-part-sync">${state.previousMode?.startsWith('part') ? `PARTE ${state.previousMode.replace('part', '')}` : 'PIZARRA (P)'}</span>${match.testMode ? ' · <span class="badge-test">MODO TEST 4×90s</span>' : ''} · Offline-first (IndexedDB v2)</p>
+          <p class="muted-xs">Terrassa F7 Pro <strong>${APP_VERSION}</strong> · <span class="badge-part-sync">${state.previousMode?.startsWith('part') ? `PARTE ${state.previousMode.replace('part', '')}` : 'PIZARRA (P)'}</span> · <span>${periodCount}×${durShort}</span>${match.testMode ? ` · <span class="badge-test">MODO TEST ${periodCount}×${durShort}</span>` : ''} · Offline-first (IndexedDB v2)</p>
         </div>
         <button type="button" class="btn-secondary" data-action="config:close">${icon('close', 'hud-ico-sm')}<span>Volver</span></button>
       </header>
@@ -58,22 +68,158 @@ export function renderConfigView(container, store) {
   `;
 }
 
+function buildMatchFormatCard(store) {
+  const { match } = store.state;
+  const rules = match.competitionRules || {};
+  const activePresetId = match.formatPresetId || rules.id || 'liga_f7';
+  const periodCount = store.getPeriodCount ? store.getPeriodCount() : 4;
+  const durationSec = store.getPeriodDurationSec();
+  const minReq = Math.min(periodCount, Math.max(0, Number(rules.minPeriodsPerPlayer ?? 2)));
+  const changesMode = match.changesMode || rules.changesMode || 'normativa';
+  const blueLocks = match.blueCardLocksRest !== undefined
+    ? Boolean(match.blueCardLocksRest)
+    : rules.blueCard?.locksRestOfMatch !== false;
+  const strictNorm = match.strictNormative !== false && rules.strictNormative !== false;
+  const isTest = Boolean(match.testMode);
+
+  const presetBtns = MATCH_FORMAT_PRESETS.map(
+    (p) => `
+      <button
+        type="button"
+        class="chip-btn format-preset-btn ${activePresetId === p.id ? 'is-active' : ''}"
+        data-action="format:preset:${p.id}"
+        title="${escapeHtml(p.desc)}"
+      >
+        <strong>${escapeHtml(p.name)}</strong>
+      </button>
+    `
+  ).join('');
+
+  const periodBtns = [1, 2, 3, 4]
+    .map(
+      (n) => `
+      <button
+        type="button"
+        class="chip-btn sm-chip ${periodCount === n ? 'is-active' : ''}"
+        data-action="format:periods:${n}"
+        aria-pressed="${periodCount === n}"
+      >${n} ${n === 1 ? 'parte' : 'partes'}</button>
+    `
+    )
+    .join('');
+
+  const minChoices = [0, 1, 2, 3, 4].filter((n) => n <= periodCount);
+  const minBtns = minChoices
+    .map(
+      (n) => `
+      <button
+        type="button"
+        class="chip-btn sm-chip ${minReq === n ? 'is-active' : ''}"
+        data-action="format:minPeriods:${n}"
+        aria-pressed="${minReq === n}"
+      >${n === 0 ? '0 (libre)' : `${n}p`}</button>
+    `
+    )
+    .join('');
+
+  const changesBtns = CHANGES_MODES.map(
+    (cm) => `
+      <button
+        type="button"
+        class="chip-btn sm-chip ${changesMode === cm.id ? 'is-active' : ''}"
+        data-action="format:changes:${cm.id}"
+        title="${escapeHtml(cm.desc)}"
+        aria-pressed="${changesMode === cm.id}"
+      >${escapeHtml(cm.label)}</button>
+    `
+  ).join('');
+
+  const activePreset = MATCH_FORMAT_PRESETS.find((p) => p.id === activePresetId);
+
+  return `
+    <div class="cfg-card cfg-format-card">
+      <h2>Formato de partido</h2>
+      <p class="muted-xs">Elige un preset editable o sobrescribe cualquier parámetro sin perder el estado actual.</p>
+      <div class="chip-row" role="group" aria-label="Formato de partido">${presetBtns}</div>
+      ${activePreset ? `<p class="muted-xs" style="margin:-2px 0 4px;">${escapeHtml(activePreset.desc)}</p>` : ''}
+
+      <div class="cfg-format-group">
+        <span class="pill-tag">PARTES DEL PARTIDO</span>
+        <div class="chip-row" role="group" aria-label="Número de partes">${periodBtns}</div>
+      </div>
+
+      <div class="form-row-2">
+        <div class="cfg-format-group">
+          <span class="pill-tag">MÍN. PARTES / JUGADOR</span>
+          <div class="chip-row" role="group" aria-label="Mínimo de partes por jugador">${minBtns}</div>
+        </div>
+        <label class="cfg-field">
+          <span>Duración libre (segundos)</span>
+          <input type="number" min="10" max="3600" step="10" data-format-duration-sec value="${durationSec}" />
+        </label>
+      </div>
+
+      <div class="cfg-format-group">
+        <span class="pill-tag">MODO DE CAMBIOS</span>
+        <div class="chip-row" role="group" aria-label="Modo de cambios">${changesBtns}</div>
+      </div>
+
+      <div class="chip-row" aria-label="Duración rápida por parte">
+        ${PERIOD_DURATION_PRESETS.map(
+          (p) => `<button type="button" class="chip-btn sm-chip ${match.periodDurationSec === p.sec && Boolean(match.testMode) === p.testMode ? 'is-active' : ''}" data-action="clock:preset:${p.sec}:${p.testMode ? 1 : 0}" title="${escapeHtml(p.desc)}">${escapeHtml(p.label)}</button>`
+        ).join('')}
+      </div>
+
+      <label class="cfg-switch">
+        <input type="checkbox" data-format-blue-locks ${blueLocks ? 'checked' : ''} />
+        <span>Tarjeta azul bloquea el resto del partido</span>
+      </label>
+      <label class="cfg-switch">
+        <input type="checkbox" data-format-strict-normative ${strictNorm ? 'checked' : ''} />
+        <span>Normativa estricta (desactivar en amistosos para no penalizar NCR)</span>
+      </label>
+      <label class="cfg-switch">
+        <input type="checkbox" data-format-test-mode ${isTest ? 'checked' : ''} />
+        <span>Modo Test (etiqueta TEST y ventana rápida)</span>
+      </label>
+    </div>
+  `;
+}
+
 function buildRulesTab(store) {
-  const rules = store.state.match.competitionRules;
-  const w = store.state.match.lineupWeights;
+  const { match } = store.state;
+  const rules = match.competitionRules;
+  const w = match.lineupWeights;
+  const periodCount = store.getPeriodCount ? store.getPeriodCount() : 4;
+  const changesMode = match.changesMode || rules.changesMode || 'normativa';
+  const blueLocks = match.blueCardLocksRest !== undefined
+    ? Boolean(match.blueCardLocksRest)
+    : rules.blueCard?.locksRestOfMatch !== false;
+  const strictNorm = match.strictNormative !== false && rules.strictNormative !== false;
+  const rangeLabel = periodCount === 1 ? 'Parte 1' : `Partes 1–${periodCount}`;
 
   const profileBtns = COMPETITION_PROFILES.map(
     (p) => `<button type="button" class="chip-btn ${rules.id === p.id ? 'is-active' : ''}" data-action="rules:profile:${p.id}">${p.name}</button>`
   ).join('');
 
-  const subWinRows = [0, 1, 2, 3].map((idx) => {
-    const val = rules.subWindows?.[idx] || (idx === 3 ? 'live_4' : `break_${idx + 1}`);
+  const periodBtns = [1, 2, 3, 4]
+    .map(
+      (n) => `<button type="button" class="chip-btn sm-chip ${periodCount === n ? 'is-active' : ''}" data-action="format:periods:${n}">${n}P</button>`
+    )
+    .join('');
+
+  const changesBtns = CHANGES_MODES.map(
+    (cm) => `<button type="button" class="chip-btn sm-chip ${changesMode === cm.id ? 'is-active' : ''}" data-action="format:changes:${cm.id}">${cm.label}</button>`
+  ).join('');
+
+  const subWinRows = Array.from({ length: periodCount }, (_, idx) => {
+    const val = rules.subWindows?.[idx] || (idx === periodCount - 1 ? `live_${idx + 1}` : `break_${idx + 1}`);
     const isLive = String(val).startsWith('live');
     return `
       <label class="cfg-field">
         <span>Parte ${idx + 1}</span>
         <select data-rule-subwindow="${idx}">
-          <option value="break_${idx + 1}" ${!isLive ? 'selected' : ''}>Cambios al descanso</option>
+          <option value="break_${idx + 1}" ${!isLive ? 'selected' : ''}>Cambios al descanso / ventana</option>
           <option value="live_${idx + 1}" ${isLive ? 'selected' : ''}>Cambios libres en vivo</option>
         </select>
       </label>
@@ -91,17 +237,31 @@ function buildRulesTab(store) {
             <input type="text" data-rule-field="name" value="${escapeHtml(rules.name)}" />
           </label>
           <label class="cfg-field">
-            <span>Mín. partes / jugador</span>
-            <input type="number" min="0" max="4" data-rule-field="minPeriodsPerPlayer" value="${rules.minPeriodsPerPlayer}" />
+            <span>Mín. partes / jugador (0–${periodCount})</span>
+            <input type="number" min="0" max="${periodCount}" data-rule-field="minPeriodsPerPlayer" value="${Math.min(periodCount, rules.minPeriodsPerPlayer)}" />
           </label>
         </div>
-        <div class="form-row-4">${subWinRows}</div>
+        <div class="form-row-2">
+          <div class="cfg-format-group">
+            <span class="pill-tag">N.º PARTES</span>
+            <div class="chip-row">${periodBtns}</div>
+          </div>
+          <div class="cfg-format-group">
+            <span class="pill-tag">CAMBIOS</span>
+            <div class="chip-row">${changesBtns}</div>
+          </div>
+        </div>
+        <label class="cfg-switch">
+          <input type="checkbox" data-format-strict-normative ${strictNorm ? 'checked' : ''} />
+          <span>Normativa estricta (evalúa NCR y avisos de mínimo)</span>
+        </label>
+        <div class="form-row-${Math.min(4, Math.max(1, periodCount))}">${subWinRows}</div>
       </div>
 
       <div class="cfg-card">
         <h2>Tarjeta azul y pesos del motor</h2>
         <label class="cfg-switch">
-          <input type="checkbox" data-rule-blue="locksRestOfMatch" ${rules.blueCard.locksRestOfMatch ? 'checked' : ''} />
+          <input type="checkbox" data-rule-blue="locksRestOfMatch" ${blueLocks ? 'checked' : ''} />
           <span>Tarjeta azul bloquea el resto del partido</span>
         </label>
         <label class="cfg-switch">
@@ -127,7 +287,7 @@ function buildRulesTab(store) {
           </label>
         </div>
         <button type="button" class="btn-primary full-w" data-action="lineup:autoAll">
-          ${icon('sparkles', 'hud-ico-sm')}<span>Aplicar y autogenerar Partes 1–4</span>
+          ${icon('sparkles', 'hud-ico-sm')}<span>Aplicar y autogenerar ${rangeLabel}</span>
         </button>
       </div>
     </div>
@@ -331,9 +491,14 @@ function buildDataTab(store) {
   const { match, storageDriver } = store.state;
   const metrics = store.getTacticalMetrics();
   const keepRival = store.state.ui.keepRivalOnReset !== false;
+  const periodCount = store.getPeriodCount ? store.getPeriodCount() : 4;
+  const minReq = Math.min(periodCount, Math.max(0, Number(match.competitionRules?.minPeriodsPerPlayer ?? 2)));
+  const strictNorm = match.strictNormative !== false && match.competitionRules?.strictNormative !== false;
 
   return `
     <div class="cfg-grid-2">
+      ${buildMatchFormatCard(store)}
+
       <div class="cfg-card">
         <h2>Nuevo Partido, Archivo y Test 90 s</h2>
         <p class="muted-xs">El reset limpia marcador, cronómetro, eventos, tarjetas, lesiones, flechas y telemetría, <strong>conservando <code>players</code> y audio</strong>.</p>
@@ -348,11 +513,6 @@ function buildDataTab(store) {
         <button type="button" class="btn-secondary full-w is-test-trigger" data-action="match:loadTest90">
           ${icon('play', 'hud-ico-sm')}<span>Cargar Simulación (Test 4 × 90 s)</span>
         </button>
-        <div class="chip-row" aria-label="Duración por parte">
-          ${PERIOD_DURATION_PRESETS.map(
-            (p) => `<button type="button" class="chip-btn sm-chip ${match.periodDurationSec === p.sec && Boolean(match.testMode) === p.testMode ? 'is-active' : ''}" data-action="clock:preset:${p.sec}:${p.testMode ? 1 : 0}" title="${escapeHtml(p.desc)}">${escapeHtml(p.label)}</button>`
-          ).join('')}
-        </div>
         <div class="form-row-2">
           <label class="cfg-switch">
             <input type="checkbox" data-clock-autopaused ${match.autoPauseOnPeriodEnd !== false ? 'checked' : ''} />
@@ -372,11 +532,11 @@ function buildDataTab(store) {
           <div class="metric-box"><strong>${metrics.TRR}%</strong><span>TRR</span></div>
           <div class="metric-box"><strong>${metrics.TAR}%</strong><span>TAR</span></div>
           <div class="metric-box"><strong>${metrics.noiseRate}%</strong><span>Ruido</span></div>
-          <div class="metric-box"><strong>${metrics.NCR}%</strong><span>NCR norm.</span></div>
+          <div class="metric-box"><strong>${metrics.NCR}%</strong><span>${strictNorm ? 'NCR norm.' : 'NCR libre'}</span></div>
           <div class="metric-box"><strong>${metrics.VSR}%</strong><span>VSR voz</span></div>
           <div class="metric-box"><strong>${metrics.TTD}ms</strong><span>TTD</span></div>
         </div>
-        <p class="muted-xs">Eventos: <strong>${metrics.totalEvents}</strong> · Aplicadas: <strong>${metrics.applied}</strong> · Descartadas: <strong>${metrics.dismissed}</strong> · Deshechas &lt;4s: <strong>${metrics.undone4s}</strong> · Riesgo mín. 2p: <strong>${metrics.normativeAtRisk || 0}</strong>.</p>
+        <p class="muted-xs">Eventos: <strong>${metrics.totalEvents}</strong> · Aplicadas: <strong>${metrics.applied}</strong> · Descartadas: <strong>${metrics.dismissed}</strong> · Deshechas &lt;4s: <strong>${metrics.undone4s}</strong> · ${strictNorm ? `Riesgo mín. ${minReq}p: <strong>${metrics.normativeAtRisk || 0}</strong>` : 'Normativa flexible (sin penalización NCR)'}.</p>
       </div>
 
       <div class="cfg-card">
@@ -400,7 +560,7 @@ function buildDataTab(store) {
         }).join(' · ')} · final</code></p>
         <label class="cfg-switch">
           <input type="checkbox" data-p4-subwin-enabled ${match.p4SubWindowEnabled !== false ? 'checked' : ''} />
-          <span>Ventana de cambios en vivo en Parte 4 (equilibrar minutos)</span>
+          <span>Ventana de cambios en última parte (Parte ${periodCount}, equilibrar minutos)</span>
         </label>
         <div class="chip-row" style="margin-top:2px;">
           ${[0.33, 0.5, 0.65].map((fr) => `<button type="button" class="chip-btn sm-chip ${Math.abs(Number(match.p4SubWindowFraction ?? 0.5) - fr) < 0.05 ? 'is-active' : ''}" data-action="p4win:frac:${fr}">${Math.round(fr * 100)}%</button>`).join('')}
@@ -436,7 +596,7 @@ function buildDataTab(store) {
         <p class="muted-xs">Motor: <strong>${escapeHtml(storageDriver)}</strong> · Wake Lock activo con reloj en marcha.</p>
         <div class="code-meta">
           <div>match.id: <code>${escapeHtml(match.id)}</code></div>
-          <div>duración parte: <code>${formatDurationShort(store.getPeriodDurationSec())}${match.testMode ? ' (TEST)' : ''}</code></div>
+          <div>formato: <code>${periodCount}×${formatDurationShort(store.getPeriodDurationSec())} · ${escapeHtml(match.changesMode || 'normativa')}${match.testMode ? ' (TEST)' : ''}</code></div>
         </div>
         <div class="chip-row">
           <button type="button" class="btn-secondary" data-action="data:exportJson">${icon('download', 'hud-ico-sm')}<span>Exportar todo</span></button>

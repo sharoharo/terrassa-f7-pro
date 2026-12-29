@@ -8,7 +8,12 @@
  *   5. Fin de parte alcanzado (`elapsedSec >= periodDurationSec` y `!periodEndAnnounced`)
  */
 
-import { suggestBlueCardReplacement, buildPlayedCountsBeforePart, suggestPeriod4BalanceSubs } from '../engines/lineupEngine.js';
+import {
+  suggestBlueCardReplacement,
+  buildPlayedCountsBeforePart,
+  suggestFinalPeriodBalanceSubs,
+  getRulesPeriodCount,
+} from '../engines/lineupEngine.js';
 import { getConcededStreakPlan } from '../engines/strategyEngine.js';
 import { speechTemplates } from './speechTemplates.js';
 
@@ -20,13 +25,27 @@ export function evaluateMatchAutomations({
 }) {
   if (!match) return [];
   const suggestions = [];
+  const rules = match.competitionRules || {};
+  const periodCount = Math.max(
+    1,
+    Math.min(4, Math.round(Number(match.periodCount ?? rules.periodCount ?? rules.periodsCount ?? 4) || 4))
+  );
+  const effectiveRules = {
+    ...rules,
+    periodCount,
+    periodsCount: periodCount,
+    blueCardLocksRest: match.blueCardLocksRest !== undefined ? match.blueCardLocksRest : rules.blueCardLocksRest,
+    strictNormative: match.strictNormative !== undefined ? match.strictNormative : rules.strictNormative,
+  };
   const clock = match.clock || { period: 1, elapsedSec: 0, running: false };
-  const periodNum = mode?.startsWith('part') ? Number(mode.replace('part', '')) : (clock.period || 1);
+  const rawPeriod = mode?.startsWith('part') ? Number(mode.replace('part', '')) : (clock.period || 1);
+  const periodNum = Math.max(1, Math.min(periodCount, Number(rawPeriod) || 1));
   const periodId = `part${periodNum}`;
   const part = match.parts?.[periodId];
   const durationSec = Number(match.periodDurationSec) || (match.testMode ? 90 : 900);
   const remainingSec = Math.max(0, durationSec - liveElapsedSec);
   const events = match.score?.events || [];
+  const isFinalPeriod = periodNum >= periodCount;
 
   // 1. Fin de parte alcanzado (aviso único controlado por periodEndAnnounced)
   if (clock.running && liveElapsedSec >= durationSec && !match.periodEndAnnounced) {
@@ -34,15 +53,15 @@ export function evaluateMatchAutomations({
       id: `period_end_${periodNum}`,
       trigger: 'period_end',
       priority: 'critical',
-      headline: periodNum >= 4 ? 'Tiempo cumplido · Final de partido' : `Tiempo cumplido · Fin Parte ${periodNum}`,
-      detail: periodNum >= 4
+      headline: isFinalPeriod ? 'Tiempo cumplido · Final de partido' : `Tiempo cumplido · Fin Parte ${periodNum}`,
+      detail: isFinalPeriod
         ? speechTemplates.periodEndFinal(match.score?.team || 0, match.score?.rival || 0)
         : speechTemplates.periodEndBreak(periodNum, part?.pendingSubs?.length || 0),
-      speech: periodNum >= 4
+      speech: isFinalPeriod
         ? speechTemplates.periodEndFinal(match.score?.team || 0, match.score?.rival || 0)
         : speechTemplates.periodEndBreak(periodNum, part?.pendingSubs?.length || 0),
       actionType: 'end_period',
-      actionLabel: periodNum >= 4 ? 'Cerrar partido' : `Ir a Parte ${periodNum + 1}`,
+      actionLabel: isFinalPeriod ? 'Cerrar partido' : `Ir a Parte ${periodNum + 1}`,
     });
   }
 
@@ -58,7 +77,7 @@ export function evaluateMatchAutomations({
       const locked = match.players.find((pl) => pl.id === tok.playerId);
       const onPitch = new Set((part.homeTokens || []).map((t) => t.playerId).filter(Boolean));
       const benchIds = match.players.filter((p) => !onPitch.has(p.id)).map((p) => p.id);
-      const history = buildPlayedCountsBeforePart(match.parts, Math.max(0, periodNum - 1));
+      const history = buildPlayedCountsBeforePart(match.parts, Math.max(0, periodNum - 1), periodCount);
       const sug = suggestBlueCardReplacement({
         lockedPlayerId: locked.id,
         slot: tok.slot,
@@ -66,7 +85,7 @@ export function evaluateMatchAutomations({
         players: match.players,
         matrix: match.matrix,
         history,
-        rules: match.competitionRules,
+        rules: effectiveRules,
         weights: match.lineupWeights,
       });
       const id = `sanction_${locked.id}_${periodNum}`;
@@ -99,7 +118,7 @@ export function evaluateMatchAutomations({
     const id = `conceded_streak_${periodNum}_${events.length}`;
     if (!dismissedIds.has(id)) {
       const diff = (match.score?.team || 0) - (match.score?.rival || 0);
-      const plan = getConcededStreakPlan({ diff, periodNum, objective: match.objective || 'win' });
+      const plan = getConcededStreakPlan({ diff, periodNum, periodCount, objective: match.objective || 'win' });
       suggestions.push({
         id,
         trigger: 'conceded_streak',
@@ -114,49 +133,58 @@ export function evaluateMatchAutomations({
     }
   }
 
-  // 4. Ventana de cambios en vivo en Parte 4 para equilibrar minutos
-  const p4WinEnabled = match.p4SubWindowEnabled !== false;
-  const p4Fraction = Number(match.p4SubWindowFraction ?? 0.5);
-  const p4TriggerSec = Math.round(durationSec * Math.max(0.15, Math.min(0.85, p4Fraction)));
-  const p4SubWin = String(match.competitionRules?.subWindows?.[3] || 'live_4');
+  // 4. Ventana de cambios en vivo en la última parte (Parte N: 1, 2, 3 o 4) para equilibrar minutos
+  const finalWinEnabled = match.p4SubWindowEnabled !== false;
+  const finalFraction = Number(match.p4SubWindowFraction ?? 0.5);
+  const finalTriggerSec = Math.round(durationSec * Math.max(0.15, Math.min(0.85, finalFraction)));
+  const changesMode = match.changesMode || rules.changesMode || 'normativa';
+  const lastSubWin = String(rules.subWindows?.[periodCount - 1] || `live_${periodCount}`);
+  const finalWindowAllowed = changesMode === 'libres' || changesMode === 'ventana' || lastSubWin.startsWith('live');
   if (
-    periodNum === 4 &&
-    p4WinEnabled &&
-    p4SubWin.startsWith('live') &&
+    periodNum === periodCount &&
+    finalWinEnabled &&
+    finalWindowAllowed &&
     part &&
-    liveElapsedSec >= p4TriggerSec &&
+    liveElapsedSec >= finalTriggerSec &&
     !match.periodEndAnnounced
   ) {
-    const balance = suggestPeriod4BalanceSubs({
+    const balance = suggestFinalPeriodBalanceSubs({
       part,
       allParts: match.parts,
       players: match.players,
       matrix: match.matrix,
-      rules: match.competitionRules,
+      rules: effectiveRules,
       maxSubs: 2,
+      periodIndex: periodCount - 1,
+      liveElapsedSec,
     });
-    const id = `p4_sub_window_${Math.round(p4Fraction * 100)}`;
+    const id = periodCount === 4
+      ? `p4_sub_window_${Math.round(finalFraction * 100)}`
+      : `p${periodCount}_sub_window_${Math.round(finalFraction * 100)}`;
     if (balance.pairs.length > 0 && !dismissedIds.has(id)) {
       const first = balance.pairs[0];
       suggestions.push({
         id,
         trigger: 'p4_sub_window',
         priority: 'high',
-        headline: `Ventana de cambios P4 (${Math.round(p4Fraction * 100)}%)`,
+        partId: periodId,
+        headline: `Ventana de cambios P${periodNum} (${Math.round(finalFraction * 100)}%)`,
         detail: `Equilibrar minutos: ${balance.summary}.`,
-        speech: `Ventana de cambios en Parte 4. Sugiero meter a ${first.inName} por ${first.outName} para equilibrar minutos.`,
+        speech: `Ventana de cambios en Parte ${periodNum}. Sugiero meter a ${first.inName} por ${first.outName} para equilibrar minutos.`,
         balancePairs: balance.pairs,
         actionType: 'apply_p4_balance',
-        actionLabel: balance.pairs.length > 1 ? `Aplicar ${balance.pairs.length} cambios P4` : `Meter a ${first.inName}`,
+        actionLabel: balance.pairs.length > 1 ? `Aplicar ${balance.pairs.length} cambios P${periodNum}` : `Meter a ${first.inName}`,
       });
     }
   }
 
-  // 5. Últimos 90–120 s de partes 1–3 (en testMode 90 s: últimos 25 s)
+  // 5. Últimos 90–120 s de partes previas al cierre (1..periodCount-1; en testMode 90 s: últimos 25 s)
   const windowThreshold = match.testMode ? 25 : 120;
+  const minReq = Math.min(getRulesPeriodCount(effectiveRules), Math.max(0, Number(effectiveRules.minPeriodsPerPlayer ?? 2)));
+  const strictNorm = effectiveRules.strictNormative !== false;
   if (
     periodNum >= 1 &&
-    periodNum <= 3 &&
+    periodNum < periodCount &&
     clock.running &&
     remainingSec > 0 &&
     remainingSec <= windowThreshold &&
@@ -172,7 +200,9 @@ export function evaluateMatchAutomations({
         headline: `Últimos ${Math.ceil(remainingSec)} s de Parte ${periodNum}`,
         detail: pendingCount > 0
           ? `Preparar ${pendingCount} cambio(s) programado(s) para el descanso.`
-          : 'Revisa rotaciones y jugadores por debajo del mínimo de 2 partes.',
+          : strictNorm && minReq > 0
+            ? `Revisa rotaciones y jugadores por debajo del mínimo de ${minReq} ${minReq === 1 ? 'parte' : 'partes'}.`
+            : 'Revisa rotaciones para el siguiente tramo.',
         speech: speechTemplates.finalWindow(periodNum, Math.ceil(remainingSec), pendingCount),
         actionType: 'open_lineup',
         actionLabel: pendingCount > 0 ? `Aplicar ${pendingCount} cambio(s)` : 'Revisar partes',

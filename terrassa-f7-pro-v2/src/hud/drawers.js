@@ -60,13 +60,20 @@ export function renderDrawer(container, store) {
 
 function buildModePickerDrawer(store) {
   const badge = store.getBoardModeBadge();
-  const options = [
-    { id: '1', label: 'PARTE 1', sub: '1.ª parte' },
-    { id: '2', label: 'PARTE 2', sub: '2.ª parte' },
-    { id: '3', label: 'PARTE 3', sub: '3.ª parte' },
-    { id: '4', label: 'PARTE 4', sub: 'Cambios en vivo' },
-    { id: 'P', label: 'PIZARRA', sub: 'Modo libre (P)' },
-  ];
+  const periodCount = store.getPeriodCount ? store.getPeriodCount() : 4;
+  const ordinals = ['1.ª parte', '2.ª parte', '3.ª parte', '4.ª parte'];
+  const options = Array.from({ length: periodCount }, (_, idx) => {
+    const n = idx + 1;
+    const part = store.state.match.parts?.[`part${n}`];
+    const isLive = part ? store.isCurrentSubWindowLive(part) : n === periodCount;
+    return {
+      id: String(n),
+      label: `PARTE ${n}`,
+      sub: isLive ? 'Cambios en vivo' : ordinals[idx],
+    };
+  });
+  options.push({ id: 'P', label: 'PIZARRA', sub: 'Modo libre (P)' });
+  const rangeLabel = periodCount === 1 ? 'Parte 1' : `Partes 1–${periodCount}`;
 
   return `
     <header class="drawer-head">
@@ -88,7 +95,7 @@ function buildModePickerDrawer(store) {
     </div>
     <footer class="drawer-foot">
       <button type="button" class="btn-secondary full-w" data-action="drawer:lineup">
-        ${icon('grid', 'hud-ico-sm')}<span>Ver resumen Partes 1–4 y autogenerar</span>
+        ${icon('grid', 'hud-ico-sm')}<span>Ver resumen ${rangeLabel} y autogenerar</span>
       </button>
     </footer>
   `;
@@ -174,6 +181,7 @@ function buildAssistantDrawer(store) {
     warningsCount: warnings.length,
     playbook: state.playbook,
     concededStreak: hasStreak,
+    periodCount: store.getPeriodCount ? store.getPeriodCount() : 4,
   });
 
   const autoHtml = visibleAutomations.length
@@ -218,6 +226,9 @@ function buildAssistantDrawer(store) {
     `
     : '';
 
+  const periodCount = store.getPeriodCount ? store.getPeriodCount() : 4;
+  const periodRangeLabel = periodCount === 1 ? 'Parte 1' : `Partes 1–${periodCount}`;
+  const strictNorm = state.match.competitionRules?.strictNormative !== false && state.match.strictNormative !== false;
   const warnsHtml = warnings.length
     ? `
       <div class="warn-box">
@@ -225,14 +236,16 @@ function buildAssistantDrawer(store) {
         <ul>${warnings.slice(0, 6).map((w) => `<li>${escapeHtml(w)}</li>`).join('')}</ul>
       </div>
     `
-    : `<div class="ok-box">Normativa F7 cumplida (${escapeHtml(state.match.competitionRules.name)} · mín. ${state.match.competitionRules.minPeriodsPerPlayer} partes).</div>`;
+    : strictNorm
+      ? `<div class="ok-box">Normativa F7 cumplida (${escapeHtml(state.match.competitionRules.name)} · mín. ${state.match.competitionRules.minPeriodsPerPlayer} ${state.match.competitionRules.minPeriodsPerPlayer === 1 ? 'parte' : 'partes'}).</div>`
+      : `<div class="ok-box">Modo flexible (${escapeHtml(state.match.competitionRules.name)} · sin penalización NCR).</div>`;
 
   const isLiveWin = activePart ? store.isCurrentSubWindowLive(activePart) : false;
   const pendingHtml = pendingSubs.length && activePart
     ? `
       <div class="pending-box">
         <div class="pending-head">
-          <strong>${isLiveWin ? `Cambios listos en vivo (${pendingSubs.length})` : `Programados para descanso / siguiente parte (${pendingSubs.length})`}</strong>
+          <strong>${isLiveWin ? `Cambios listos en vivo (${pendingSubs.length})` : `Programados para descanso / ventana (${pendingSubs.length})`}</strong>
           <button type="button" class="apply-subs-btn sm" data-action="subs:apply:${activePart.id}">${icon('check', 'hud-ico-2xs')}<span>${isLiveWin ? 'Aplicar en vivo' : `Aplicar ${pendingSubs.length}`}</span></button>
         </div>
         ${pendingSubs.map((sub) => {
@@ -246,7 +259,7 @@ function buildAssistantDrawer(store) {
 
   return `
     <header class="drawer-head">
-      <h3>ASSISTANT · ${APP_VERSION}${state.match.testMode ? ' · TEST 90s' : ''}</h3>
+      <h3>ASSISTANT · ${APP_VERSION}${state.match.testMode ? ` · TEST ${periodCount}×${store.getPeriodDurationSec()}s` : ''}</h3>
       <button type="button" class="icon-btn-sm" data-action="drawer:close">${icon('close', 'hud-ico-sm')}</button>
     </header>
 
@@ -284,7 +297,7 @@ function buildAssistantDrawer(store) {
 
     <div class="assistant-actions-grid">
       <button type="button" class="btn-secondary" data-action="explain:toggle">${icon('present', 'hud-ico-sm')}<span>Explicación</span></button>
-      <button type="button" class="btn-secondary" data-action="drawer:lineup">${icon('grid', 'hud-ico-sm')}<span>Partes 1–4</span></button>
+      <button type="button" class="btn-secondary" data-action="drawer:lineup">${icon('grid', 'hud-ico-sm')}<span>${periodRangeLabel}</span></button>
       <button type="button" class="btn-secondary" data-action="drawer:rivalStyle">${icon('shield', 'hud-ico-sm')}<span>Estilo rival</span></button>
       <button type="button" class="btn-secondary" data-action="drawer:voiceHelp">${icon('mic', 'hud-ico-sm')}<span>Comandos voz</span></button>
       <a class="btn-secondary link-btn" href="./algoritmos.html" target="_blank" rel="noopener">${icon('cpu', 'hud-ico-sm')}<span>Algoritmos</span></a>
@@ -298,6 +311,8 @@ function buildPlayersDrawer(store) {
   const { state } = store;
   const board = store.getActiveBoard();
   const editingId = state.ui.editingPlayerId;
+  const periodCount = store.getPeriodCount ? store.getPeriodCount() : 4;
+  const periodNums = Array.from({ length: periodCount }, (_, idx) => idx + 1);
   const onPitchMap = new Map();
   (board.homeTokens || []).forEach((t) => {
     if (t.playerId) onPitchMap.set(t.playerId, t.slot);
@@ -313,7 +328,7 @@ function buildPlayersDrawer(store) {
       const stMeta = PLAYER_STATUS_META[p.status] || PLAYER_STATUS_META.available;
       const isEditing = editingId === p.id;
 
-      const partsBadges = [1, 2, 3, 4]
+      const partsBadges = periodNums
         .map((n) => `<span class="p-dot ${stats.partsPlayed.includes(n) ? 'is-on' : ''}">${n}</span>`)
         .join('');
 
@@ -386,7 +401,7 @@ function buildPlayersDrawer(store) {
                 </div>
                 <div class="pi-sub">
                   <span class="pi-parts">${partsBadges}</span>
-                  <span>~${stats.estMinutes}m</span>
+                  <span title="${stats.hasRealTime ? 'Minutos reales jugados' : 'Minutos estimados'}">${stats.hasRealTime ? `${stats.realMinutes}m` : `~${stats.estMinutes}m`}</span>
                   ${stats.goals > 0 ? `<span class="pi-goals">⚽${stats.goals}</span>` : ''}
                   ${!stats.meetsMin && p.available !== false && p.status === 'available' ? `<span class="pi-warn">(${stats.partsCount}/${stats.minReq}p)</span>` : ''}
                 </div>
@@ -435,7 +450,7 @@ function buildPlayersDrawer(store) {
     </details>
     <footer class="drawer-foot">
       <div class="form-row-2">
-        <button type="button" class="btn-secondary" data-action="lineup:autoAll">${icon('sparkles', 'hud-ico-sm')}<span>Equilibrar 1–4</span></button>
+        <button type="button" class="btn-secondary" data-action="lineup:autoAll">${icon('sparkles', 'hud-ico-sm')}<span>${periodCount === 1 ? 'Alinear P1' : `Equilibrar 1–${periodCount}`}</span></button>
         <button type="button" class="btn-primary" data-action="mode:config">${icon('gear', 'hud-ico-sm')}<span>Matriz y Ajustes</span></button>
       </div>
     </footer>
@@ -445,9 +460,14 @@ function buildPlayersDrawer(store) {
 function buildLineupDrawer(store) {
   const { state } = store;
   const warnings = store.getWarnings();
-  const minReq = Number(state.match.competitionRules?.minPeriodsPerPlayer ?? 2);
+  const periodCount = store.getPeriodCount ? store.getPeriodCount() : 4;
+  const activePartIds = store.getActivePartIds ? store.getActivePartIds() : PART_IDS.slice(0, periodCount);
+  const periodNums = Array.from({ length: periodCount }, (_, idx) => idx + 1);
+  const minReq = Math.min(periodCount, Number(state.match.competitionRules?.minPeriodsPerPlayer ?? 2));
+  const strictNorm = state.match.competitionRules?.strictNormative !== false && state.match.strictNormative !== false;
+  const rangeLabel = periodCount === 1 ? 'Parte 1' : `Partes 1–${periodCount}`;
 
-  const cards = PART_IDS.map((pid, i) => {
+  const cards = activePartIds.map((pid, i) => {
     const part = state.match.parts[pid];
     const hg = part.goals.filter((g) => g.team === 'home').length;
     const ag = part.goals.filter((g) => g.team === 'away').length;
@@ -465,18 +485,18 @@ function buildLineupDrawer(store) {
     `;
   }).join('');
 
-  // Compact visual P1–P4 matrix (players × 4 periods, tap cell to toggle)
+  // Compact visual P1–PN matrix (players × active periods, tap cell to toggle)
   const matrixRows = state.match.players
     .map((p) => {
       const stats = store.getPlayerMatchStats(p.id);
       const blocked = p.available === false || p.status === 'injured' || p.status === 'red_card';
-      const cells = [1, 2, 3, 4]
+      const cells = periodNums
         .map((n) => {
           const on = stats.partsPlayed.includes(n);
           return `<td><button type="button" class="p4-cell ${on ? 'is-on' : ''}" data-action="matrix:togglePart:${p.id}:${n}" title="Asignar/quitar ${escapeHtml(p.name)} en Parte ${n}">${on ? icon('check', 'hud-ico-2xs') : '·'}</button></td>`;
         })
         .join('');
-      const okMin = blocked || stats.partsCount >= minReq;
+      const okMin = !strictNorm || blocked || stats.partsCount >= minReq;
       return `
         <tr class="${!okMin ? 'is-under-min-row' : ''}">
           <td class="td-player"><strong>#${p.dorsal ?? p.number}</strong> ${escapeHtml(p.name)}</td>
@@ -494,17 +514,19 @@ function buildLineupDrawer(store) {
         <ul>${warnings.slice(0, 5).map((w) => `<li>${escapeHtml(w)}</li>`).join('')}</ul>
       </div>
     `
-    : `<div class="ok-box">Normativa cumplida (${escapeHtml(state.match.competitionRules.name)} · mín. ${minReq} partes).</div>`;
+    : strictNorm
+      ? `<div class="ok-box">Normativa cumplida (${escapeHtml(state.match.competitionRules.name)} · mín. ${minReq} ${minReq === 1 ? 'parte' : 'partes'}).</div>`
+      : `<div class="ok-box">Modo flexible (${escapeHtml(state.match.competitionRules.name)} · sin penalización NCR).</div>`;
 
   return `
     <header class="drawer-head">
-      <h3>Partes 1–4 y Matriz visual</h3>
+      <h3>${rangeLabel} y Matriz visual</h3>
       <button type="button" class="icon-btn-sm" data-action="drawer:close">${icon('close', 'hud-ico-sm')}</button>
     </header>
     <div class="part-grid">${cards}</div>
     <div class="p4-matrix-wrap">
       <table class="p4-matrix">
-        <thead><tr><th>Jugador</th><th>P1</th><th>P2</th><th>P3</th><th>P4</th><th>Mín.</th></tr></thead>
+        <thead><tr><th>Jugador</th>${periodNums.map((n) => `<th>P${n}</th>`).join('')}<th>Mín.</th></tr></thead>
         <tbody>${matrixRows}</tbody>
       </table>
     </div>
@@ -512,7 +534,7 @@ function buildLineupDrawer(store) {
     <footer class="drawer-foot">
       <div class="form-row-2">
         <button type="button" class="btn-secondary" data-action="lineup:autoAll">
-          ${icon('sparkles', 'hud-ico-sm')}<span>Autogenerar P1–4</span>
+          ${icon('sparkles', 'hud-ico-sm')}<span>${periodCount === 1 ? 'Autogenerar P1' : `Autogenerar P1–${periodCount}`}</span>
         </button>
         <button type="button" class="btn-primary" data-action="video:open">
           ${icon('film', 'hud-ico-sm')}<span>Vídeo P1</span>

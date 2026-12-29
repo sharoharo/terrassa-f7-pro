@@ -16,6 +16,19 @@ export function getLiveElapsedSec(match) {
   return (Number(c.elapsedSec) || 0) + (c.running && c.lastTickAt ? Math.max(0, (Date.now() - c.lastTickAt) / 1000) : 0);
 }
 
+export function normalizePeriodCount(val, fallback = 4) {
+  const n = Math.round(Number(val));
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(1, Math.min(4, n));
+}
+
+export function getPeriodCount(match) {
+  return normalizePeriodCount(
+    match?.periodCount ?? match?.competitionRules?.periodCount ?? match?.competitionRules?.periodsCount,
+    4
+  );
+}
+
 export function getPeriodDurationSec(match) {
   return Math.max(10, Number(match?.periodDurationSec) || (match?.testMode ? 90 : 900));
 }
@@ -190,15 +203,17 @@ export function checkPeriodEndAnnouncement(match, syncScoreFn) {
     c.lastTickAt = null;
   }
 
-  const currentP = c.period || 1;
+  const totalPeriods = getPeriodCount(match);
+  const currentP = Math.max(1, Math.min(totalPeriods, Number(c.period) || 1));
   const curPart = match.parts?.[`part${currentP}`];
   const pendingSubsCount = curPart?.pendingSubs?.length || 0;
   const score = syncScoreFn();
-  const isFinal = currentP >= 4;
+  const isFinal = currentP >= totalPeriods;
   if (isFinal && autoPaused) match.status = 'FIN';
 
   return {
     period: currentP,
+    periodCount: totalPeriods,
     isFinal,
     score,
     pendingSubsCount,

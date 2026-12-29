@@ -61,7 +61,7 @@ export function renderTopBar(container, store) {
           type="button"
           class="topbar-mode-badge ${modeBadge === 'P' ? 'is-pizarra' : 'is-part'}"
           data-action="drawer:modePicker"
-          title="Cambiar entre parte 1, 2, 3, 4 o modo Pizarra (P)"
+          title="Cambiar entre ${Array.from({ length: store.getPeriodCount ? store.getPeriodCount() : 4 }, (_, i) => i + 1).join(', ')} o modo Pizarra (P)"
           aria-label="Modo o parte activa: ${modeBadge}"
         >
           <span>${modeBadge}</span>

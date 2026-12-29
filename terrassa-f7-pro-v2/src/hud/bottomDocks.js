@@ -6,7 +6,7 @@
  */
 
 import { APP_VERSION } from '../data/defaults.js';
-import { PART_IDS } from '../state/store.js';
+import { PART_IDS, formatDurationShort } from '../state/store.js';
 import { escapeHtml } from '../utils/ids.js';
 import { icon } from './icons.js';
 
@@ -26,21 +26,37 @@ export function renderBottomDocks(container, store) {
   const pendingCount = activePart?.pendingSubs?.length || 0;
   const isPart = PART_IDS.includes(state.mode);
   const isLive = activePart ? store.isCurrentSubWindowLive(activePart) : true;
+  const periodCount = store.getPeriodCount ? store.getPeriodCount() : 4;
+  const strictNorm = state.match.competitionRules?.strictNormative !== false && state.match.strictNormative !== false;
+  const minReq = Math.min(periodCount, Math.max(0, Number(state.match.competitionRules?.minPeriodsPerPlayer ?? 2)));
+  const testTag = state.match.testMode
+    ? `TEST ${periodCount}×${formatDurationShort(store.getPeriodDurationSec())}`
+    : APP_VERSION;
 
   const benchChips = bench
     .map((p) => {
       const blocked = p.available === false || p.status !== 'available';
       const num = p.dorsal ?? p.number;
+      const stats = store.getPlayerMatchStats ? store.getPlayerMatchStats(p.id) : { partsCount: 0, realMinutes: 0, playedSec: 0, minReq };
+      const underMin = !blocked && strictNorm && minReq > 0 && stats.partsCount < minReq;
+      const loadText = strictNorm && minReq > 0
+        ? `${stats.partsCount}/${minReq}p`
+        : stats.playedSec >= 60
+          ? `${Math.round(stats.playedSec / 60)}m`
+          : `${stats.partsCount}p`;
+      const loadClass = underMin ? 'is-under' : stats.partsCount >= minReq && minReq > 0 ? 'is-met' : '';
+      const minSummary = stats.playedSec > 0 ? ` · ${stats.realMinutes} min` : '';
       return `
         <button
           type="button"
-          class="bench-chip ${selected === p.id ? 'is-selected' : ''} ${blocked ? 'is-locked' : ''}"
+          class="bench-chip ${selected === p.id ? 'is-selected' : ''} ${blocked ? 'is-locked' : ''} ${underMin ? 'is-need-min' : ''}"
           data-action="bench:select:${p.id}"
-          ${blocked ? 'disabled' : ''}
-          title="#${num} ${escapeHtml(p.name)} (${escapeHtml(p.primaryPos || p.primarySlot)})${isPart && !isLive ? ' — cambio programado al descanso' : ''}"
+          ${blocked ? 'disabled' : `data-bench-player-id="${p.id}" data-bench-dorsal="${num}" data-bench-name="${escapeHtml(p.name)}"`}
+          title="#${num} ${escapeHtml(p.name)} (${escapeHtml(p.primaryPos || p.primarySlot)}) · ${stats.partsCount}/${minReq}p${minSummary}${isPart && !isLive ? ' — cambio programado al descanso' : ' — arrastra al campo o toca para cambiar'}"
         >
           <span class="bench-disc" style="background:${state.match.homeColor}">${num}</span>
           <span class="bench-name">${escapeHtml(p.name)}</span>
+          ${!blocked ? `<span class="bench-load ${loadClass}" aria-label="${stats.partsCount} de ${minReq} partes">${loadText}</span>` : ''}
           ${p.status === 'blue_card' ? '<span class="mini-tag is-blue">AZ</span>' : p.status === 'injured' || p.available === false ? '<span class="mini-tag is-inj">LES</span>' : p.status === 'red_card' ? '<span class="mini-tag is-red">R</span>' : ''}
         </button>
       `;
@@ -50,7 +66,7 @@ export function renderBottomDocks(container, store) {
   container.innerHTML = `
     <div class="bench-strip-wrap">
       <div class="bench-version-tag ${state.match.testMode ? 'is-test' : ''}" title="Terrassa F7 Pro ${APP_VERSION}">
-        ${state.match.testMode ? 'TEST 90s' : APP_VERSION}
+        ${escapeHtml(testTag)}
       </div>
 
       <div class="bench-bar" role="region" aria-label="Banquillo y cambios">

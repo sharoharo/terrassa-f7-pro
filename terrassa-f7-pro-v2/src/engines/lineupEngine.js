@@ -87,6 +87,19 @@ export function scorePlayerForSlot({
   };
 }
 
+export function getRulesPeriodCount(rules) {
+  const raw = rules?.periodCount ?? rules?.periodsCount;
+  const n = Math.round(Number(raw));
+  if (!Number.isFinite(n)) return 4;
+  return Math.max(1, Math.min(4, n));
+}
+
+export function doesBlueCardLockRest(rules) {
+  if (rules?.blueCardLocksRest !== undefined) return Boolean(rules.blueCardLocksRest);
+  if (rules?.blueCard?.locksRestOfMatch !== undefined) return Boolean(rules.blueCard.locksRestOfMatch);
+  return true;
+}
+
 export function isNaturalGK(player) {
   return Boolean(player && (player.isGK || (player.primaryPos || player.primarySlot) === 'P'));
 }
@@ -95,7 +108,7 @@ export function isPlayerSelectable(player, rules) {
   if (!player) return false;
   if (player.available === false) return false;
   if (player.status === 'injured' || player.status === 'red_card') return false;
-  if (player.status === 'blue_card' && rules?.blueCard?.locksRestOfMatch !== false) return false;
+  if (player.status === 'blue_card' && doesBlueCardLockRest(rules)) return false;
   return true;
 }
 
@@ -104,15 +117,21 @@ export function isPlayerSelectable(player, rules) {
  * en riesgo de no alcanzar el mínimo reglamentario de partes (`minPeriodsPerPlayer`).
  */
 export function getPlayersAtMinPeriodsRisk({ parts, players, rules, currentPeriod = 1 }) {
-  const minReq = Number(rules?.minPeriodsPerPlayer ?? 2);
-  const totalPeriods = Number(rules?.periodsCount || 4);
-  if (minReq <= 0) return { compliant: 0, total: 0, atRisk: [], minReq, remaining: 0 };
+  const totalPeriods = getRulesPeriodCount(rules);
+  const strictNormative = rules?.strictNormative !== false;
+  const rawMin = Number(rules?.minPeriodsPerPlayer ?? 2);
+  const minReq = Math.max(0, Math.min(totalPeriods, Number.isFinite(rawMin) ? rawMin : 2));
+  const safePeriod = Math.max(1, Math.min(totalPeriods, Number(currentPeriod) || 1));
+  const remainingAfterCurrent = Math.max(0, totalPeriods - safePeriod);
+
+  if (!strictNormative || minReq <= 0) {
+    return { compliant: 0, total: 0, atRisk: [], minReq, remaining: remainingAfterCurrent, strictNormative };
+  }
 
   const partList = ['part1', 'part2', 'part3', 'part4'].slice(0, totalPeriods);
   const counts = {};
   (players || []).forEach((p) => { counts[p.id] = 0; });
 
-  const safePeriod = Math.max(1, Math.min(totalPeriods, Number(currentPeriod) || 1));
   // Count assigned parts up through totalPeriods (for planning compliance) and played up to currentPeriod (for feasibility)
   const playedSoFar = {};
   (players || []).forEach((p) => { playedSoFar[p.id] = 0; });
@@ -121,13 +140,15 @@ export function getPlayersAtMinPeriodsRisk({ parts, players, rules, currentPerio
     const part = parts?.[pid];
     if (!part) return;
     const seen = new Set((part.homeTokens || []).map((t) => t.playerId).filter(Boolean));
+    (part.stints || []).forEach((st) => {
+      if (st?.playerId) seen.add(st.playerId);
+    });
     seen.forEach((id) => {
       counts[id] = (counts[id] || 0) + 1;
       if (idx + 1 <= safePeriod) playedSoFar[id] = (playedSoFar[id] || 0) + 1;
     });
   });
 
-  const remainingAfterCurrent = Math.max(0, totalPeriods - safePeriod);
   const eligible = (players || []).filter((p) => isPlayerSelectable(p, rules));
   const atRisk = [];
   let compliant = 0;
@@ -154,6 +175,7 @@ export function getPlayersAtMinPeriodsRisk({ parts, players, rules, currentPerio
     atRisk,
     minReq,
     remaining: remainingAfterCurrent,
+    strictNormative,
   };
 }
 
@@ -183,8 +205,10 @@ export function generateLineup({
 
   const playedCounts = history.playedCounts || {};
   const lastBenchedSet = new Set(history.lastBenchedIds || []);
-  const remainingPeriods = Math.max(1, (rules?.periodsCount || 4) - periodIndex);
-  const minReq = Number(rules?.minPeriodsPerPlayer ?? 2);
+  const totalPeriods = getRulesPeriodCount(rules);
+  const remainingPeriods = Math.max(1, totalPeriods - periodIndex);
+  const rawMin = Number(rules?.minPeriodsPerPlayer ?? 2);
+  const minReq = Math.max(0, Math.min(totalPeriods, Number.isFinite(rawMin) ? rawMin : 2));
 
   const chosenIds = new Set();
   const starters = {};
@@ -224,7 +248,7 @@ export function generateLineup({
         // 0) Portero natural fijado en P (y jugadores de campo prioritarios fuera de P)
         if (slot === 'P' && a.gk !== b.gk) return a.gk ? -1 : 1;
         if (slot !== 'P' && a.gk !== b.gk) return a.gk ? 1 : -1;
-        // 1) Mínimo de 2 partes (urgencia)
+        // 1) Mínimo de partes (urgencia)
         if (b.minTier !== a.minTier) return b.minTier - a.minTier;
         if (b.need !== a.need) return b.need - a.need;
         // 2) primaryPos (2) > secondaryPos (1) > other (0)
@@ -241,7 +265,7 @@ export function generateLineup({
       starters[slot] = pick.player.id;
       const posTxt = pick.score.posRank === 2 ? 'pos.1ª' : pick.score.posRank === 1 ? 'pos.2ª' : 'poliv.';
       const reasonParts = [posTxt, `hab ${pick.score.keySkill}/5`];
-      if (pick.minTier >= 3) reasonParts.push('urg. mín. 2p');
+      if (pick.minTier >= 3 && minReq > 0) reasonParts.push(`urg. mín. ${minReq}p`);
       else if (pick.need > 0) reasonParts.push(`faltan ${pick.need}p`);
       rationale.push(`${slot}: ${pick.player.name} (${reasonParts.join(', ')})`);
     } else {
@@ -253,14 +277,14 @@ export function generateLineup({
     .filter((p) => !chosenIds.has(p.id))
     .map((p) => p.id);
 
-  if (minReq > 0) {
-    const periodsAfterThis = Math.max(0, (rules?.periodsCount || 4) - (periodIndex + 1));
+  if (minReq > 0 && rules?.strictNormative !== false) {
+    const periodsAfterThis = Math.max(0, totalPeriods - (periodIndex + 1));
     bench.forEach((pid) => {
       const p = players.find((pl) => pl.id === pid);
       if (!p || !isPlayerSelectable(p, rules)) return;
       const played = Number(playedCounts[pid] || 0);
       if (played + periodsAfterThis < minReq) {
-        warnings.push(`${p.name} quedaría por debajo del mínimo (${minReq} partes).`);
+        warnings.push(`${p.name} quedaría por debajo del mínimo (${minReq} ${minReq === 1 ? 'parte' : 'partes'}).`);
       }
     });
   }
@@ -271,7 +295,7 @@ export function generateLineup({
 /**
  * Sugiere en 1 toque el mejor suplente ante Tarjeta Azul o Lesión.
  * Prioridad estricta:
- *   1) Mínimo de 2 partes, 2) primaryPos, 3) secondaryPos, 4) habilidad clave.
+ *   1) Mínimo de partes, 2) primaryPos, 3) secondaryPos, 4) habilidad clave.
  */
 export function suggestBlueCardReplacement({
   lockedPlayerId,
@@ -283,7 +307,9 @@ export function suggestBlueCardReplacement({
   rules = { minPeriodsPerPlayer: 2 },
   weights = DEFAULT_LINEUP_WEIGHTS,
 }) {
-  const minReq = Number(rules?.minPeriodsPerPlayer ?? 2);
+  const totalPeriods = getRulesPeriodCount(rules);
+  const rawMin = Number(rules?.minPeriodsPerPlayer ?? 2);
+  const minReq = Math.max(0, Math.min(totalPeriods, Number.isFinite(rawMin) ? rawMin : 2));
   const candidates = (benchIds || [])
     .map((id) => players.find((p) => p.id === id))
     .filter((p) => p && p.id !== lockedPlayerId && isPlayerSelectable(p, rules))
@@ -320,12 +346,16 @@ export function suggestBlueCardReplacement({
 }
 
 /**
- * Evalúa avisos de normativa en todas las partes (sin bloquear al cuerpo técnico).
+ * Evalúa avisos de normativa en todas las partes activas (1..periodCount, sin bloquear al cuerpo técnico).
  */
 export function evaluateMatchWarnings({ parts, players, rules }) {
   const warnings = [];
-  const minReq = Number(rules?.minPeriodsPerPlayer || 0);
-  const partList = ['part1', 'part2', 'part3', 'part4'];
+  const totalPeriods = getRulesPeriodCount(rules);
+  const strictNormative = rules?.strictNormative !== false;
+  const rawMin = Number(rules?.minPeriodsPerPlayer || 0);
+  const minReq = Math.max(0, Math.min(totalPeriods, Number.isFinite(rawMin) ? rawMin : 0));
+  const blueLocks = doesBlueCardLockRest(rules);
+  const partList = ['part1', 'part2', 'part3', 'part4'].slice(0, totalPeriods);
 
   const counts = {};
   (players || []).forEach((p) => { counts[p.id] = 0; });
@@ -340,7 +370,7 @@ export function evaluateMatchWarnings({ parts, players, rules }) {
       if (p) {
         if (p.status === 'injured' || p.status === 'red_card') {
           warnings.push(`P${idx + 1}: ${p.name} está marcado como ${p.status === 'injured' ? 'lesionado' : 'tarjeta roja'}.`);
-        } else if (p.status === 'blue_card' && rules?.blueCard?.locksRestOfMatch && idx > 0) {
+        } else if (p.status === 'blue_card' && blueLocks && idx > 0) {
           if (part.blueCardOriginPart !== pid) {
             warnings.push(`P${idx + 1}: ${p.name} tiene tarjeta azul y está bloqueado.`);
           }
@@ -350,15 +380,18 @@ export function evaluateMatchWarnings({ parts, players, rules }) {
         seen.add(p.id);
       }
     });
+    (part.stints || []).forEach((st) => {
+      if (st?.playerId) seen.add(st.playerId);
+    });
     seen.forEach((id) => { counts[id] = (counts[id] || 0) + 1; });
   });
 
-  if (minReq > 0) {
+  if (strictNormative && minReq > 0) {
     (players || []).forEach((p) => {
       if (p.available === false || p.status === 'injured' || p.status === 'red_card') return;
-      if (p.status === 'blue_card' && rules?.blueCard?.locksRestOfMatch) return;
+      if (p.status === 'blue_card' && blueLocks) return;
       if ((counts[p.id] || 0) < minReq) {
-        warnings.push(`${p.name}: ${counts[p.id] || 0}/${minReq} partes planificadas (bajo mínimo).`);
+        warnings.push(`${p.name}: ${counts[p.id] || 0}/${minReq} ${minReq === 1 ? 'parte planificada' : 'partes planificadas'} (bajo mínimo).`);
       }
     });
   }
@@ -366,55 +399,92 @@ export function evaluateMatchWarnings({ parts, players, rules }) {
   return [...new Set(warnings)];
 }
 
-export function buildPlayedCountsBeforePart(parts, beforeIndex) {
-  const partList = ['part1', 'part2', 'part3', 'part4'];
+export function buildPlayedCountsBeforePart(parts, beforeIndex, periodCount = 4) {
+  const maxP = Math.max(1, Math.min(4, Number(periodCount) || 4));
+  const limit = Math.max(0, Math.min(Number(beforeIndex) || 0, maxP));
+  const partList = ['part1', 'part2', 'part3', 'part4'].slice(0, maxP);
   const counts = {};
   let lastBenchedIds = [];
-  for (let i = 0; i < beforeIndex; i++) {
+  for (let i = 0; i < limit; i++) {
     const part = parts?.[partList[i]];
     if (!part) continue;
     const starters = new Set((part.homeTokens || []).map((t) => t.playerId).filter(Boolean));
+    (part.stints || []).forEach((st) => {
+      if (st?.playerId) starters.add(st.playerId);
+    });
     starters.forEach((id) => {
       counts[id] = (counts[id] || 0) + 1;
     });
-    if (i === beforeIndex - 1) {
+    if (i === limit - 1) {
       lastBenchedIds = part.lastBenchSnapshot || [];
     }
   }
   return { playedCounts: counts, lastBenchedIds };
 }
 
+function sumRecordedStintSec(allParts, playerId, maxPeriods, liveElapsedSec = 0) {
+  const partList = ['part1', 'part2', 'part3', 'part4'].slice(0, maxPeriods);
+  let total = 0;
+  let hasAny = false;
+  partList.forEach((pid, idx) => {
+    const stints = allParts?.[pid]?.stints;
+    if (!Array.isArray(stints) || !stints.length) return;
+    hasAny = true;
+    stints.forEach((st) => {
+      if (st?.playerId !== playerId) return;
+      const start = Math.max(0, Number(st.inSec) || 0);
+      if (st.outSec !== null && st.outSec !== undefined) {
+        total += Math.max(0, Number(st.outSec) - start);
+      } else if (idx === maxPeriods - 1 && liveElapsedSec > start) {
+        total += Math.max(0, liveElapsedSec - start);
+      }
+    });
+  });
+  return hasAny ? Math.round(total) : null;
+}
+
 /**
- * Propone cambios en vivo durante la última parte (Parte 4) para equilibrar minutos:
- * empareja suplentes con menos partes jugadas (priorizando bajo el mínimo)
- * con jugadores de campo en cancha que acumulan más partes, respetando al portero natural.
+ * Propone cambios en vivo durante la última parte (Parte N, 1..4) para equilibrar minutos:
+ * empareja suplentes con menos partes/minutos jugados (priorizando bajo el mínimo)
+ * con jugadores de campo en cancha que acumulan más partes/minutos, respetando al portero natural.
  */
-export function suggestPeriod4BalanceSubs({
+export function suggestFinalPeriodBalanceSubs({
   part,
   allParts,
   players = [],
   matrix = {},
   rules = { minPeriodsPerPlayer: 2 },
   maxSubs = 2,
+  periodIndex = undefined,
+  liveElapsedSec = 0,
 }) {
   if (!part) return { pairs: [], summary: '' };
-  const minReq = Number(rules?.minPeriodsPerPlayer ?? 2);
-  const { playedCounts: beforeCounts } = buildPlayedCountsBeforePart(allParts, 3);
+  const totalPeriods = getRulesPeriodCount(rules);
+  const finalIdx = periodIndex !== undefined
+    ? Math.max(0, Math.min(totalPeriods - 1, Number(periodIndex) || 0))
+    : totalPeriods - 1;
+  const rawMin = Number(rules?.minPeriodsPerPlayer ?? 2);
+  const minReq = Math.max(0, Math.min(totalPeriods, Number.isFinite(rawMin) ? rawMin : 2));
+  const { playedCounts: beforeCounts } = buildPlayedCountsBeforePart(allParts, finalIdx, totalPeriods);
   const onPitchTokens = (part.homeTokens || []).filter((t) => t.playerId);
   const onPitchIds = new Set(onPitchTokens.map((t) => t.playerId));
 
-  // Total parts including current P4 start
+  // Total parts including current final period start
   const totalParts = (pid) => (beforeCounts[pid] || 0) + (onPitchIds.has(pid) ? 1 : 0);
 
   const benchCandidates = players
     .filter((p) => !onPitchIds.has(p.id) && isPlayerSelectable(p, rules))
-    .map((p) => ({
-      player: p,
-      played: beforeCounts[p.id] || 0,
-      need: Math.max(0, minReq - (beforeCounts[p.id] || 0)),
-      gk: isNaturalGK(p),
-    }))
-    .sort((a, b) => b.need - a.need || a.played - b.played);
+    .map((p) => {
+      const realSec = sumRecordedStintSec(allParts, p.id, totalPeriods, liveElapsedSec);
+      return {
+        player: p,
+        played: beforeCounts[p.id] || 0,
+        playedSec: realSec ?? (beforeCounts[p.id] || 0) * 900,
+        need: Math.max(0, minReq - (beforeCounts[p.id] || 0)),
+        gk: isNaturalGK(p),
+      };
+    })
+    .sort((a, b) => b.need - a.need || a.played - b.played || a.playedSec - b.playedSec);
 
   if (!benchCandidates.length) return { pairs: [], summary: '' };
 
@@ -422,15 +492,17 @@ export function suggestPeriod4BalanceSubs({
     .map((tok) => {
       const p = players.find((pl) => pl.id === tok.playerId);
       if (!p) return null;
+      const realSec = sumRecordedStintSec(allParts, p.id, totalPeriods, liveElapsedSec);
       return {
         tok,
         player: p,
         played: totalParts(p.id),
+        playedSec: realSec ?? totalParts(p.id) * 900,
         gk: isNaturalGK(p),
       };
     })
     .filter(Boolean)
-    .sort((a, b) => b.played - a.played);
+    .sort((a, b) => b.played - a.played || b.playedSec - a.playedSec);
 
   const pairs = [];
   const usedOutIds = new Set();
@@ -438,19 +510,24 @@ export function suggestPeriod4BalanceSubs({
 
   for (const cand of benchCandidates) {
     if (pairs.length >= maxSubs) break;
-    // Match against an eligible on-pitch player who has strictly more played parts
+    // Match against an eligible on-pitch player who has strictly more played parts / load
     const viableOuts = outCandidates
       .filter((o) => {
         if (usedOutIds.has(o.tok.id)) return false;
         // Protect natural GK in P unless incoming player is also a natural GK
         if (o.tok.slot === 'P' && o.gk && !cand.gk) return false;
-        // Only swap when incoming has fewer parts (or strictly needs min periods)
+        // In 1-part matches, allow bench (0p) to replace starter (1p) so everyone gets minutes
+        if (totalPeriods === 1) return o.played >= 1 && cand.played === 0;
+        // In 2-part matches, allow bench with need (0p) to replace starter with >= 2p (or >= 1p if none has 2p)
+        if (totalPeriods === 2) return cand.need > 0 ? o.played >= 2 : o.played >= cand.played + 1;
+        // In 3-4 part matches, preserve existing strict balance threshold
         return cand.need > 0 ? o.played >= 2 : o.played >= cand.played + 2;
       })
       .sort((a, b) => {
         const ra = getPositionMatchRank(cand.player, a.tok.slot);
         const rb = getPositionMatchRank(cand.player, b.tok.slot);
         if (b.played !== a.played) return b.played - a.played;
+        if (b.playedSec !== a.playedSec) return b.playedSec - a.playedSec;
         if (rb !== ra) return rb - ra;
         return getPlayerKeySkillScore(cand.player, b.tok.slot) - getPlayerKeySkillScore(cand.player, a.tok.slot);
       });
@@ -467,9 +544,11 @@ export function suggestPeriod4BalanceSubs({
       outPlayerId: chosenOut.player.id,
       outName: chosenOut.player.name,
       outParts: chosenOut.played,
+      outSec: chosenOut.playedSec,
       inPlayerId: cand.player.id,
       inName: cand.player.name,
       inParts: cand.played,
+      inSec: cand.playedSec,
       reason: `${posTag} · ${chosenOut.player.name} (${chosenOut.played}p) → ${cand.player.name} (${cand.played}p)`,
     });
   }
@@ -478,4 +557,9 @@ export function suggestPeriod4BalanceSubs({
     pairs,
     summary: pairs.map((pr) => `${pr.outName} (${pr.outParts}p) → ${pr.inName} (${pr.inParts}p)`).join(' · '),
   };
+}
+
+// Backwards-compatible alias
+export function suggestPeriod4BalanceSubs(opts) {
+  return suggestFinalPeriodBalanceSubs(opts);
 }

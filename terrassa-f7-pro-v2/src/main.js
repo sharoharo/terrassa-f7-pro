@@ -17,9 +17,12 @@ import { SidelineStore, PART_IDS } from './state/store.js';
 import { createPitchMetrics, renderPitchSVG } from './pitch/renderer.js';
 import { renderPitchOverlays } from './overlays/pitchOverlay.js';
 import { renderVectorLayer, isDrawTool, getDefaultControl } from './drawings/vectorLayer.js';
+import { createTokenGestureController, resolveTokenHit } from './layers/tokenGestures.js';
+import { createBenchDragController } from './layers/benchDrag.js';
 import { renderTokensLayer } from './layers/tokensLayer.js';
 import { renderPopovers } from './hud/popovers.js';
 import { renderPlayEditorBar } from './hud/playEditorBar.js';
+import { renderBreakBanner, updateBreakBannerOnly } from './hud/breakBanner.js';
 import { renderTopBar, updateClockOnly } from './hud/topBar.js';
 import { updateMatchProgressOnly } from './hud/matchProgressBar.js';
 import { renderLeftRail, renderLeftEdgeHandle, renderRightRail, renderRightEdgeHandle, updateRightEdgeHandleOnly } from './hud/sideRails.js';
@@ -44,6 +47,7 @@ const dom = {
   tokens: document.getElementById('tokens-layer'),
   popover: document.getElementById('popover-layer'),
   playEditor: document.getElementById('play-editor-bar'),
+  breakBanner: document.getElementById('break-banner-layer'),
   hudTop: document.getElementById('hud-top'),
   railLeft: document.getElementById('rail-left'),
   railLeftHandle: document.getElementById('rail-left-handle'),
@@ -62,7 +66,6 @@ const dom = {
 };
 
 let metrics = createPitchMetrics(dom.stage.clientWidth || window.innerWidth, dom.stage.clientHeight || window.innerHeight, { explainMode: false });
-let dragToken = null;
 let dragVector = null;
 let drawPreview = null;
 let zonePreview = null;
@@ -264,6 +267,28 @@ function handlePeriodEndCheck() {
   voiceCoach.say(msg, { priority: 'critical', key: `pend_${endedPeriod}` });
 }
 
+function handleBreakTimerTick() {
+  if (!store.state.ui.breakTimer) return;
+  updateBreakBannerOnly(store);
+  const alert = store.checkBreakTimerAlerts();
+  if (!alert) return;
+  if (alert.kind === 'warn30') {
+    const msg = `Quedan 30 s de descanso · Prepara Parte ${alert.nextPeriod}`;
+    toast(msg, { durationMs: 3200 });
+    voiceCoach.say(`Quedan 30 segundos de descanso. Prepara la parte ${alert.nextPeriod}.`, {
+      priority: 'high',
+      key: `brk_30_${alert.nextPeriod}`,
+    });
+  } else if (alert.kind === 'done') {
+    const msg = `Fin del descanso · Listos para Parte ${alert.nextPeriod}`;
+    toast(msg, { durationMs: 4200 });
+    voiceCoach.say(`Fin del descanso. Listos para iniciar la parte ${alert.nextPeriod}.`, {
+      priority: 'critical',
+      key: `brk_done_${alert.nextPeriod}`,
+    });
+  }
+}
+
 function render(reason = 'update') {
   const explainMode = Boolean(store.state.ui.explainMode);
   const explainLocked = Boolean(store.state.ui.explainLocked);
@@ -318,6 +343,7 @@ function render(reason = 'update') {
 
   if (!['tokenMove', 'vectorDrag'].includes(reason)) {
     wakeLock.setActive(Boolean(store.state.match.clock?.running));
+    renderBreakBanner(dom.breakBanner, store);
     renderTopBar(dom.hudTop, store);
     renderLeftRail(dom.railLeft, store);
     renderLeftEdgeHandle(dom.railLeftHandle, store);
@@ -368,7 +394,7 @@ document.addEventListener('pointerdown', (e) => {
   }
   if (leftOpen || rightOpen) return;
 
-  if (e.target.closest('header, footer, .ctx-pop, .play-editor-bar, .notes-card, .toast-item, .pitch-token, .vec-node')) {
+  if (e.target.closest('header, footer, .ctx-pop, .play-editor-bar, .break-card, [data-bench-player-id], .notes-card, .toast-item, .pitch-token, .vec-node')) {
     return;
   }
   if (e.clientX <= 32) {
@@ -460,7 +486,9 @@ document.addEventListener('click', async (e) => {
   }
   if (act.startsWith('mode:badge:')) {
     stopPlayAnim();
-    const b = act.slice(11);
+    const rawB = act.slice(11);
+    const maxP = store.getPeriodCount();
+    const b = ['1', '2', '3', '4'].includes(rawB) ? String(Math.min(maxP, Number(rawB))) : rawB;
     let resetClock = false;
     if (['1', '2', '3', '4'].includes(b)) {
       const targetP = Number(b);
@@ -592,6 +620,44 @@ document.addEventListener('click', async (e) => {
     const isTest = testFlag === '1';
     store.setPeriodDuration(sec, { testMode: isTest });
     toast(`Duración parte: ${sec < 60 ? `${sec}s` : `${Math.round((sec / 60) * 10) / 10} min`}${isTest ? ' (TEST)' : ''}`);
+    return;
+  }
+  if (act.startsWith('format:preset:')) {
+    const presetId = act.slice(14);
+    const applied = store.applyMatchFormatPreset(presetId);
+    if (applied) {
+      clearPeriodEndBanner();
+      const durLbl = applied.periodDurationSec < 60
+        ? `${applied.periodDurationSec}s`
+        : `${Math.round((applied.periodDurationSec / 60) * 10) / 10} min`;
+      toast(`Formato ${store.state.match.competitionRules?.name || presetId}: ${applied.periodCount}×${durLbl}`);
+    }
+    return;
+  }
+  if (act.startsWith('format:periods:')) {
+    const n = Number(act.slice(15));
+    const res = store.updateMatchFormatOverrides({ periodCount: n });
+    if (res) {
+      clearPeriodEndBanner();
+      toast(`Partido configurado a ${res.periodCount} ${res.periodCount === 1 ? 'parte' : 'partes'}`);
+    }
+    return;
+  }
+  if (act.startsWith('format:minPeriods:')) {
+    const n = Number(act.slice(18));
+    const res = store.updateMatchFormatOverrides({ minPeriodsPerPlayer: n });
+    if (res) {
+      toast(res.minPeriodsPerPlayer === 0 ? 'Mínimo por jugador: libre (0)' : `Mínimo por jugador: ${res.minPeriodsPerPlayer} ${res.minPeriodsPerPlayer === 1 ? 'parte' : 'partes'}`);
+    }
+    return;
+  }
+  if (act.startsWith('format:changes:')) {
+    const mode = act.slice(15);
+    const res = store.updateMatchFormatOverrides({ changesMode: mode });
+    if (res) {
+      const lbls = { normativa: 'Normativa', libres: 'Libres', ventana: 'Ventana' };
+      toast(`Modo de cambios: ${lbls[res.changesMode] || res.changesMode}`);
+    }
     return;
   }
 
@@ -793,6 +859,7 @@ document.addEventListener('click', async (e) => {
         warningsCount: store.getWarnings().length,
         playbook: state.playbook,
         concededStreak: hasStreak,
+        periodCount: store.getPeriodCount(),
       });
       store.applyStrategyPayload(rec.applyPayload);
       store.recordTelemetry({ trigger: 'strategy:manual', priority: 'high', outcome: 'applied' });
@@ -872,10 +939,49 @@ document.addEventListener('click', async (e) => {
   if (act.startsWith('vec:duplicate:')) { store.duplicateVector(act.slice(14)); toast('Trazo duplicado'); return; }
   if (act.startsWith('vec:delete:')) { store.deleteVector(act.slice(11)); toast('Trazo eliminado'); return; }
 
+  // Break Assistant (descanso entre partes)
+  if (act === 'break:toggle') { store.toggleBreakTimer(); return; }
+  if (act === 'break:dismiss') { store.dismissBreakTimer(); return; }
+  if (act.startsWith('break:preset:')) {
+    const sec = Number(act.slice(13));
+    store.setBreakTimerDuration(sec);
+    toast(`Descanso ajustado a ${Math.round(sec / 60)} min`);
+    return;
+  }
+  if (act === 'break:applySubs') {
+    const nextP = store.state.ui.breakTimer?.nextPeriod || store.state.match.clock?.period || 1;
+    const count = store.applyBreakPendingSubs();
+    if (count > 0) {
+      toast(`${count} cambio${count > 1 ? 's' : ''} aplicado${count > 1 ? 's' : ''} a P${nextP}`, {
+        undoAction: () => {
+          store.undo();
+          toast('Cambios del descanso deshechos');
+        },
+      });
+    } else {
+      toast('Sin cambios pendientes para aplicar');
+    }
+    return;
+  }
+  if (act === 'break:startNext') {
+    const bt = store.state.ui.breakTimer;
+    const nextP = bt?.nextPeriod || store.state.match.clock?.period || 1;
+    clearPeriodEndBanner();
+    store.startPeriod(nextP);
+    toast(`Parte ${nextP} iniciada`);
+    voiceCoach.say(`Inicia la parte ${nextP}.`, { priority: 'high', key: `start_p_${nextP}` });
+    return;
+  }
+
   // Tokens / Popovers / Player Status / Blue Card
   if (act === 'popover:close') { store.clearSelection(); return; }
   if (act.startsWith('token:delete:')) { store.deleteToken(act.slice(13)); toast('Ficha eliminada'); return; }
-  if (act.startsWith('bench:select:')) { store.selectBenchPlayer(act.slice(13)); return; }
+  if (act.startsWith('bench:select:')) {
+    const pid = act.slice(13);
+    if (benchDrag.consumeSuppressedClick(pid)) return;
+    store.selectBenchPlayer(pid);
+    return;
+  }
   if (act.startsWith('subs:apply:')) {
     const n = store.applyPendingSubs(act.slice(11));
     toast(`${n} cambio(s) aplicado(s)`);
@@ -907,7 +1013,9 @@ document.addEventListener('click', async (e) => {
   // Lineup Engine & Competition Rules
   if (act === 'lineup:autoAll') {
     const res = store.autoGenerateAllParts();
-    toast(res.warnings.length ? `Generado (${res.warnings.length} avisos)` : 'Partes 1–4 autogeneradas');
+    const pc = store.getPeriodCount();
+    const lbl = pc === 1 ? 'Parte 1 autogenerada' : `Partes 1–${pc} autogeneradas`;
+    toast(res.warnings.length ? `Generado (${res.warnings.length} avisos)` : lbl);
     return;
   }
   if (act.startsWith('rules:profile:')) {
@@ -1230,7 +1338,27 @@ document.addEventListener('change', async (e) => {
   }
   if (e.target.matches('[data-p4-subwin-enabled]')) {
     store.setP4SubWindowConfig({ enabled: e.target.checked });
-    toast(e.target.checked ? 'Ventana de cambios P4 activada' : 'Ventana de cambios P4 desactivada');
+    toast(e.target.checked ? `Ventana de cambios P${store.getPeriodCount()} activada` : `Ventana de cambios P${store.getPeriodCount()} desactivada`);
+    return;
+  }
+  if (e.target.matches('[data-format-duration-sec]')) {
+    const res = store.updateMatchFormatOverrides({ periodDurationSec: Number(e.target.value) });
+    if (res) toast(`Duración parte: ${res.periodDurationSec} s`);
+    return;
+  }
+  if (e.target.matches('[data-format-blue-locks]')) {
+    store.updateMatchFormatOverrides({ blueCardLocksRest: e.target.checked });
+    toast(e.target.checked ? 'Tarjeta azul bloquea el resto del partido' : 'Tarjeta azul no bloquea el resto del partido');
+    return;
+  }
+  if (e.target.matches('[data-format-strict-normative]')) {
+    store.updateMatchFormatOverrides({ strictNormative: e.target.checked });
+    toast(e.target.checked ? 'Normativa estricta activada (NCR activo)' : 'Normativa flexible (sin penalización NCR)');
+    return;
+  }
+  if (e.target.matches('[data-format-test-mode]')) {
+    store.updateMatchFormatOverrides({ testMode: e.target.checked });
+    toast(e.target.checked ? 'Modo Test activado' : 'Modo Test desactivado');
     return;
   }
   if (e.target.dataset.ruleSubwindow !== undefined) {
@@ -1365,64 +1493,268 @@ document.addEventListener('submit', (e) => {
   }
 });
 
-// ---- Pointer Events: Tokens Drag & Select (STRICT Home vs Rival separation) ----
+// ---- Pointer Events: Tokens Drag & Double-Tap Menu (STRICT Home vs Rival separation) ----
+const tokenGestures = createTokenGestureController({
+  isLocked: () => isTouchLocked(),
+  isExplainMode: () => Boolean(store.state.ui.explainMode),
+  isMoveToolActive: () => store.state.tool.active === 'move',
+  getBenchSwapPlayerId: () => store.state.ui.benchSwapPlayerId,
+  onBenchSwapHome: ({ tokenId }) => {
+    const board = store.getActiveBoard();
+    if (PART_IDS.includes(store.state.mode)) {
+      const res = store.handleHomeTokenSwap(tokenId, store.state.ui.benchSwapPlayerId);
+      if (res) toast(res.mode === 'live' ? `Entra ${res.playerName}` : `Programado descanso: ${res.playerName} (pulsa Aplicar 1)`);
+    } else {
+      const tok = (board.homeTokens || []).find((t) => t.id === tokenId);
+      if (tok) {
+        store.pushHistory();
+        tok.playerId = store.state.ui.benchSwapPlayerId;
+        store.state.ui.benchSwapPlayerId = null;
+        store.notify('swap');
+        toast(`Cambio en pizarra: ${store.getPlayerById(tok.playerId)?.name || ''}`);
+      }
+    }
+  },
+  onBenchSwapCancel: () => {
+    store.state.ui.benchSwapPlayerId = null;
+    store.notify('bench', false);
+  },
+  onDragStart: ({ el }) => {
+    if (store.state.ui.selectedTokenId || store.state.ui.selectedVectorId) {
+      store.clearSelection();
+    }
+    el?.classList.add('is-dragging');
+    store.pushHistory();
+  },
+  onDragMove: ({ tokenId, clientX, clientY, rect }) => {
+    const pt = metrics.screenToPitch(clientX - rect.left, clientY - rect.top);
+    store.moveToken(tokenId, pt.x, pt.y);
+  },
+  onDragEnd: ({ el }) => {
+    el?.classList.remove('is-dragging');
+  },
+  onSingleTap: ({ tokenId }) => {
+    // Single tap NEVER opens a token popover; close unrelated open popover if any
+    if (store.state.ui.selectedTokenId && store.state.ui.selectedTokenId !== tokenId) {
+      store.clearSelection();
+    } else if (store.state.ui.selectedVectorId) {
+      store.clearSelection();
+    }
+  },
+  onDoubleTap: ({ tokenId, team }) => {
+    if (!store.state.ui.explainMode && (team === 'home' || team === 'away')) {
+      store.selectToken(tokenId, team);
+    }
+  },
+});
+
 dom.tokens.addEventListener('pointerdown', (e) => {
   if (isTouchLocked()) return;
   const el = e.target.closest('.pitch-token');
   if (!el || store.state.tool.active !== 'move') return;
+  const hit = resolveTokenHit(el, store.getActiveBoard());
+  if (!hit) return;
   e.preventDefault();
   e.stopPropagation();
 
-  const tokenId = el.dataset.tokenId;
-  const board = store.getActiveBoard();
-  const isHomeToken = el.dataset.team === 'home' && el.classList.contains('token-home') && (board.homeTokens || []).some((t) => t.id === tokenId);
-
-  if (!store.state.ui.explainMode && store.state.ui.benchSwapPlayerId) {
-    if (isHomeToken) {
-      if (PART_IDS.includes(store.state.mode)) {
-        const res = store.handleHomeTokenSwap(tokenId, store.state.ui.benchSwapPlayerId);
-        if (res) toast(res.mode === 'live' ? `Entra ${res.playerName}` : `Programado descanso: ${res.playerName} (pulsa Aplicar 1)`);
-      } else {
-        const tok = board.homeTokens.find((t) => t.id === tokenId);
-        if (tok) {
-          store.pushHistory();
-          tok.playerId = store.state.ui.benchSwapPlayerId;
-          store.state.ui.benchSwapPlayerId = null;
-          store.notify('swap');
-          toast(`Cambio en pizarra: ${store.getPlayerById(tok.playerId)?.name || ''}`);
-        }
-      }
-      return;
-    }
-    // Tapping non-home token cancels pending swap selection so TITULAR? never gets stuck
-    store.state.ui.benchSwapPlayerId = null;
-    store.notify('bench', false);
-  }
-
-  if (!store.state.ui.explainMode) store.selectToken(tokenId);
-  el.classList.add('is-dragging');
-  el.setPointerCapture(e.pointerId);
   const rect = dom.stage.getBoundingClientRect();
-  dragToken = { pointerId: e.pointerId, tokenId, el, rect, pushed: false };
+  const res = tokenGestures.handlePointerDown({
+    pointerId: e.pointerId,
+    clientX: e.clientX,
+    clientY: e.clientY,
+    hit,
+    el,
+    rect,
+  });
+  if (res.handled && res.action === 'pointer_down') {
+    el.setPointerCapture?.(e.pointerId);
+  }
 });
 
 dom.tokens.addEventListener('pointermove', (e) => {
-  if (!dragToken || e.pointerId !== dragToken.pointerId) return;
-  const pt = metrics.screenToPitch(e.clientX - dragToken.rect.left, e.clientY - dragToken.rect.top);
-  if (!dragToken.pushed) {
-    store.pushHistory();
-    dragToken.pushed = true;
-  }
-  store.moveToken(dragToken.tokenId, pt.x, pt.y);
+  tokenGestures.handlePointerMove({
+    pointerId: e.pointerId,
+    clientX: e.clientX,
+    clientY: e.clientY,
+  });
 });
 
-const stopTokenDrag = (e) => {
-  if (!dragToken || e.pointerId !== dragToken.pointerId) return;
-  dragToken.el.classList.remove('is-dragging');
-  dragToken = null;
-};
-dom.tokens.addEventListener('pointerup', stopTokenDrag);
-dom.tokens.addEventListener('pointercancel', stopTokenDrag);
+dom.tokens.addEventListener('pointerup', (e) => {
+  tokenGestures.handlePointerUp({
+    pointerId: e.pointerId,
+    clientX: e.clientX,
+    clientY: e.clientY,
+  });
+});
+
+dom.tokens.addEventListener('pointercancel', (e) => {
+  tokenGestures.handlePointerCancel({ pointerId: e.pointerId });
+});
+
+// ---- Pointer Events: Bench-to-Pitch Drag & Drop (STRICT home-only target) ----
+let benchDragGhost = null;
+let benchHoverEl = null;
+
+function clearBenchDragVisuals() {
+  if (benchHoverEl) {
+    benchHoverEl.classList.remove('is-drop-hover');
+    benchHoverEl = null;
+  }
+  if (benchDragGhost) {
+    benchDragGhost.remove();
+    benchDragGhost = null;
+  }
+}
+
+function setBenchDropHover(tokenId) {
+  if (benchHoverEl) {
+    benchHoverEl.classList.remove('is-drop-hover');
+    benchHoverEl = null;
+  }
+  if (tokenId && dom.tokens) {
+    const nextEl = dom.tokens.querySelector(`.pitch-token.token-home[data-token-id="${CSS.escape(tokenId)}"]`);
+    if (nextEl) {
+      nextEl.classList.add('is-drop-hover');
+      benchHoverEl = nextEl;
+    }
+  }
+  if (benchDragGhost) {
+    benchDragGhost.classList.toggle('is-over-target', Boolean(benchHoverEl));
+  }
+}
+
+function resolveHomeBenchDropTarget(clientX, clientY) {
+  if (!dom.tokens) return null;
+  const board = store.getActiveBoard();
+  const directEl = document.elementFromPoint(clientX, clientY)?.closest?.('.pitch-token');
+  if (directEl) {
+    const hit = resolveTokenHit(directEl, board);
+    // Strict home vs rival isolation: if pointer is over a rival/ball/cone token, NEVER redirect to home
+    return hit && hit.team === 'home' ? hit : null;
+  }
+  // Forgiving 36px touch radius ONLY across home tokens when hovering empty turf
+  let best = null;
+  let bestDist = 36;
+  const homeEls = dom.tokens.querySelectorAll('.pitch-token.token-home');
+  for (const el of homeEls) {
+    const r = el.getBoundingClientRect();
+    const cx = r.left + r.width / 2;
+    const cy = r.top + r.height / 2;
+    const d = Math.hypot(clientX - cx, clientY - cy);
+    if (d <= bestDist) {
+      const hit = resolveTokenHit(el, board);
+      if (hit && hit.team === 'home') {
+        bestDist = d;
+        best = hit;
+      }
+    }
+  }
+  return best;
+}
+
+const benchDrag = createBenchDragController({
+  isLocked: () => isTouchLocked(),
+  isExplainMode: () => Boolean(store.state.ui.explainMode),
+  resolveHomeDropTarget: (x, y) => resolveHomeBenchDropTarget(x, y),
+  onDragStart: ({ dorsal, playerName, clientX, clientY }) => {
+    clearBenchDragVisuals();
+    if (store.state.ui.selectedTokenId || store.state.ui.selectedVectorId) {
+      store.clearSelection();
+    }
+    const ghost = document.createElement('div');
+    ghost.className = 'bench-drag-ghost';
+    const disc = document.createElement('span');
+    disc.className = 'bench-disc';
+    disc.style.background = store.state.match.homeColor || '#c8102e';
+    disc.textContent = String(dorsal || '');
+    const nameEl = document.createElement('span');
+    nameEl.className = 'bench-name';
+    nameEl.textContent = String(playerName || '');
+    ghost.append(disc, nameEl);
+    ghost.style.left = `${clientX}px`;
+    ghost.style.top = `${clientY}px`;
+    document.body.appendChild(ghost);
+    benchDragGhost = ghost;
+  },
+  onDragMove: ({ clientX, clientY }) => {
+    if (benchDragGhost) {
+      benchDragGhost.style.left = `${clientX}px`;
+      benchDragGhost.style.top = `${clientY}px`;
+    }
+  },
+  onHoverChange: (tokenId) => {
+    setBenchDropHover(tokenId);
+  },
+  onDropOnHome: ({ playerId, tokenId }) => {
+    clearBenchDragVisuals();
+    const board = store.getActiveBoard();
+    if (PART_IDS.includes(store.state.mode)) {
+      const res = store.handleHomeTokenSwap(tokenId, playerId);
+      if (res) {
+        toast(res.mode === 'live' ? `Entra ${res.playerName}` : `Programado descanso: ${res.playerName}`);
+      }
+    } else {
+      const tok = (board.homeTokens || []).find((t) => t.id === tokenId);
+      if (tok) {
+        store.pushHistory();
+        tok.playerId = playerId;
+        store.state.ui.benchSwapPlayerId = null;
+        store.notify('swap');
+        toast(`Cambio en pizarra: ${store.getPlayerById(playerId)?.name || ''}`);
+      }
+    }
+  },
+  onDropCancel: () => {
+    clearBenchDragVisuals();
+    if (store.state.ui.benchSwapPlayerId) {
+      store.state.ui.benchSwapPlayerId = null;
+      store.notify('bench', false);
+    }
+  },
+});
+
+if (dom.hudBottom) {
+  dom.hudBottom.addEventListener('pointerdown', (e) => {
+    const chip = e.target.closest('[data-bench-player-id]');
+    if (!chip || chip.disabled) return;
+    if (isTouchLocked() || store.state.ui.explainMode || store.state.mode === 'config' || store.state.ui.activeDrawer) {
+      return;
+    }
+    const benchTop = dom.hudBottom.getBoundingClientRect().top;
+    benchDrag.handlePointerDown({
+      pointerId: e.pointerId,
+      playerId: chip.dataset.benchPlayerId,
+      playerName: chip.dataset.benchName || '',
+      dorsal: chip.dataset.benchDorsal || '',
+      clientX: e.clientX,
+      clientY: e.clientY,
+      benchTop,
+    });
+  });
+}
+
+document.addEventListener('pointermove', (e) => {
+  const res = benchDrag.handlePointerMove({
+    pointerId: e.pointerId,
+    clientX: e.clientX,
+    clientY: e.clientY,
+  });
+  if (res.action === 'bench_drag_move') {
+    e.preventDefault();
+  }
+}, { passive: false });
+
+document.addEventListener('pointerup', (e) => {
+  benchDrag.handlePointerUp({
+    pointerId: e.pointerId,
+    clientX: e.clientX,
+    clientY: e.clientY,
+  });
+});
+
+document.addEventListener('pointercancel', (e) => {
+  benchDrag.handlePointerCancel({ pointerId: e.pointerId });
+});
 
 // ---- Pointer Events: Editable Vector Nodes, Body Drag & New Vector Creation ----
 dom.vector.addEventListener('pointerdown', (e) => {
@@ -1598,6 +1930,7 @@ dom.stage.addEventListener('pointerdown', (e) => {
     toast('Reproducción detenida');
   }
   if (e.target === dom.stage || e.target.closest('#pitch-layer')) {
+    tokenGestures.reset();
     if (store.state.ui.benchSwapPlayerId) {
       store.state.ui.benchSwapPlayerId = null;
       store.notify('bench', false);
@@ -1627,6 +1960,7 @@ document.addEventListener('keydown', (e) => {
     else if (store.state.ui.leftRailOpen) store.setLeftRailOpen(false);
     else if (store.state.ui.rightRailOpen) store.setRightRailOpen(false);
     else if (store.state.ui.notesOpen) store.setNotesOpen(false);
+    else if (store.state.ui.breakTimer) store.dismissBreakTimer();
     else store.clearSelection();
   } else if ((e.key === 'Delete' || e.key === 'Backspace') && !isTouchLocked()) {
     if (store.state.ui.selectedVectorId) store.deleteVector(store.state.ui.selectedVectorId);
@@ -1652,6 +1986,7 @@ document.addEventListener('visibilitychange', () => {
     updateClockOnly(store.getLiveElapsedSec());
     updateMatchProgressOnly(store);
     handlePeriodEndCheck();
+    handleBreakTimerTick();
     syncRightHandleIfNeeded();
   }
 });
@@ -1662,6 +1997,9 @@ window.setInterval(() => {
     updateMatchProgressOnly(store);
     handlePeriodEndCheck();
     syncRightHandleIfNeeded();
+  }
+  if (store.state.ui.breakTimer) {
+    handleBreakTimerTick();
   }
 }, 250);
 

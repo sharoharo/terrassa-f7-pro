@@ -96,11 +96,14 @@ export function renderPopovers(container, store, metrics) {
     return;
   }
 
-  // Token contextual popover (STRICT separation: Home vs Rival)
+  // Token contextual popover (STRICT separation: Home vs Rival, opened only on double-tap)
   if (state.ui.selectedTokenId && state.ui.selectedTokenId !== 'ball') {
     const selId = state.ui.selectedTokenId;
-    const homeToken = (board.homeTokens || []).find((t) => t.id === selId);
-    const awayToken = !homeToken ? (board.awayTokens || []).find((t) => t.id === selId) : null;
+    const selTeam = state.ui.selectedTokenTeam || null;
+    const homeToken = selTeam === 'away' ? null : (board.homeTokens || []).find((t) => t.id === selId);
+    const awayToken = selTeam === 'home' ? null : (!homeToken ? (board.awayTokens || []).find((t) => t.id === selId) : null);
+    const periodCount = store.getPeriodCount ? store.getPeriodCount() : 4;
+    const periodRangeLabel = periodCount === 1 ? 'Parte 1' : `Parte 1–${periodCount}`;
 
     if (homeToken && homeToken.playerId) {
       const player = store.getPlayerById(homeToken.playerId);
@@ -116,7 +119,7 @@ export function renderPopovers(container, store, metrics) {
         ).join('');
         const modeHint = state.mode.startsWith('part')
           ? 'Estado en partido (propio)'
-          : 'Ficha propia · cambia a Parte 1–4 para sanciones en vivo';
+          : `Ficha propia · cambia a ${periodRangeLabel} para sanciones en vivo`;
         container.innerHTML = `
           <div class="ctx-pop ctx-pop-home" style="left:${pos.left}px;top:${pos.top}px;width:260px;" role="toolbar" aria-label="Terrassa ${escapeHtml(player.name)}">
             <div class="ctx-row between">

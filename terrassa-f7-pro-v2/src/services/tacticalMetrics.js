@@ -80,25 +80,55 @@ export function getRoundedSoftCooldownSec(events = [], period = 1, baseSec = 25)
 /**
  * Calcula NCR real: % de jugadores convocados elegibles que alcanzan o pueden
  * alcanzar el mínimo reglamentario de partes (`minPeriodsPerPlayer`).
+ * Cuando `strictNormative === false` (p. ej. formato Amistoso), nunca penaliza `NCR`.
  */
 export function computeNormativeComplianceRate(match = null) {
   if (!match || !Array.isArray(match.players) || match.players.length === 0) {
-    return { NCR: 100, compliant: 0, total: 0, atRiskCount: 0, hasContext: false };
+    return { NCR: 100, compliant: 0, total: 0, atRiskCount: 0, hasContext: false, strictNormative: true };
   }
-  const period = match.clock?.period || 1;
+  const rules = match.competitionRules || {};
+  const strictNormative = rules.strictNormative !== false && match.strictNormative !== false;
+  if (!strictNormative) {
+    const eligibleCount = match.players.filter(
+      (p) => p.available !== false && p.status !== 'injured' && p.status !== 'red_card'
+    ).length;
+    return {
+      NCR: 100,
+      compliant: eligibleCount,
+      total: eligibleCount,
+      atRiskCount: 0,
+      hasContext: true,
+      strictNormative: false,
+    };
+  }
+
+  const totalPeriods = Math.max(
+    1,
+    Math.min(4, Math.round(Number(match.periodCount ?? rules.periodCount ?? rules.periodsCount ?? 4) || 4))
+  );
+  const period = Math.max(1, Math.min(totalPeriods, Number(match.clock?.period) || 1));
+  const mergedRules = {
+    ...rules,
+    periodCount: totalPeriods,
+    periodsCount: totalPeriods,
+    strictNormative: true,
+  };
   const res = getPlayersAtMinPeriodsRisk({
     parts: match.parts,
     players: match.players,
-    rules: match.competitionRules,
+    rules: mergedRules,
     currentPeriod: period,
   });
-  if (res.total === 0) return { NCR: 100, compliant: 0, total: 0, atRiskCount: 0, hasContext: true };
+  if (res.total === 0) {
+    return { NCR: 100, compliant: 0, total: 0, atRiskCount: 0, hasContext: true, strictNormative: true };
+  }
   return {
     NCR: Math.round((res.compliant / res.total) * 100),
     compliant: res.compliant,
     total: res.total,
     atRiskCount: res.atRisk.length,
     hasContext: true,
+    strictNormative: true,
   };
 }
 
@@ -162,6 +192,7 @@ export function computeTacticalMetrics(events = [], matchContext = null) {
     VSR: vsr,
     IIT: iit,
     normativeAtRisk: norm.atRiskCount,
+    strictNormative: norm.strictNormative !== false,
   };
 }
 

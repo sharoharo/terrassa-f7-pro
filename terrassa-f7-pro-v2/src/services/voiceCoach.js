@@ -282,11 +282,12 @@ export function evaluateVoiceAlerts(store, coach, reason = '') {
 
   // Riesgo de incumplir el mínimo de partes
   if (['mode', 'swap', 'autoLineup', 'periodEnd'].includes(reason)) {
+    const strictNorm = state.match.competitionRules?.strictNormative !== false && state.match.strictNormative !== false;
     const minReq = Number(state.match.competitionRules?.minPeriodsPerPlayer || 0);
-    if (minReq > 0) {
+    if (strictNorm && minReq > 0) {
       const warns = store.getWarnings().filter((w) => w.includes('bajo mínimo'));
       if (warns.length > 0) {
-        coach.say(`Aviso de normativa: ${warns.length} jugador${warns.length > 1 ? 'es' : ''} bajo mínimo de ${minReq} partes.`, {
+        coach.say(`Aviso de normativa: ${warns.length} jugador${warns.length > 1 ? 'es' : ''} bajo mínimo de ${minReq} ${minReq === 1 ? 'parte' : 'partes'}.`, {
           priority: 'soft',
           key: `minwarn_${warns.length}`,
         });

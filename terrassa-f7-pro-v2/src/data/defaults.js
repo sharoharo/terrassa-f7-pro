@@ -7,7 +7,7 @@
 
 import { DEFAULT_TEAM_ID, stampEntity } from '../utils/ids.js';
 
-export const APP_VERSION = 'v2.10';
+export const APP_VERSION = 'v2.11';
 
 export const F7_POSITIONS = ['P', 'DD', 'DI', 'C', 'ED', 'EI', 'DC'];
 
@@ -180,37 +180,106 @@ export function buildRivalPositions(formationId = '2-3-1', flipped = false) {
   });
 }
 
-export const COMPETITION_PROFILES = [
+export const CHANGES_MODES = [
+  { id: 'normativa', label: 'Normativa', desc: 'Descanso en partes previas y libres en última parte' },
+  { id: 'libres',    label: 'Libres',    desc: 'Cambios inmediatos en vivo en todas las partes' },
+  { id: 'ventana',   label: 'Ventana',   desc: 'Cambios agrupados por ventana / descanso + equilibrio final' },
+];
+
+export function buildSubWindowsForMode(changesMode = 'normativa', periodCount = 4) {
+  const n = Math.max(1, Math.min(4, Math.round(Number(periodCount) || 4)));
+  const mode = ['normativa', 'libres', 'ventana'].includes(changesMode) ? changesMode : 'normativa';
+  return [1, 2, 3, 4].map((p) => {
+    if (mode === 'libres') return `live_${p}`;
+    if (mode === 'ventana') return `break_${p}`;
+    // normativa: break in P1..P(N-1), live in P_N (and live in P1 if N=1)
+    return p >= n ? `live_${p}` : `break_${p}`;
+  });
+}
+
+export const MATCH_FORMAT_PRESETS = [
   {
     id: 'liga_f7',
     name: 'Liga F7',
+    desc: '4 partes · 15 min · mín. 2p · cambios por normativa',
+    periodCount: 4,
     periodsCount: 4,
+    suggestedPeriodCounts: [4],
+    periodDurationSec: 900,
     minPeriodsPerPlayer: 2,
-    subWindows: ['break_1', 'break_2', 'break_3', 'live_4'],
+    changesMode: 'normativa',
+    blueCardLocksRest: true,
+    strictNormative: true,
+    testMode: false,
+    subWindows: buildSubWindowsForMode('normativa', 4),
     blueCard: { locksRestOfMatch: true, allowsReplacement: true, countsAsPlayedCurrent: true },
   },
   {
     id: 'torneo',
     name: 'Torneo',
-    periodsCount: 4,
+    desc: '1–2 partes · mín. 0/1/2 · cambios libres/rápidos',
+    periodCount: 2,
+    periodsCount: 2,
+    suggestedPeriodCounts: [1, 2],
+    periodDurationSec: 720,
     minPeriodsPerPlayer: 1,
-    subWindows: ['break_1', 'break_2', 'break_3', 'live_4'],
+    changesMode: 'libres',
+    blueCardLocksRest: true,
+    strictNormative: true,
+    testMode: false,
+    subWindows: buildSubWindowsForMode('libres', 2),
     blueCard: { locksRestOfMatch: true, allowsReplacement: true, countsAsPlayedCurrent: true },
   },
   {
     id: 'amistoso',
     name: 'Amistoso',
-    periodsCount: 4,
-    minPeriodsPerPlayer: 1,
-    subWindows: ['live_1', 'live_2', 'live_3', 'live_4'],
+    desc: '1–4 partes · mín. flexible · sin penalizar NCR',
+    periodCount: 2,
+    periodsCount: 2,
+    suggestedPeriodCounts: [1, 2, 3, 4],
+    periodDurationSec: 900,
+    minPeriodsPerPlayer: 0,
+    changesMode: 'libres',
+    blueCardLocksRest: false,
+    strictNormative: false,
+    testMode: false,
+    subWindows: buildSubWindowsForMode('libres', 2),
     blueCard: { locksRestOfMatch: false, allowsReplacement: true, countsAsPlayedCurrent: true },
   },
   {
+    id: 'test',
+    name: 'Test',
+    desc: '1–4 partes · duración libre (s) · modo test',
+    periodCount: 4,
+    periodsCount: 4,
+    suggestedPeriodCounts: [1, 2, 3, 4],
+    periodDurationSec: 90,
+    minPeriodsPerPlayer: 2,
+    changesMode: 'normativa',
+    blueCardLocksRest: true,
+    strictNormative: true,
+    testMode: true,
+    subWindows: buildSubWindowsForMode('normativa', 4),
+    blueCard: { locksRestOfMatch: true, allowsReplacement: true, countsAsPlayedCurrent: true },
+  },
+];
+
+export const COMPETITION_PROFILES = [
+  ...MATCH_FORMAT_PRESETS,
+  {
     id: 'custom',
     name: 'Personalizado',
+    desc: 'Ajuste manual completo',
+    periodCount: 4,
     periodsCount: 4,
+    suggestedPeriodCounts: [1, 2, 3, 4],
+    periodDurationSec: 900,
     minPeriodsPerPlayer: 2,
-    subWindows: ['break_1', 'break_2', 'break_3', 'live_4'],
+    changesMode: 'normativa',
+    blueCardLocksRest: true,
+    strictNormative: true,
+    testMode: false,
+    subWindows: buildSubWindowsForMode('normativa', 4),
     blueCard: { locksRestOfMatch: true, allowsReplacement: true, countsAsPlayedCurrent: true },
   },
 ];
