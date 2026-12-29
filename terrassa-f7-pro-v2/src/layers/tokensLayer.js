@@ -5,9 +5,10 @@
  */
 
 import { escapeHtml } from '../utils/ids.js';
+import { computeBallVisualOffset } from '../engines/playMotionEngine.js';
 
 export function renderTokensLayer(container, state, board, metrics, options = {}) {
-  const { animate = false } = options;
+  const { animate = false, motionFrame = null, draggingTokenId = null } = options;
   const explainMode = Boolean(state.ui.explainMode);
   const explainLocked = Boolean(state.ui.explainLocked);
   const screenLocked = Boolean(state.ui.screenLocked);
@@ -15,7 +16,9 @@ export function renderTokensLayer(container, state, board, metrics, options = {}
   const teamVisible = state.ui.teamVisible !== false;
   const rivalVisible = state.ui.rivalVisible !== false && !state.ui.rivalHidden;
 
-  container.classList.toggle('is-animating', animate);
+  // Durante animación RAF 60fps desactivamos CSS transition para cero lag
+  container.classList.toggle('is-animating', Boolean(animate) && !motionFrame);
+  container.classList.toggle('is-motion-active', Boolean(motionFrame));
   container.classList.toggle('is-explain', explainMode);
   container.classList.toggle('is-locked', isLocked);
   container.classList.toggle('is-pass-through', state.tool.active !== 'move' || isLocked);
@@ -33,17 +36,18 @@ export function renderTokensLayer(container, state, board, metrics, options = {}
   const unit = Math.min(metrics.drawW, metrics.drawH);
   const scaleBoost = explainMode ? 1.12 : 1;
   const tokenSize = Math.round(Math.max(28, Math.min(48, unit * 0.105 * scaleBoost)));
-  const ballSize = Math.round(Math.max(19, Math.min(28, tokenSize * 0.62)));
+  const ballSize = Math.round(Math.max(20, Math.min(29, tokenSize * 0.64)));
 
   const activeIds = new Set();
+  const playerScreenPositions = [];
 
   const isInZoomView = (nx) => {
     if (metrics.pitchZoom === 'full') return true;
     return nx >= metrics.nxMin - 0.025 && nx <= metrics.nxMax + 0.025;
   };
 
-  const upsert = (id, teamKey, className, nx, ny, buildInner) => {
-    if (!isInZoomView(nx)) return;
+  const upsert = (id, teamKey, className, nx, ny, buildInner, screenOffset = null) => {
+    if (!isInZoomView(nx)) return null;
     activeIds.add(id);
     let el = container.querySelector(`[data-token-id="${id}"]`);
     if (el && el.dataset.team && el.dataset.team !== teamKey) {
@@ -59,13 +63,19 @@ export function renderTokensLayer(container, state, board, metrics, options = {}
     el.dataset.team = teamKey;
     el.className = className;
     const sp = metrics.pitchToScreen(nx, ny);
-    el.style.transform = `translate3d(${sp.x.toFixed(1)}px, ${sp.y.toFixed(1)}px, 0)`;
-    buildInner(el);
+    const sx = screenOffset ? sp.x + screenOffset.dx : sp.x;
+    const sy = screenOffset ? sp.y + screenOffset.dy : sp.y;
+    el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0)`;
+    buildInner(el, { x: sx, y: sy });
+    return { x: sx, y: sy };
   };
 
   // Home team tokens (hidden cleanly when ui.teamVisible is false)
   if (teamVisible) {
     (board.homeTokens || []).forEach((t) => {
+      const m = motionFrame?.home?.get(t.id);
+      const nx = m ? m.x : t.x;
+      const ny = m ? m.y : t.y;
       const player = t.playerId ? state.match.players.find((p) => p.id === t.playerId) : null;
       const status = player?.status || 'available';
       const pending = pendingSubs.find((s) => s.outTokenId === t.id);
@@ -79,10 +89,11 @@ export function renderTokensLayer(container, state, board, metrics, options = {}
         isSel ? 'is-selected' : '',
         isPitchOrigin ? 'is-swap-origin' : '',
         isSwapTarget ? 'is-swap-target' : '',
+        m?.moving ? 'is-moving' : '',
         status !== 'available' ? `status-${status}` : '',
       ].filter(Boolean).join(' ');
 
-      upsert(t.id, 'home', cls, t.x, t.y, (el) => {
+      const sp = upsert(t.id, 'home', cls, nx, ny, (el) => {
         el.style.setProperty('--token-size', `${tokenSize}px`);
         el.style.setProperty('--token-bg', homeColor);
         const statusBadge =
@@ -115,12 +126,16 @@ export function renderTokensLayer(container, state, board, metrics, options = {}
           `;
         }
       });
+      if (sp) playerScreenPositions.push(sp);
     });
   }
 
   // Away / Rival tokens (hidden cleanly when ui.rivalVisible is false) — NEVER render home AZ/status badges here
   if (rivalVisible) {
     (board.awayTokens || []).forEach((t, idx) => {
+      const m = motionFrame?.away?.get(t.id);
+      const nx = m ? m.x : t.x;
+      const ny = m ? m.y : t.y;
       const threat = threats.find((th) => th.pieceId === t.id);
       const isThreat = Boolean(threat);
       const isSel = selectedId === t.id;
@@ -129,9 +144,10 @@ export function renderTokensLayer(container, state, board, metrics, options = {}
         'token-away',
         isSel ? 'is-selected' : '',
         isThreat ? 'is-threat' : '',
+        m?.moving ? 'is-moving' : '',
       ].filter(Boolean).join(' ');
 
-      upsert(t.id, 'away', cls, t.x, t.y, (el) => {
+      const sp = upsert(t.id, 'away', cls, nx, ny, (el) => {
         el.style.setProperty('--token-size', `${tokenSize}px`);
         el.style.setProperty('--token-bg', awayColor);
         const tagText = threat?.tags?.slice(0, 2).join(' · ') || '';
@@ -150,6 +166,7 @@ export function renderTokensLayer(container, state, board, metrics, options = {}
           `;
         }
       });
+      if (sp) playerScreenPositions.push(sp);
     });
   }
 
@@ -169,21 +186,59 @@ export function renderTokensLayer(container, state, board, metrics, options = {}
     });
   });
 
-  // Soccer ball
+  // Soccer ball (always rendered on top via z-index + smart foot offset so it is NEVER hidden under a player)
+  let renderedBallSp = null;
   if (board.ball) {
-    upsert('ball', 'ball', `pitch-token token-ball ${selectedId === 'ball' ? 'is-selected' : ''}`, board.ball.x, board.ball.y, (el) => {
+    const mb = motionFrame?.ball || null;
+    const bnx = mb ? mb.x : board.ball.x;
+    const bny = mb ? mb.y : board.ball.y;
+    const loft = mb ? mb.loft || 0 : 0;
+    const spinDeg = mb ? mb.spinDeg || 0 : 0;
+    const rawBallSp = metrics.pitchToScreen(bnx, bny);
+
+    let offset = { dx: 0, dy: 0, tucked: false };
+    if (draggingTokenId !== 'ball' && loft < 0.12) {
+      offset = computeBallVisualOffset(rawBallSp, playerScreenPositions, tokenSize, ballSize);
+      // Mantener el balón siempre dentro de los márgenes visibles del campo
+      const minX = metrics.originX + ballSize * 0.45;
+      const maxX = metrics.originX + metrics.drawW - ballSize * 0.45;
+      const minY = metrics.originY + ballSize * 0.45;
+      const maxY = metrics.originY + metrics.drawH - ballSize * 0.45;
+      const clampedX = Math.max(minX, Math.min(maxX, rawBallSp.x + offset.dx));
+      const clampedY = Math.max(minY, Math.min(maxY, rawBallSp.y + offset.dy));
+      offset.dx = clampedX - rawBallSp.x;
+      offset.dy = clampedY - rawBallSp.y;
+    }
+
+    const ballCls = [
+      'pitch-token',
+      'token-ball',
+      selectedId === 'ball' ? 'is-selected' : '',
+      mb?.moving ? 'is-ball-moving' : '',
+      loft > 0.15 ? 'is-ball-lofted' : '',
+      offset.tucked ? 'is-tucked' : '',
+    ].filter(Boolean).join(' ');
+
+    renderedBallSp = upsert('ball', 'ball', ballCls, bnx, bny, (el) => {
       el.style.setProperty('--ball-size', `${ballSize}px`);
-      if (el.dataset.renderKey !== 'ball') {
-        el.dataset.renderKey = 'ball';
+      el.style.setProperty('--ball-loft', loft.toFixed(3));
+      el.style.setProperty('--ball-spin', `${spinDeg}deg`);
+      if (el.dataset.renderKey !== 'ball-v215') {
+        el.dataset.renderKey = 'ball-v215';
         el.innerHTML = `
+          <span class="ball-shadow" aria-hidden="true"></span>
           <svg class="ball-svg" viewBox="0 0 36 36" aria-label="Balón">
-            <circle cx="18" cy="18" r="16" fill="#fff" stroke="#0f172a" stroke-width="2.2" />
+            <circle cx="18" cy="18" r="16" fill="#ffffff" stroke="#0f172a" stroke-width="2.4" />
             <polygon points="18,11 24.5,15.6 22,23.2 14,23.2 11.5,15.6" fill="#0f172a" />
-            <path d="M18 2 L18 11 M33 13 L24.5 15.6 M27 31 L22 23.2 M9 31 L14 23.2 M3 13 L11.5 15.6" stroke="#0f172a" stroke-width="1.8" stroke-linecap="round" />
+            <path d="M18 2 L18 11 M33 13 L24.5 15.6 M27 31 L22 23.2 M9 31 L14 23.2 M3 13 L11.5 15.6" stroke="#0f172a" stroke-width="1.9" stroke-linecap="round" />
           </svg>
         `;
       }
-    });
+      // Reafirma orden DOM para que el balón sea siempre el último elemento pintado en la capa
+      if (container.lastElementChild !== el) {
+        container.appendChild(el);
+      }
+    }, offset);
   }
 
   Array.from(container.children).forEach((child) => {
@@ -191,8 +246,7 @@ export function renderTokensLayer(container, state, board, metrics, options = {}
   });
 
   // Anti-colisión visual de etiquetas respecto al balón (sin mutar coordenadas guardadas)
-  if (board.ball) {
-    const ballSp = metrics.pitchToScreen(board.ball.x, board.ball.y);
+  if (board.ball && renderedBallSp) {
     const labelEls = container.querySelectorAll('.token-name');
     labelEls.forEach((lbl) => {
       lbl.classList.remove('is-label-above');
@@ -203,13 +257,14 @@ export function renderTokensLayer(container, state, board, metrics, options = {}
         (board.awayTokens || []).find((t) => t.id === tid) ||
         (board.homeTokens || []).find((t) => t.id === tid);
       if (!tok) return;
-      const sp = metrics.pitchToScreen(tok.x, tok.y);
+      const m = motionFrame?.home?.get(tid) || motionFrame?.away?.get(tid);
+      const sp = metrics.pitchToScreen(m ? m.x : tok.x, m ? m.y : tok.y);
       const labelCenterY = sp.y + tokenSize * 0.5 + 12;
       const halfW = lbl.classList.contains('is-threat-label')
         ? Math.max(48, (lbl.textContent || '').length * 3.6)
         : Math.max(30, (lbl.textContent || '').length * 3.1);
-      const dx = Math.abs(sp.x - ballSp.x);
-      const dy = Math.abs(labelCenterY - ballSp.y);
+      const dx = Math.abs(sp.x - renderedBallSp.x);
+      const dy = Math.abs(labelCenterY - renderedBallSp.y);
       if (dx < halfW + 18 && dy < 32) {
         lbl.classList.add('is-label-above');
       }

@@ -233,17 +233,48 @@ select option { background: #0f172a; color: #f8fafc; }
   box-shadow: 0 4px 10px rgba(0, 0, 0, 0.55);
 }
 
-.pitch-token.token-ball { z-index: 13; }
 .pitch-token.token-cone { z-index: 12; }
-.pitch-token.token-home { z-index: 15; }
 .pitch-token.token-away { z-index: 14; }
+.pitch-token.token-home { z-index: 15; }
 .pitch-token.is-threat { z-index: 17; }
 .pitch-token.is-selected { z-index: 22; }
+.pitch-token.token-ball { z-index: 32; }
+.pitch-token.token-ball.is-selected { z-index: 36; }
+.pitch-token.token-ball.is-dragging { z-index: 85; }
 .token-name { z-index: 18; }
 .token-name.is-threat-label { z-index: 20; }
 .token-status-badge, .threat-badge { z-index: 21; }
 
-.token-ball .ball-svg { width: var(--ball-size, 22px); height: var(--ball-size, 22px); transform: translate(-50%, -50%); filter: drop-shadow(0 3px 5px rgba(0, 0, 0, 0.5)); display: block; }
+.pitch-token.is-moving .token-disc {
+  transform: translate(-50%, -50%) scale(1.06);
+  box-shadow: 0 7px 16px rgba(0, 0, 0, 0.48), 0 0 0 2px rgba(255, 255, 255, 0.28), inset 0 2px 3px rgba(255, 255, 255, 0.28);
+}
+
+.token-ball .ball-shadow {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: calc(var(--ball-size, 22px) * 0.92);
+  height: calc(var(--ball-size, 22px) * 0.42);
+  border-radius: 50%;
+  background: radial-gradient(ellipse at center, rgba(0, 0, 0, 0.56) 0%, rgba(0, 0, 0, 0) 75%);
+  transform: translate(-50%, calc(var(--ball-size, 22px) * 0.26 + var(--ball-loft, 0) * 8px)) scale(calc(1 - var(--ball-loft, 0) * 0.22));
+  pointer-events: none;
+}
+.token-ball .ball-svg {
+  position: relative;
+  width: var(--ball-size, 22px);
+  height: var(--ball-size, 22px);
+  transform:
+    translate(-50%, calc(-50% - var(--ball-loft, 0) * 14px))
+    scale(calc(1 + var(--ball-loft, 0) * 0.34))
+    rotate(var(--ball-spin, 0deg));
+  filter: drop-shadow(0 0 2.5px rgba(255, 255, 255, 0.92)) drop-shadow(0 3px 6px rgba(0, 0, 0, 0.62));
+  display: block;
+}
+.token-ball.is-selected .ball-svg {
+  filter: drop-shadow(0 0 4px rgba(250, 204, 21, 0.95)) drop-shadow(0 4px 8px rgba(0, 0, 0, 0.65));
+}
 .token-cone svg { transform: translate(-50%, -50%); filter: drop-shadow(0 3px 4px rgba(0, 0, 0, 0.45)); display: block; }
 
 @keyframes threatPulse {

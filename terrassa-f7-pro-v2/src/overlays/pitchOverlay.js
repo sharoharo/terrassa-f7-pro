@@ -8,7 +8,7 @@
 
 import { TACTICAL_MOMENTS } from '../data/defaults.js';
 
-export function renderPitchOverlays(canvas, state, board, metrics, zonePreview = null) {
+export function renderPitchOverlays(canvas, state, board, metrics, zonePreview = null, motionFrame = null) {
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   const { width, height } = metrics;
   if (canvas.width !== Math.round(width * dpr) || canvas.height !== Math.round(height * dpr)) {
@@ -24,7 +24,7 @@ export function renderPitchOverlays(canvas, state, board, metrics, zonePreview =
 
   const { lanes, press, block, activeMoment } = state.overlays;
   const zones = Array.isArray(board.zones) ? board.zones : [];
-  if (!lanes && !press && !block && !activeMoment && !zones.length && !zonePreview) return;
+  if (!lanes && !press && !block && !activeMoment && !zones.length && !zonePreview && !motionFrame) return;
 
   ctx.save();
   ctx.beginPath();
@@ -39,8 +39,47 @@ export function renderPitchOverlays(canvas, state, board, metrics, zonePreview =
   let pressPill = null;
   if (press) pressPill = drawPressing(ctx, board, metrics);
   if (block) drawBlockNet(ctx, board, metrics, state.match.homeColor, pressPill);
+  if (motionFrame) {
+    drawMotionTrails(ctx, motionFrame, metrics, state.match.homeColor || '#d91b24', state.match.rival?.color || '#0ea5e9');
+  }
 
   ctx.restore();
+}
+
+function drawMotionTrails(ctx, motionFrame, metrics, homeColor, awayColor) {
+  const drawRibbon = (trail, hex, maxWidth, maxAlpha) => {
+    if (!Array.isArray(trail) || trail.length < 2) return;
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    for (let i = 0; i < trail.length - 1; i += 1) {
+      const a = metrics.pitchToScreen(trail[i].x, trail[i].y);
+      const b = metrics.pitchToScreen(trail[i + 1].x, trail[i + 1].y);
+      const ratio = 1 - i / (trail.length - 1);
+      ctx.strokeStyle = hexRgba(hex, maxAlpha * ratio * ratio);
+      ctx.lineWidth = Math.max(1.5, maxWidth * ratio);
+      ctx.beginPath();
+      ctx.moveTo(a.x, a.y);
+      ctx.lineTo(b.x, b.y);
+      ctx.stroke();
+    }
+    ctx.restore();
+  };
+
+  if (motionFrame.away) {
+    motionFrame.away.forEach((m) => {
+      if (m.trail?.length >= 2) drawRibbon(m.trail, awayColor, 6.5, 0.34);
+    });
+  }
+  if (motionFrame.home) {
+    motionFrame.home.forEach((m) => {
+      if (m.trail?.length >= 2) drawRibbon(m.trail, homeColor, 9, 0.48);
+    });
+  }
+  if (motionFrame.ball?.trail?.length >= 2) {
+    drawRibbon(motionFrame.ball.trail, '#facc15', 7, 0.56);
+    drawRibbon(motionFrame.ball.trail, '#ffffff', 3.4, 0.72);
+  }
 }
 
 function drawTacticalZones(ctx, zones, metrics) {

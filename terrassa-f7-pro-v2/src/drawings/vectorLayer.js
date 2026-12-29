@@ -122,7 +122,9 @@ export function renderVectorLayer(svg, board, metrics, selectedVectorId = null, 
       ? `<clipPath id="vec-pitch-clip"><rect x="${metrics.originX - 10}" y="${metrics.originY - 12}" width="${metrics.drawW + 20}" height="${metrics.drawH + 24}" /></clipPath>`
       : '';
   const clipAttr = metrics.pitchZoom !== 'full' ? ' clip-path="url(#vec-pitch-clip)"' : '';
-  svg.innerHTML = `<defs>${defs}${zoomClipDef}</defs><g${clipAttr}>${shapes}</g><g class="vec-handles">${handles}</g>`;
+  const reveal = options.vectorReveal !== undefined ? Math.max(0, Math.min(1, Number(options.vectorReveal))) : 1;
+  const opacityAttr = reveal < 0.995 ? ` opacity="${(0.2 + 0.8 * reveal).toFixed(2)}"` : '';
+  svg.innerHTML = `<defs>${defs}${zoomClipDef}</defs><g${clipAttr}${opacityAttr}>${shapes}</g><g class="vec-handles">${handles}</g>`;
 }
 
 function buildPathD(v, metrics) {

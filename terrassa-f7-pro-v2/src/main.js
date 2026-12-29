@@ -20,6 +20,7 @@ import { renderVectorLayer, isDrawTool, getDefaultControl } from './drawings/vec
 import { createTokenGestureController, resolveTokenHit } from './layers/tokenGestures.js';
 import { createBenchDragController } from './layers/benchDrag.js';
 import { renderTokensLayer } from './layers/tokensLayer.js';
+import { createTransitionPlan, sampleTransitionFrame } from './engines/playMotionEngine.js';
 import { renderPopovers } from './hud/popovers.js';
 import { renderPlayEditorBar } from './hud/playEditorBar.js';
 import { renderQuickUndoPill } from './hud/quickUndoPill.js';
@@ -77,13 +78,131 @@ let drawPreview = null;
 let zonePreview = null;
 let micSwipeState = null;
 let playAnimTimer = null;
+let activeTransition = null;
+let lastBoardSnapshot = null;
+let activeDraggingTokenId = null;
 let clockResetArmTimer = null;
 let waitingSwWorker = null;
 let reloadingForSw = false;
 
+function snapshotBoardForMotion(board) {
+  if (!board) return null;
+  return {
+    ball: board.ball ? { x: board.ball.x, y: board.ball.y } : null,
+    homeTokens: (board.homeTokens || []).map((t) => ({
+      id: t.id,
+      playerId: t.playerId || null,
+      playRole: t.playRole || null,
+      slot: t.slot || null,
+      x: t.x,
+      y: t.y,
+    })),
+    awayTokens: (board.awayTokens || []).map((a) => ({
+      id: a.id,
+      number: a.number ?? null,
+      slot: a.slot || null,
+      x: a.x,
+      y: a.y,
+    })),
+    vectors: (board.vectors || []).map((v) => ({
+      type: v.type,
+      dash: v.dash,
+      start: v.start ? { x: v.start.x, y: v.start.y } : null,
+      control: v.control ? { x: v.control.x, y: v.control.y } : null,
+      end: v.end ? { x: v.end.x, y: v.end.y } : null,
+    })),
+  };
+}
+
+function cancelBoardTransition() {
+  if (activeTransition?.rafId) {
+    window.cancelAnimationFrame(activeTransition.rafId);
+  }
+  activeTransition = null;
+}
+
+function getLiveBoardSnapshotForMotion(fallbackBoard) {
+  if (activeTransition?.lastFrame && activeTransition?.toBoard) {
+    const f = activeTransition.lastFrame;
+    const tb = activeTransition.toBoard;
+    return {
+      ball: f.ball ? { x: f.ball.x, y: f.ball.y } : tb.ball ? { x: tb.ball.x, y: tb.ball.y } : null,
+      homeTokens: (tb.homeTokens || []).map((t) => {
+        const m = f.home?.get(t.id);
+        return { id: t.id, playerId: t.playerId || null, playRole: t.playRole || null, slot: t.slot || null, x: m ? m.x : t.x, y: m ? m.y : t.y };
+      }),
+      awayTokens: (tb.awayTokens || []).map((a) => {
+        const m = f.away?.get(a.id);
+        return { id: a.id, number: a.number ?? null, slot: a.slot || null, x: m ? m.x : a.x, y: m ? m.y : a.y };
+      }),
+      vectors: (tb.vectors || []).map((v) => ({
+        type: v.type,
+        dash: v.dash,
+        start: v.start ? { x: v.start.x, y: v.start.y } : null,
+        control: v.control ? { x: v.control.x, y: v.control.y } : null,
+        end: v.end ? { x: v.end.x, y: v.end.y } : null,
+      })),
+    };
+  }
+  return lastBoardSnapshot || snapshotBoardForMotion(fallbackBoard);
+}
+
+function launchBoardTransition(fromSnapshot, toBoard, { durationMs = 950 } = {}) {
+  cancelBoardTransition();
+  if (!fromSnapshot || !toBoard) return false;
+  const plan = createTransitionPlan(fromSnapshot, toBoard, { durationMs });
+  const startMs = performance.now();
+  const explainMode = Boolean(store.state.ui.explainMode);
+  const explainLocked = Boolean(store.state.ui.explainLocked);
+  const screenLocked = Boolean(store.state.ui.screenLocked);
+
+  const stepFrame = (now) => {
+    if (!activeTransition || activeTransition.plan !== plan) return;
+    const progress = Math.min(1, (now - startMs) / plan.durationMs);
+    const frame = sampleTransitionFrame(plan, progress);
+    activeTransition.lastFrame = frame;
+    renderPitchOverlays(dom.overlay, store.state, toBoard, metrics, zonePreview?.zone || null, frame);
+    renderVectorLayer(dom.vector, toBoard, metrics, store.state.ui.selectedVectorId, drawPreview?.vector || null, store.state.tool.active, {
+      explainMode,
+      explainLocked,
+      screenLocked,
+      vectorReveal: frame.vectorReveal,
+    });
+    renderTokensLayer(dom.tokens, store.state, toBoard, metrics, {
+      animate: false,
+      motionFrame: frame,
+      draggingTokenId: activeDraggingTokenId,
+    });
+
+    if (progress < 1) {
+      activeTransition.rafId = window.requestAnimationFrame(stepFrame);
+    } else {
+      activeTransition = null;
+      // Fotograma final limpio sin estelas residuales
+      renderPitchOverlays(dom.overlay, store.state, toBoard, metrics, zonePreview?.zone || null, null);
+      renderVectorLayer(dom.vector, toBoard, metrics, store.state.ui.selectedVectorId, drawPreview?.vector || null, store.state.tool.active, {
+        explainMode,
+        explainLocked,
+        screenLocked,
+        vectorReveal: 1,
+      });
+      renderTokensLayer(dom.tokens, store.state, toBoard, metrics, {
+        animate: false,
+        motionFrame: null,
+        draggingTokenId: activeDraggingTokenId,
+      });
+      lastBoardSnapshot = snapshotBoardForMotion(toBoard);
+    }
+  };
+
+  activeTransition = { plan, toBoard, lastFrame: null, rafId: 0 };
+  stepFrame(startMs);
+  return true;
+}
+
 function stopPlayAnim() {
   if (playAnimTimer) {
-    window.clearInterval(playAnimTimer);
+    window.clearTimeout(playAnimTimer);
     playAnimTimer = null;
   }
   if (store.state.ui.playAnimPlaying) {
@@ -100,25 +219,36 @@ function startPlayAnim(playId, { forceLoop = false, fromStart = true } = {}) {
     store.applyPlayToActiveBoard(playId, idx);
   }
   store.setPlayAnimPlaying(true);
-  const stepMs = store.state.ui.playAnimSpeed === 0.7 ? 2000 : 1400;
-  playAnimTimer = window.setInterval(() => {
-    const livePlay = store.state.playbook.find((p) => p.id === playId);
-    if (!livePlay || !livePlay.steps?.length) {
-      stopPlayAnim();
-      return;
-    }
-    idx += 1;
-    if (idx >= livePlay.steps.length) {
-      if (forceLoop || store.state.ui.playAnimLoop) {
-        idx = 0;
-      } else {
+
+  const scheduleNext = (extraHoldMs = 0) => {
+    const isSlow = store.state.ui.playAnimSpeed === 0.7;
+    const moveMs = isSlow ? 1450 : 980;
+    const holdMs = isSlow ? 720 : 480;
+    playAnimTimer = window.setTimeout(() => {
+      const livePlay = store.state.playbook.find((p) => p.id === playId);
+      if (!livePlay || !livePlay.steps?.length || !store.state.ui.playAnimPlaying) {
         stopPlayAnim();
-        toast(`${livePlay.code}: secuencia completada`, { durationMs: 1600 });
         return;
       }
-    }
-    store.applyPlayToActiveBoard(playId, idx);
-  }, stepMs);
+      idx += 1;
+      let nextExtraHold = 0;
+      if (idx >= livePlay.steps.length) {
+        if (forceLoop || store.state.ui.playAnimLoop) {
+          idx = 0;
+          nextExtraHold = 260;
+        } else {
+          stopPlayAnim();
+          toast(`${livePlay.code}: secuencia completada`, { durationMs: 1600 });
+          return;
+        }
+      }
+      store.applyPlayToActiveBoard(playId, idx);
+      scheduleNext(nextExtraHold);
+    }, moveMs + holdMs + extraHoldMs);
+  };
+
+  // Pequeña pausa inicial para leer el Paso 1 antes de lanzar el movimiento al Paso 2
+  scheduleNext(-250);
   return true;
 }
 
@@ -371,15 +501,39 @@ function render(reason = 'update') {
     renderPitchSVG(dom.pitch, metrics);
   }
 
-  renderPitchOverlays(dom.overlay, store.state, board, metrics, zonePreview?.zone || null);
-  renderVectorLayer(dom.vector, board, metrics, store.state.ui.selectedVectorId, drawPreview?.vector || null, store.state.tool.active, {
-    explainMode,
-    explainLocked,
-    screenLocked,
-  });
-  renderTokensLayer(dom.tokens, store.state, board, metrics, {
-    animate: reason === 'formation' || reason === 'playbookApply',
-  });
+  const canAnimateMotion =
+    (reason === 'playbookApply' || reason === 'formation') &&
+    Boolean(lastBoardSnapshot) &&
+    !activeDraggingTokenId &&
+    typeof window.requestAnimationFrame === 'function';
+
+  if (canAnimateMotion) {
+    const durationMs =
+      reason === 'formation'
+        ? 680
+        : store.state.ui.playAnimSpeed === 0.7
+          ? 1450
+          : 980;
+    launchBoardTransition(getLiveBoardSnapshotForMotion(board), board, { durationMs });
+  } else {
+    if (!['playEditor', 'clock', 'bench', 'drawer', 'guide', 'wizard'].includes(reason)) {
+      cancelBoardTransition();
+    }
+    if (!activeTransition) {
+      renderPitchOverlays(dom.overlay, store.state, board, metrics, zonePreview?.zone || null, null);
+      renderVectorLayer(dom.vector, board, metrics, store.state.ui.selectedVectorId, drawPreview?.vector || null, store.state.tool.active, {
+        explainMode,
+        explainLocked,
+        screenLocked,
+      });
+      renderTokensLayer(dom.tokens, store.state, board, metrics, {
+        animate: false,
+        motionFrame: null,
+        draggingTokenId: activeDraggingTokenId,
+      });
+      lastBoardSnapshot = snapshotBoardForMotion(board);
+    }
+  }
   renderPopovers(dom.popover, store, metrics);
   renderPlayEditorBar(dom.playEditor, store);
 
@@ -1770,7 +1924,10 @@ const tokenGestures = createTokenGestureController({
   onPitchSwapCancel: () => {
     store.cancelPitchSwap();
   },
-  onDragStart: ({ el }) => {
+  onDragStart: ({ tokenId, el }) => {
+    activeDraggingTokenId = tokenId || null;
+    stopPlayAnim();
+    cancelBoardTransition();
     if (store.state.ui.selectedTokenId || store.state.ui.selectedVectorId) {
       store.clearSelection();
     }
@@ -1782,7 +1939,15 @@ const tokenGestures = createTokenGestureController({
     store.moveToken(tokenId, pt.x, pt.y);
   },
   onDragEnd: ({ el }) => {
+    activeDraggingTokenId = null;
     el?.classList.remove('is-dragging');
+    const board = store.getActiveBoard();
+    renderTokensLayer(dom.tokens, store.state, board, metrics, {
+      animate: false,
+      motionFrame: null,
+      draggingTokenId: null,
+    });
+    lastBoardSnapshot = snapshotBoardForMotion(board);
   },
   onSingleTap: ({ tokenId }) => {
     // Single tap NEVER opens a token popover; close unrelated open popover if any
