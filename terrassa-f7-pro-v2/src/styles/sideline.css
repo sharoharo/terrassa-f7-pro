@@ -4050,6 +4050,10 @@ body:has(#play-editor-bar.is-editing:not([hidden])) .layer-toast {
   font-size: 10.5px;
   font-weight: 700;
 }
+.play-card.has-role-alert {
+  border-color: rgba(249, 115, 22, 0.52);
+  background: linear-gradient(135deg, rgba(249, 115, 22, 0.11), rgba(255, 255, 255, 0.05));
+}
 
 
 

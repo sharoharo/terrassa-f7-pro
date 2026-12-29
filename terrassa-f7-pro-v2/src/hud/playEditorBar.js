@@ -6,7 +6,7 @@
  */
 
 import { escapeHtml } from '../utils/ids.js';
-import { getPlayExplanation } from '../engines/playbookEngine.js';
+import { getPlayExplanation, mirrorSpanishSideText } from '../engines/playbookEngine.js';
 import { icon } from './icons.js';
 
 const ZONE_LABELS = ['2×1', 'Espacio', 'Presión', 'ABP', 'Remate', ''];
@@ -88,14 +88,15 @@ export function renderPlayEditorBar(container, store) {
     const isSpeaking = state.ui.speakingPlayId === play.id;
     const rolesOpen = Boolean(state.ui.activePlayRolesCardOpen);
     const assignments = state.ui.activePlayAssignments || [];
-    const stepLabel = play.steps?.[idx]?.label || '';
-    const exp = getPlayExplanation(play);
+    const rawStepLabel = play.steps?.[idx]?.label || '';
+    const stepLabel = isMirrored ? mirrorSpanishSideText(rawStepLabel) : rawStepLabel;
+    const exp = getPlayExplanation(play, { mirrored: isMirrored });
 
     const rolesSheetHtml = rolesOpen
       ? `
         <div class="pe-roles-card" role="region" aria-label="Explicación y reparto de roles de esta jugada">
           <div class="pe-roles-head">
-            <strong>${escapeHtml(play.title)}</strong>
+            <strong>${escapeHtml(play.title)}${isMirrored ? ' (⇄)' : ''}</strong>
             ${stepLabel ? `<span class="pe-roles-step">${escapeHtml(stepLabel)}</span>` : ''}
           </div>
           ${exp.goal ? `<p class="pe-roles-goal"><strong>Objetivo:</strong> ${escapeHtml(exp.goal)}</p>` : ''}
@@ -146,7 +147,7 @@ export function renderPlayEditorBar(container, store) {
         <button type="button" class="pe-btn-xs ${isMirrored ? 'is-active' : ''}" data-action="play:mirror" title="Espejo izquierda ↔ derecha${isMirrored ? ' (activo)' : ''}" aria-label="Espejo">${icon('flip', 'hud-ico-xs')}</button>
         <button type="button" class="pe-btn-xs ${isSpeaking ? 'is-active is-playing' : ''}" data-action="play:speakActive" title="${isSpeaking ? 'Detener lectura' : 'Leer explicación en voz alta'}" aria-label="${isSpeaking ? 'Detener lectura' : 'Leer explicación'}">${icon(isSpeaking ? 'stop' : 'volume', 'hud-ico-xs')}</button>
         <button type="button" class="pe-btn ${rolesOpen ? 'is-active' : ''} ico-inline" data-action="play:toggleRolesCard" title="Explicación y quién hace qué" aria-label="Ver explicación y roles">${icon('squad', 'hud-ico-2xs')}<span>Roles</span></button>
-        <button type="button" class="pe-btn is-adapt ico-inline" data-action="play:readapt" title="Re-asignar roles automáticamente a los 7 titulares en el campo" aria-label="Adaptar 7">${icon('refresh', 'hud-ico-xs')}<span>7</span></button>
+        <button type="button" class="pe-btn is-adapt ico-inline" data-action="play:readapt" title="Re-asignar roles automáticamente a los 7 titulares en el campo" aria-label="Adaptar 7">${icon('refresh', 'hud-ico-xs')}<span><span class="pe-lbl-hide-xs">Adaptar </span>7</span></button>
         <button type="button" class="pe-btn-xs" data-action="play:edit:${play.id}" title="Editar jugada" aria-label="Editar jugada">${icon('edit', 'hud-ico-xs')}</button>
         <button type="button" class="pe-btn-xs" data-action="play:clearActive" title="Ocultar barra" aria-label="Ocultar barra">${icon('close', 'hud-ico-xs')}</button>
       </div>

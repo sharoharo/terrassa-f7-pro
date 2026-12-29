@@ -7,7 +7,7 @@
 
 import { DEFAULT_TEAM_ID, stampEntity } from '../utils/ids.js';
 
-export const APP_VERSION = 'v2.18';
+export const APP_VERSION = 'v2.19';
 
 export const F7_POSITIONS = ['P', 'DD', 'DI', 'C', 'ED', 'EI', 'DC'];
 

@@ -101,9 +101,9 @@ test('v2.17: renderDrawer conserva scrollTop y evita reconstruir el DOM si el co
   if (store.persistTimer) clearTimeout(store.persistTimer);
 });
 
-test('v2.17: las 18 jugadas semilla tienen explicación didáctica completa y narración natural para voz con los 7 titulares', () => {
+test('v2.17: las 26 jugadas semilla tienen explicación didáctica completa y narración natural para voz con los 7 titulares', () => {
   const seeds = createSeedPlaybook();
-  assert.equal(seeds.length, 18);
+  assert.equal(seeds.length, 26);
 
   for (const play of seeds) {
     assert.ok(PLAY_EXPLANATIONS[play.id], `falta explicación semilla para ${play.id}`);

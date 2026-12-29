@@ -42,9 +42,9 @@ function fakeContainer() {
   return { hidden: false, className: '', innerHTML: '' };
 }
 
-test('v2.14: biblioteca semilla amplía de 12 a 18 jugadas con las 6 nuevas ABP/tácticas y metadatos rival', () => {
+test('v2.14: biblioteca semilla incluye las 6 jugadas v2.14 ABP/tácticas y metadatos rival (catálogo 26)', () => {
   const seeds = createSeedPlaybook();
-  assert.equal(seeds.length, 18);
+  assert.equal(seeds.length, 26);
 
   const newIds = [
     'play_abp_cen_01',
@@ -67,7 +67,7 @@ test('v2.14: biblioteca semilla amplía de 12 a 18 jugadas con las 6 nuevas ABP/
     idx === 0 ? { ...p, title: 'Mi córner personalizado' } : p
   );
   const upgraded = mergeMissingSeedPlays(oldTwelve);
-  assert.equal(upgraded.length, 18);
+  assert.equal(upgraded.length, 26);
   assert.equal(upgraded.find((p) => p.id === seeds[0].id).title, 'Mi córner personalizado');
   for (const id of newIds) {
     assert.ok(upgraded.some((p) => p.id === id), `mergeMissingSeedPlays debe inyectar ${id}`);
@@ -199,11 +199,11 @@ test('v2.14: escenarios rápidos ABP (6 plantillas) se muestran en Playbook, col
   const store = new SidelineStore(createMemoryStorage());
   await store.hydrate();
 
-  // Playbook drawer renders all 6 ABP quick scene buttons and updated 18-examples button
+  // Playbook drawer renders all 6 ABP quick scene buttons and updated 26-examples button
   store.setDrawer('playbook');
   const drawerEl = fakeContainer();
   renderDrawer(drawerEl, store);
-  assert.ok(drawerEl.innerHTML.includes('Restaurar 18 ejemplos'));
+  assert.ok(drawerEl.innerHTML.includes('Restaurar 26 ejemplos'));
   for (const tpl of ABP_SCENE_TEMPLATES) {
     assert.ok(drawerEl.innerHTML.includes(`data-action="abp:scene:${tpl.id}"`), `falta botón ${tpl.id}`);
   }
@@ -261,7 +261,7 @@ test('v2.14: versión v2.14+, Service Worker actualizado y resetAll limpia estad
   assert.equal(store.state.ui.playAnimPlaying, false);
   assert.equal(store.state.ui.playAnimLoop, false);
   assert.equal(store.state.ui.playAnimSpeed, 1);
-  assert.equal(store.state.playbook.length, 18);
+  assert.equal(store.state.playbook.length, 26);
 
   if (store.persistTimer) clearTimeout(store.persistTimer);
 });

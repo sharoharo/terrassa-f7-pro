@@ -619,14 +619,15 @@ function buildPlaybookDrawer(store) {
       const preview = store.previewPlayAdaptation(play.id, 0);
       const locksObj = play.lockedRoles && typeof play.lockedRoles === 'object' ? play.lockedRoles : {};
       const lockCount = Object.keys(locksObj).length;
-      const missingLockWarns = rInfo?.missingLockedWarnings || [];
+      const keyAlerts = rInfo?.keyRoleAlerts || rInfo?.missingLockedWarnings || [];
+      const hasRoleAlert = Boolean(rInfo?.hasKeyRoleIssue || keyAlerts.length);
 
-      const rivalFitHtml = rInfo?.matchesRival || play.rivalTip || missingLockWarns.length
+      const rivalFitHtml = rInfo?.matchesRival || play.rivalTip || keyAlerts.length
         ? `
           <div class="rival-fit-row">
             ${rInfo?.matchesRival ? `<span class="rival-fit-badge">${escapeHtml(rInfo.matchReasons.join(' · '))}</span>` : ''}
             ${play.rivalTip && (filter === 'RIVAL' || rInfo?.matchesRival) ? `<span class="rival-fit-tip">${escapeHtml(play.rivalTip)}</span>` : ''}
-            ${missingLockWarns.map((w) => `<span class="rival-fit-warn">⚠ ${escapeHtml(w)}</span>`).join('')}
+            ${keyAlerts.map((w) => `<span class="rival-fit-warn">⚠ ${escapeHtml(w)}</span>`).join('')}
           </div>
         `
         : '';
@@ -660,8 +661,8 @@ function buildPlaybookDrawer(store) {
       const stepBtns = (play.steps || [])
         .map(
           (st, idx) => `
-          <button type="button" class="chip-btn sm-chip" data-action="play:apply:${play.id}:${idx}">
-            ${idx === 0 ? (activePart ? 'Aplicar 7' : 'Cargar') : `P${idx + 1}`}
+          <button type="button" class="chip-btn sm-chip ${idx === 0 ? 'ico-inline' : ''}" data-action="play:apply:${play.id}:${idx}" title="${idx === 0 ? 'Cargar jugada y adaptar roles automáticamente a los 7 titulares' : `Ir al paso ${idx + 1}`}">
+            ${idx === 0 ? `${icon('refresh', 'hud-ico-2xs')}<span>Adaptar 7</span>` : `P${idx + 1}`}
           </button>
         `
         )
@@ -670,11 +671,12 @@ function buildPlaybookDrawer(store) {
         ? `<button type="button" class="chip-btn sm-chip is-active ico-inline" data-action="play:animate:${play.id}" title="Reproducir secuencia">${icon('play', 'hud-ico-2xs')}<span>Animar</span></button>`
         : '';
       const isSpeakingThis = state.ui.speakingPlayId === play.id;
+      const isMirroredThis = state.ui.activePlaybookId === play.id && Boolean(state.ui.activePlayMirrored);
       const speakBtn = `<button type="button" class="chip-btn sm-chip ${isSpeakingThis ? 'is-speak-active' : ''} ico-inline" data-action="play:speak:${play.id}" title="${isSpeakingThis ? 'Detener lectura en voz alta' : 'Escuchar explicación de la jugada'}">${icon(isSpeakingThis ? 'stop' : 'volume', 'hud-ico-2xs')}<span>${isSpeakingThis ? 'Parar' : 'Leer'}</span></button>`;
-      const exp = getPlayExplanation(play);
+      const exp = getPlayExplanation(play, { mirrored: isMirroredThis });
 
       return `
-        <article class="play-card" style="--pc:${color}">
+        <article class="play-card ${hasRoleAlert ? 'has-role-alert' : ''}" style="--pc:${color}">
           <div class="play-card-top">
             <span class="phase-badge">${escapeHtml(play.phase)}</span>
             <strong class="play-code">${escapeHtml(play.code)}</strong>
@@ -742,7 +744,7 @@ function buildPlaybookDrawer(store) {
     <div class="play-filter-row">${filterChips}</div>
     <div class="play-list">${cards || '<p class="muted-xs">Sin jugadas para este filtro.</p>'}</div>
     <div class="play-foot-actions">
-      <button type="button" class="btn-secondary sm-btn" data-action="play:restoreSeeds">${icon('refresh', 'hud-ico-xs')}<span>Restaurar 18 ejemplos</span></button>
+      <button type="button" class="btn-secondary sm-btn" data-action="play:restoreSeeds">${icon('refresh', 'hud-ico-xs')}<span>Restaurar 26 ejemplos</span></button>
     </div>
     <div class="abp-scenes-box">
       <span class="abp-scenes-title">Escenarios rápidos ABP (1 toque para crear jugada)</span>

@@ -360,6 +360,7 @@ function toggleSpeakPlay(playId) {
     return false;
   }
   const board = store.getActiveBoard();
+  const isMirrored = store.state.ui.activePlaybookId === play.id ? Boolean(store.state.ui.activePlayMirrored) : false;
   let assignments = store.state.ui.activePlaybookId === play.id ? (store.state.ui.activePlayAssignments || []) : [];
   if (!assignments.length) {
     const starterIds = (board.homeTokens || []).map((t) => t.playerId).filter(Boolean);
@@ -368,11 +369,12 @@ function toggleSpeakPlay(playId) {
       starterIds,
       store.state.match.players,
       store.state.match.matrix,
-      play.lockedRoles || {}
+      play.lockedRoles || {},
+      { mirrored: isMirrored }
     );
     assignments = preview.assignments || [];
   }
-  const narration = buildPlayNarration(play, { assignments, includeRoles: true });
+  const narration = buildPlayNarration(play, { assignments, includeRoles: true, mirrored: isMirrored });
   if (!narration) return false;
   if (!voiceCoach.supported) {
     toast('Lectura por voz no disponible en este navegador', { durationMs: 2200 });
@@ -380,7 +382,7 @@ function toggleSpeakPlay(playId) {
   }
   store.setSpeakingPlayId(play.id);
   voiceCoach.say(narration, { priority: 'query', force: true });
-  toast(`Leyendo: ${play.code}`, { durationMs: 1800 });
+  toast(`Leyendo: ${play.code}${isMirrored ? ' (espejo ⇄)' : ''}`, { durationMs: 1800 });
   return true;
 }
 
@@ -1437,7 +1439,7 @@ document.addEventListener('click', async (e) => {
   if (act.startsWith('play:filter:')) { store.setPlaybookFilter(act.slice(12)); return; }
   if (act === 'play:restoreSeeds') {
     const count = store.restoreSeedPlaybook();
-    toast(`18 ejemplos restaurados (${count} jugadas en biblioteca)`);
+    toast(`26 ejemplos restaurados (${count} jugadas en biblioteca)`);
     return;
   }
   if (act.startsWith('abp:scene:')) {
