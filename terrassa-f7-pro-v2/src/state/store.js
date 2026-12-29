@@ -23,7 +23,13 @@ import {
   getPlayersAtMinPeriodsRisk,
   suggestBlueCardReplacement,
 } from '../engines/lineupEngine.js';
-import { createSeedPlaybook, mergeMissingSeedPlays, resolvePlayToLineup } from '../engines/playbookEngine.js';
+import {
+  ABP_SCENE_TEMPLATES,
+  createSeedPlaybook,
+  mergeMissingSeedPlays,
+  mirrorStepHorizontally,
+  resolvePlayToLineup,
+} from '../engines/playbookEngine.js';
 import { buildRivalChangeProposal, computeStrategyRecommendation } from '../engines/strategyEngine.js';
 import {
   adjustClockMinutes as sliceAdjustClockMinutes,
@@ -288,6 +294,11 @@ export class SidelineStore {
         activePlaybookId: null,
         activeStepIndex: 0,
         activePlayAssignments: [],
+        activePlayMirrored: false,
+        activePlayRolesCardOpen: false,
+        playAnimPlaying: false,
+        playAnimLoop: false,
+        playAnimSpeed: 1,
         lastRivalAnalysis: null,
         criticalUndo: null,
         breakTimer: null,
@@ -1210,6 +1221,9 @@ export class SidelineStore {
     this.state.ui.activePlaybookId = null;
     this.state.ui.activeStepIndex = 0;
     this.state.ui.activePlayAssignments = [];
+    this.state.ui.activePlayMirrored = false;
+    this.state.ui.activePlayRolesCardOpen = false;
+    this.state.ui.playAnimPlaying = false;
     this.state.ui.editingPlayId = null;
     this.state.ui.editingPlayStep = 0;
     this.state.ui.selectedTokenId = null;
@@ -2033,11 +2047,18 @@ export class SidelineStore {
     return play;
   }
 
-  applyPlayToActiveBoard(playId, stepIndex = 0, { showRoles = true } = {}) {
+  applyPlayToActiveBoard(playId, stepIndex = 0, { showRoles = true, mirrored = undefined } = {}) {
     const play = this.state.playbook.find((p) => p.id === playId);
     if (!play) return null;
     const board = this.getActiveBoard();
     this.pushHistory();
+
+    if (mirrored !== undefined) {
+      this.state.ui.activePlayMirrored = Boolean(mirrored);
+    } else if (playId !== this.state.ui.activePlaybookId) {
+      this.state.ui.activePlayMirrored = false;
+    }
+    const useMirror = Boolean(this.state.ui.activePlayMirrored);
 
     const activeStarterIds = board.homeTokens.map((t) => t.playerId).filter(Boolean);
     const safeIdx = Math.max(0, Math.min(stepIndex, (play.steps?.length || 1) - 1));
@@ -2047,7 +2068,8 @@ export class SidelineStore {
       activeStarterIds,
       this.state.match.players,
       this.state.match.matrix,
-      play.lockedRoles || {}
+      play.lockedRoles || {},
+      { mirrored: useMirror }
     );
 
     board.homeTokens = resolved.homeTokens;
@@ -2067,12 +2089,132 @@ export class SidelineStore {
     }
 
     this.notify('playbookApply');
-    return { play, resolved };
+    return { play, resolved, mirrored: useMirror };
   }
 
   readaptActivePlayToCurrentStarters() {
     if (!this.state.ui.activePlaybookId) return null;
     return this.applyPlayToActiveBoard(this.state.ui.activePlaybookId, this.state.ui.activeStepIndex || 0);
+  }
+
+  toggleActivePlayMirror() {
+    if (this.state.ui.activePlaybookId) {
+      const next = !this.state.ui.activePlayMirrored;
+      this.applyPlayToActiveBoard(
+        this.state.ui.activePlaybookId,
+        this.state.ui.activeStepIndex || 0,
+        { showRoles: true, mirrored: next }
+      );
+      return { mirrored: next, scope: 'play' };
+    }
+    // Mirror active custom board directly (tokens, ball, vectors, zones) with Undo support
+    const board = this.getActiveBoard();
+    this.pushHistory();
+    const mirrored = mirrorStepHorizontally({
+      ball: board.ball,
+      roles: (board.homeTokens || []).map((t) => ({ ...t })),
+      awayTokens: (board.awayTokens || []).map((a) => ({ ...a })),
+      vectors: board.vectors || [],
+      zones: board.zones || [],
+    });
+    board.homeTokens = (mirrored.roles || []).map((t) => ({ ...t }));
+    board.awayTokens = (mirrored.awayTokens || []).map((a) => ({ ...a }));
+    if (mirrored.ball) board.ball = mirrored.ball;
+    board.vectors = mirrored.vectors || [];
+    board.zones = mirrored.zones || [];
+    this.notify('playbookApply');
+    return { mirrored: true, scope: 'board' };
+  }
+
+  toggleActivePlayRolesCard(force = undefined) {
+    this.state.ui.activePlayRolesCardOpen =
+      typeof force === 'boolean' ? force : !this.state.ui.activePlayRolesCardOpen;
+    this.notify('playEditor', false);
+    return this.state.ui.activePlayRolesCardOpen;
+  }
+
+  setPlayAnimPlaying(flag) {
+    const next = Boolean(flag);
+    if (this.state.ui.playAnimPlaying === next) return;
+    this.state.ui.playAnimPlaying = next;
+    this.notify('playEditor', false);
+  }
+
+  togglePlayAnimLoop() {
+    this.state.ui.playAnimLoop = !this.state.ui.playAnimLoop;
+    this.notify('playEditor', false);
+    return this.state.ui.playAnimLoop;
+  }
+
+  togglePlayAnimSpeed() {
+    this.state.ui.playAnimSpeed = this.state.ui.playAnimSpeed === 0.7 ? 1 : 0.7;
+    this.notify('playEditor', false);
+    return this.state.ui.playAnimSpeed;
+  }
+
+  applyAbpSceneTemplate(templateId, { mirrored = false } = {}) {
+    const rawTpl = ABP_SCENE_TEMPLATES.find((t) => t.id === templateId);
+    if (!rawTpl) return null;
+
+    const board = this.getActiveBoard();
+    this.pushHistory();
+
+    const stepLike = mirrored
+      ? mirrorStepHorizontally({
+          ball: rawTpl.ball,
+          roles: rawTpl.home.map((h) => ({ role: 'APOYO_CORTO', ...h })),
+          awayTokens: rawTpl.away,
+        })
+      : {
+          ball: rawTpl.ball,
+          roles: rawTpl.home.map((h) => ({ role: 'APOYO_CORTO', ...h })),
+          awayTokens: rawTpl.away,
+        };
+
+    // Preserve the exact 7 starters currently on the pitch (keeping GK in slot P)
+    const currentTokens = board.homeTokens || [];
+    const currentIds = currentTokens.map((t) => t.playerId).filter(Boolean);
+    const gkId =
+      currentTokens.find((t) => t.slot === 'P' && t.playerId)?.playerId ||
+      currentIds.find((id) => this.getPlayerById(id)?.isGK) ||
+      currentIds[0] ||
+      null;
+    const outfieldPool = currentIds.filter((id) => id !== gkId);
+
+    board.homeTokens = (stepLike.roles || []).map((pos, idx) => ({
+      id: `home_${pos.slot}_${idx}`,
+      team: 'home',
+      slot: pos.slot,
+      playerId: pos.slot === 'P' ? gkId : outfieldPool.shift() || null,
+      x: pos.x,
+      y: pos.y,
+    }));
+    board.awayTokens = (stepLike.awayTokens || []).map((a, idx) => ({
+      id: `riv_${idx + 1}`,
+      team: 'away',
+      slot: a.slot || 'R',
+      number: idx + 1,
+      name: '',
+      x: a.x,
+      y: a.y,
+    }));
+    board.ball = stepLike.ball ? { ...stepLike.ball } : { x: 0.5, y: 0.5 };
+    board.vectors = [];
+    board.zones = [];
+
+    this.state.overlays.activeMoment = rawTpl.phase || 'ABP';
+    this.state.ui.rivalVisible = true;
+    this.state.ui.rivalHidden = false;
+    this.state.ui.activePlaybookId = null;
+    this.state.ui.activeStepIndex = 0;
+    this.state.ui.activePlayAssignments = [];
+    this.state.ui.activePlayMirrored = false;
+    this.state.ui.activePlayRolesCardOpen = false;
+    this.state.ui.playAnimPlaying = false;
+    this.state.ui.activeDrawer = null;
+
+    this.notify('playbookApply');
+    return rawTpl;
   }
 
   _boardToStep(board, label = 'Paso') {
@@ -3634,6 +3776,11 @@ export class SidelineStore {
     this.state.ui.gestureGuideStep = 0;
     this.state.ui.gestureGuideSeen = false;
     this.state.ui.showRailLabels = false;
+    this.state.ui.activePlayMirrored = false;
+    this.state.ui.activePlayRolesCardOpen = false;
+    this.state.ui.playAnimPlaying = false;
+    this.state.ui.playAnimLoop = false;
+    this.state.ui.playAnimSpeed = 1;
     this.state.ui.selectedTokenId = null;
     this.state.ui.selectedTokenTeam = null;
     this.state.match = createInitialMatchDoc();

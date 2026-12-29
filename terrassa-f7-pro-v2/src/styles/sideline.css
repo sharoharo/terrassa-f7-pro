@@ -3746,6 +3746,167 @@ body:has(#play-editor-bar.is-editing:not([hidden])) .layer-toast {
   background: rgba(255, 255, 255, 0.02);
 }
 
+/* ---- v2.14 Additions: Tactical Playback, Mirror, Who-Does-What Roles Card & ABP Scene Presets ---- */
+.play-editor-bar.is-active-play {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 5px;
+}
+.play-editor-bar.is-active-play.has-roles-open {
+  width: min(440px, calc(100% - 10px));
+  white-space: normal;
+}
+.pe-main-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 4px 5px;
+}
+.pe-btn-xs.is-active,
+.pe-btn.is-active {
+  background: var(--amber);
+  color: var(--dark);
+  border-color: transparent;
+}
+.pe-btn-xs.is-playing {
+  background: #22c55e;
+  color: #052e16;
+  border-color: transparent;
+}
+
+.pe-roles-card {
+  width: 100%;
+  max-height: min(34dvh, 210px);
+  overflow-y: auto;
+  padding: 7px 8px;
+  border-radius: 9px;
+  background: rgba(15, 23, 42, 0.86);
+  border: 1px solid rgba(56, 189, 248, 0.34);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  white-space: normal;
+}
+.pe-roles-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.pe-roles-head strong {
+  font-family: var(--font-display);
+  font-size: 13px;
+  font-weight: 800;
+  color: #f8fafc;
+}
+.pe-roles-step {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #7dd3fc;
+}
+.pe-roles-cue {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.32;
+  color: #fde68a;
+  background: rgba(250, 204, 21, 0.08);
+  border-left: 2px solid var(--amber);
+  padding: 3px 6px;
+  border-radius: 4px;
+}
+.pe-roles-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+}
+.pe-role-item {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 6px;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: #f8fafc;
+  text-align: left;
+  min-width: 0;
+}
+.pe-role-item.is-locked {
+  background: rgba(250, 204, 21, 0.16);
+  border-color: rgba(250, 204, 21, 0.65);
+}
+.pe-role-code {
+  flex-shrink: 0;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: rgba(250, 204, 21, 0.92);
+  color: #0f172a;
+  font-family: var(--font-display);
+  font-size: 9.5px;
+  font-weight: 900;
+}
+.pe-role-player {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 11px;
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pe-role-lock {
+  flex-shrink: 0;
+  font-size: 9.5px;
+  color: #94a3b8;
+  max-width: 54px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pe-role-item.is-locked .pe-role-lock {
+  color: #fde047;
+}
+
+.abp-scenes-box {
+  margin: 10px 0 8px;
+  padding: 9px 10px;
+  border-radius: 12px;
+  background: rgba(34, 197, 94, 0.08);
+  border: 1px solid rgba(74, 222, 128, 0.34);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.abp-scenes-title {
+  font-family: var(--font-display);
+  font-size: 11.5px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: #86efac;
+  text-transform: uppercase;
+}
+.abp-scenes-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
+}
+.abp-scene-btn {
+  padding: 6px 6px;
+  font-size: 11px;
+  text-align: center;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@media (max-width: 520px) {
+  .pe-roles-grid { grid-template-columns: 1fr; }
+  .abp-scenes-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .explain-bar { gap: 4px; padding: 5px 6px; }
+  .explain-btn-lg { min-width: 36px; min-height: 40px; padding: 0 7px; font-size: 12.5px; }
+}
+
 
 
 

@@ -86,6 +86,40 @@ function stopPlayAnim() {
     window.clearInterval(playAnimTimer);
     playAnimTimer = null;
   }
+  if (store.state.ui.playAnimPlaying) {
+    store.setPlayAnimPlaying(false);
+  }
+}
+
+function startPlayAnim(playId, { forceLoop = false, fromStart = true } = {}) {
+  const play = store.state.playbook.find((p) => p.id === playId);
+  if (!play || (play.steps?.length || 0) < 2) return false;
+  stopPlayAnim();
+  let idx = fromStart ? 0 : Math.max(0, Math.min(store.state.ui.activeStepIndex || 0, play.steps.length - 1));
+  if (fromStart) {
+    store.applyPlayToActiveBoard(playId, idx);
+  }
+  store.setPlayAnimPlaying(true);
+  const stepMs = store.state.ui.playAnimSpeed === 0.7 ? 2000 : 1400;
+  playAnimTimer = window.setInterval(() => {
+    const livePlay = store.state.playbook.find((p) => p.id === playId);
+    if (!livePlay || !livePlay.steps?.length) {
+      stopPlayAnim();
+      return;
+    }
+    idx += 1;
+    if (idx >= livePlay.steps.length) {
+      if (forceLoop || store.state.ui.playAnimLoop) {
+        idx = 0;
+      } else {
+        stopPlayAnim();
+        toast(`${livePlay.code}: secuencia completada`, { durationMs: 1600 });
+        return;
+      }
+    }
+    store.applyPlayToActiveBoard(playId, idx);
+  }, stepMs);
+  return true;
 }
 
 function showSwUpdateBanner(worker) {
@@ -1199,11 +1233,68 @@ document.addEventListener('click', async (e) => {
     return;
   }
 
-  // Playbook filters, editor, adaptation, clone & seed restore (v2.5)
+  // Playbook filters, editor, adaptation, mirror, playback, role sheet, ABP scenes & seed restore
   if (act.startsWith('play:filter:')) { store.setPlaybookFilter(act.slice(12)); return; }
   if (act === 'play:restoreSeeds') {
     const count = store.restoreSeedPlaybook();
-    toast(`12 ejemplos restaurados (${count} jugadas en biblioteca)`);
+    toast(`18 ejemplos restaurados (${count} jugadas en biblioteca)`);
+    return;
+  }
+  if (act.startsWith('abp:scene:')) {
+    stopPlayAnim();
+    const tpl = store.applyAbpSceneTemplate(act.slice(10));
+    if (tpl) {
+      toast(`Escenario ${tpl.label} listo · dibuja trazos o guarda como jugada`, {
+        durationMs: 3200,
+        undoAction: () => {
+          store.undo();
+          toast('Escenario deshecho');
+        },
+      });
+    }
+    return;
+  }
+  if (act === 'play:mirror') {
+    const res = store.toggleActivePlayMirror();
+    if (res) {
+      toast(res.scope === 'play'
+        ? (res.mirrored ? 'Jugada invertida en espejo (⇄)' : 'Orientación original restaurada')
+        : 'Pizarra invertida en espejo (⇄)'
+      );
+    }
+    return;
+  }
+  if (act === 'play:toggleRolesCard') {
+    store.toggleActivePlayRolesCard();
+    return;
+  }
+  if (act === 'play:toggleAnim') {
+    if (playAnimTimer || store.state.ui.playAnimPlaying) {
+      stopPlayAnim();
+      toast('Reproducción detenida');
+      return;
+    }
+    const activeId = store.state.ui.activePlaybookId || store.state.ui.editingPlayId;
+    if (activeId && startPlayAnim(activeId, { forceLoop: Boolean(store.state.ui.explainMode), fromStart: true })) {
+      const sp = store.state.ui.playAnimSpeed === 0.7 ? '0.7×' : '1×';
+      toast(`Reproduciendo (${sp}${store.state.ui.playAnimLoop || store.state.ui.explainMode ? ' · ∞' : ''})`, { durationMs: 1400 });
+    }
+    return;
+  }
+  if (act === 'play:toggleLoop') {
+    const on = store.togglePlayAnimLoop();
+    toast(on ? 'Bucle activado (∞)' : 'Bucle desactivado');
+    return;
+  }
+  if (act === 'play:toggleSpeed') {
+    const sp = store.togglePlayAnimSpeed();
+    if (playAnimTimer && store.state.ui.activePlaybookId) {
+      startPlayAnim(store.state.ui.activePlaybookId, {
+        forceLoop: Boolean(store.state.ui.explainMode),
+        fromStart: false,
+      });
+    }
+    toast(sp === 0.7 ? 'Velocidad lenta (0.7×)' : 'Velocidad normal (1×)');
     return;
   }
   if (act === 'play:readapt') {
@@ -1226,13 +1317,17 @@ document.addEventListener('click', async (e) => {
     return;
   }
   if (act === 'play:clearActive') {
+    stopPlayAnim();
     store.state.ui.activePlaybookId = null;
     store.state.ui.activeStepIndex = 0;
     store.state.ui.activePlayAssignments = [];
+    store.state.ui.activePlayMirrored = false;
+    store.state.ui.activePlayRolesCardOpen = false;
     store.notify('playEditor', false);
     return;
   }
   if (act.startsWith('play:edit:')) {
+    stopPlayAnim();
     const play = store.startEditingPlay(act.slice(10), 0);
     if (play) toast(`Editando ${play.code} · mueve fichas/trazos y pulsa Guardar paso`);
     return;
@@ -1243,6 +1338,7 @@ document.addEventListener('click', async (e) => {
     return;
   }
   if (act === 'pe:prevStep' || act === 'pe:nextStep') {
+    stopPlayAnim();
     const play = store.state.playbook.find((p) => p.id === store.state.ui.editingPlayId);
     if (!play) return;
     const total = play.steps.length;
@@ -1272,24 +1368,16 @@ document.addEventListener('click', async (e) => {
     return;
   }
   if (act === 'pe:testAnim') {
-    const play = store.state.playbook.find((p) => p.id === store.state.ui.editingPlayId);
-    if (!play || !play.steps?.length) return;
-    stopPlayAnim();
-    let idx = 0;
-    store.applyPlayToActiveBoard(play.id, idx);
-    toast(`Probando ${play.code} (1/${play.steps.length})`, { durationMs: 1300 });
-    playAnimTimer = window.setInterval(() => {
-      idx += 1;
-      if (idx >= play.steps.length) {
-        stopPlayAnim();
-        toast(`${play.code}: fin de prueba`, { durationMs: 1600 });
-        return;
-      }
-      store.applyPlayToActiveBoard(play.id, idx);
-    }, 1400);
+    const pid = store.state.ui.editingPlayId;
+    const play = store.state.playbook.find((p) => p.id === pid);
+    if (!play || (play.steps?.length || 0) < 2) return;
+    if (startPlayAnim(pid, { forceLoop: false, fromStart: true })) {
+      toast(`Probando ${play.code} (1/${play.steps.length})`, { durationMs: 1300 });
+    }
     return;
   }
   if (act === 'pe:done') {
+    stopPlayAnim();
     store.stopEditingPlay();
     toast('Jugada guardada en IndexedDB');
     return;
@@ -1300,20 +1388,10 @@ document.addEventListener('click', async (e) => {
     const playId = act.slice(13);
     const play = store.state.playbook.find((p) => p.id === playId);
     if (!play || !play.steps?.length) return;
-    stopPlayAnim();
     store.setDrawer(null);
-    let idx = 0;
-    store.applyPlayToActiveBoard(playId, idx);
-    toast(`Reproduciendo ${play.code} (1/${play.steps.length})`, { durationMs: 1300 });
-    playAnimTimer = window.setInterval(() => {
-      idx += 1;
-      if (idx >= play.steps.length) {
-        stopPlayAnim();
-        toast(`${play.code}: secuencia completada`, { durationMs: 1800 });
-        return;
-      }
-      store.applyPlayToActiveBoard(playId, idx);
-    }, 1400);
+    if (startPlayAnim(playId, { forceLoop: false, fromStart: true })) {
+      toast(`Reproduciendo ${play.code} (1/${play.steps.length})`, { durationMs: 1300 });
+    }
     return;
   }
   if (act.startsWith('play:apply:')) {

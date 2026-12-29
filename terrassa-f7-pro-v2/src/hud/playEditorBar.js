@@ -40,6 +40,7 @@ export function renderPlayEditorBar(container, store) {
         <span class="pe-step-num">${idx + 1}/${total}</span>
         <button type="button" class="pe-btn-xs" data-action="pe:nextStep" ${total > 1 ? '' : 'disabled'} title="Paso siguiente" aria-label="Paso siguiente">${icon('next', 'hud-ico-xs')}</button>
       </div>
+      <button type="button" class="pe-btn-xs ${state.ui.activePlayMirrored ? 'is-active' : ''}" data-action="play:mirror" title="Espejo izquierda ↔ derecha" aria-label="Espejo">${icon('flip', 'hud-ico-xs')}</button>
       <button type="button" class="pe-btn is-save" data-action="pe:saveStep" title="Guardar estado actual del campo en este paso" aria-label="Guardar paso">${icon('save', 'hud-ico-xs')}<span class="pe-lbl-hide-xs">Guardar</span></button>
       <button type="button" class="pe-btn" data-action="pe:addStep" title="Añadir nuevo fotograma a partir del campo actual" aria-label="Añadir paso">${icon('plus', 'hud-ico-xs')}<span class="pe-lbl-hide-xs">Paso</span></button>
       ${total > 1 ? `<button type="button" class="pe-btn is-danger" data-action="pe:delStep" title="Eliminar este paso" aria-label="Eliminar paso">${icon('minus', 'hud-ico-xs')}</button>` : ''}
@@ -69,7 +70,7 @@ export function renderPlayEditorBar(container, store) {
     return;
   }
 
-  // 3) Active loaded play briefing strip with 1-tap Re-adapt to current 7 starters
+  // 3) Active loaded play briefing strip with Playback (Play/Loop/Speed), Mirror, Who-does-what Roles Card & Re-adapt
   if (state.ui.activePlaybookId) {
     const play = state.playbook.find((p) => p.id === state.ui.activePlaybookId);
     if (!play) {
@@ -79,15 +80,66 @@ export function renderPlayEditorBar(container, store) {
     }
     const total = play.steps?.length || 1;
     const idx = Math.max(0, Math.min(state.ui.activeStepIndex || 0, total - 1));
+    const isPlaying = Boolean(state.ui.playAnimPlaying);
+    const isLoop = Boolean(state.ui.playAnimLoop);
+    const speed = state.ui.playAnimSpeed === 0.7 ? 0.7 : 1;
+    const isMirrored = Boolean(state.ui.activePlayMirrored);
+    const rolesOpen = Boolean(state.ui.activePlayRolesCardOpen);
+    const assignments = state.ui.activePlayAssignments || [];
+    const stepLabel = play.steps?.[idx]?.label || '';
+
+    const rolesSheetHtml = rolesOpen
+      ? `
+        <div class="pe-roles-card" role="region" aria-label="Quién hace qué en esta jugada">
+          <div class="pe-roles-head">
+            <strong>${escapeHtml(play.title)}</strong>
+            ${stepLabel ? `<span class="pe-roles-step">${escapeHtml(stepLabel)}</span>` : ''}
+          </div>
+          ${play.notes ? `<p class="pe-roles-cue">${escapeHtml(play.notes)}</p>` : ''}
+          <div class="pe-roles-grid">
+            ${assignments
+              .map(
+                (a) => `
+                <button
+                  type="button"
+                  class="pe-role-item ${a.locked ? 'is-locked' : ''}"
+                  data-action="play:toggleLock:${play.id}:${a.role}:${a.playerId || ''}"
+                  title="${a.locked ? 'Rol fijado (toca para soltar)' : 'Toca para fijar a este jugador en este rol'}"
+                >
+                  <span class="pe-role-code">${escapeHtml(a.roleShort)}</span>
+                  <span class="pe-role-player">${a.dorsal ? `#${a.dorsal} ` : ''}${escapeHtml(a.playerName || 'Libre')}</span>
+                  <span class="pe-role-lock">${a.locked ? '🔒' : escapeHtml(a.reason || '')}</span>
+                </button>
+              `
+              )
+              .join('')}
+          </div>
+        </div>
+      `
+      : '';
+
     container.hidden = false;
-    container.className = 'play-editor-bar is-active-play';
+    container.className = `play-editor-bar is-active-play ${rolesOpen ? 'has-roles-open' : ''}`;
     container.innerHTML = `
-      <strong class="pe-code">${escapeHtml(play.code)}</strong>
-      <span class="pe-step-num">${idx + 1}/${total}</span>
-      ${total > 1 ? `<button type="button" class="pe-btn-xs" data-action="step:prev" title="Paso anterior" aria-label="Paso anterior">${icon('prev', 'hud-ico-xs')}</button><button type="button" class="pe-btn-xs" data-action="step:next" title="Paso siguiente" aria-label="Paso siguiente">${icon('next', 'hud-ico-xs')}</button>` : ''}
-      <button type="button" class="pe-btn is-adapt ico-inline" data-action="play:readapt" title="Re-asignar roles automáticamente a los 7 titulares en el campo" aria-label="Adaptar 7">${icon('refresh', 'hud-ico-xs')}<span>7</span></button>
-      <button type="button" class="pe-btn-xs" data-action="play:edit:${play.id}" title="Editar jugada" aria-label="Editar jugada">${icon('edit', 'hud-ico-xs')}</button>
-      <button type="button" class="pe-btn-xs" data-action="play:clearActive" title="Ocultar barra" aria-label="Ocultar barra">${icon('close', 'hud-ico-xs')}</button>
+      <div class="pe-main-row">
+        <strong class="pe-code">${escapeHtml(play.code)}</strong>
+        <span class="pe-step-num">${idx + 1}/${total}</span>
+        ${
+          total > 1
+            ? `<button type="button" class="pe-btn-xs" data-action="step:prev" title="Paso anterior" aria-label="Paso anterior">${icon('prev', 'hud-ico-xs')}</button>
+               <button type="button" class="pe-btn-xs ${isPlaying ? 'is-active is-playing' : ''}" data-action="play:toggleAnim" title="${isPlaying ? 'Detener reproducción' : 'Reproducir secuencia'}" aria-label="${isPlaying ? 'Detener' : 'Reproducir'}">${icon(isPlaying ? 'stop' : 'play', 'hud-ico-xs')}</button>
+               <button type="button" class="pe-btn-xs" data-action="step:next" title="Paso siguiente" aria-label="Paso siguiente">${icon('next', 'hud-ico-xs')}</button>
+               <button type="button" class="pe-btn-xs ${isLoop ? 'is-active' : ''}" data-action="play:toggleLoop" title="Reproducción en bucle (∞)" aria-label="Bucle">∞</button>
+               <button type="button" class="pe-btn-xs ${speed === 0.7 ? 'is-active' : ''}" data-action="play:toggleSpeed" title="Velocidad de animación (${speed}×)" aria-label="Velocidad">${speed}×</button>`
+            : ''
+        }
+        <button type="button" class="pe-btn-xs ${isMirrored ? 'is-active' : ''}" data-action="play:mirror" title="Espejo izquierda ↔ derecha${isMirrored ? ' (activo)' : ''}" aria-label="Espejo">${icon('flip', 'hud-ico-xs')}</button>
+        <button type="button" class="pe-btn ${rolesOpen ? 'is-active' : ''} ico-inline" data-action="play:toggleRolesCard" title="Quién hace qué (roles y señal)" aria-label="Ver roles">${icon('squad', 'hud-ico-2xs')}<span>Roles</span></button>
+        <button type="button" class="pe-btn is-adapt ico-inline" data-action="play:readapt" title="Re-asignar roles automáticamente a los 7 titulares en el campo" aria-label="Adaptar 7">${icon('refresh', 'hud-ico-xs')}<span>7</span></button>
+        <button type="button" class="pe-btn-xs" data-action="play:edit:${play.id}" title="Editar jugada" aria-label="Editar jugada">${icon('edit', 'hud-ico-xs')}</button>
+        <button type="button" class="pe-btn-xs" data-action="play:clearActive" title="Ocultar barra" aria-label="Ocultar barra">${icon('close', 'hud-ico-xs')}</button>
+      </div>
+      ${rolesSheetHtml}
     `;
     return;
   }

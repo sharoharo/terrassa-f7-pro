@@ -51,7 +51,7 @@ test('v2.6: rankPlaysForRival prioriza jugadas por esquema, bloque y etiquetas d
     threats: [{ pieceId: 'riv_7', zone: 'Centro', tags: ['Velocidad', 'Gol'] }],
   });
 
-  assert.equal(ranked.length, 12);
+  assert.equal(ranked.length, 18);
   assert.ok(ranked[0].matchesRival);
   assert.ok(ranked[0].score >= 6, `Esperaba score alto vs 2-2-2 alto + Velocidad/Gol, obtuve ${ranked[0].score}`);
   assert.ok(ranked[0].matchReasons.some((r) => r.includes('2-2-2')));

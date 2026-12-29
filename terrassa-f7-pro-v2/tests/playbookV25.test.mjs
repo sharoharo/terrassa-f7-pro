@@ -26,9 +26,9 @@ function createMemoryStorage() {
   };
 }
 
-test('v2.5: biblioteca semilla incluye 12 jugadas multi-paso cubriendo las 6 fases', () => {
+test('v2.5: biblioteca semilla incluye 18 jugadas multi-paso cubriendo las 6 fases', () => {
   const seeds = createSeedPlaybook();
-  assert.equal(seeds.length, 12);
+  assert.equal(seeds.length, 18);
   const phases = new Set(seeds.map((p) => p.phase));
   ['ABP', 'SAL', 'ATA', 'T-OF', 'DEF', 'T-DF'].forEach((ph) => {
     assert.ok(phases.has(ph), `falta fase ${ph}`);
@@ -64,7 +64,7 @@ test('v2.5: resolvePlayToLineup adapta roles usando skills reales y explica moti
 test('v2.5: editor multi-paso guarda, añade, elimina pasos, clona y restaura ejemplos sin perder propias', async () => {
   const store = new SidelineStore(createMemoryStorage());
   await store.hydrate();
-  assert.equal(store.state.playbook.length, 12);
+  assert.equal(store.state.playbook.length, 18);
 
   const custom = store.saveCurrentBoardAsPlay({ code: 'PROP-01', title: 'Mi salida', phase: 'SAL', notes: 'Prueba' });
   store.startEditingPlay(custom.id, 0);
@@ -94,7 +94,7 @@ test('v2.5: editor multi-paso guarda, añade, elimina pasos, clona y restaura ej
 test('v2.5: mergeMissingSeedPlays conserva ediciones previas y añade los nuevos ejemplos', () => {
   const editedOld = [{ id: 'play_abp_cor_01', code: 'CUSTOM-EDIT', title: 'Editada', phase: 'ABP', steps: [{ roles: [] }] }];
   const merged = mergeMissingSeedPlays(editedOld);
-  assert.equal(merged.length, 12);
+  assert.equal(merged.length, 18);
   assert.equal(merged.find((p) => p.id === 'play_abp_cor_01').title, 'Editada');
 });
 

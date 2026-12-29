@@ -171,6 +171,9 @@ function renderExplainBottomBar(container, store) {
     `
     : '';
 
+  const isPlaying = Boolean(state.ui.playAnimPlaying);
+  const isMirrored = Boolean(state.ui.activePlayMirrored);
+
   container.innerHTML = `
     <div class="explain-dock-wrap">
       ${notesDrawer}
@@ -183,6 +186,14 @@ function renderExplainBottomBar(container, store) {
           ${icon('prev', 'hud-ico')}
         </button>
 
+        ${
+          hasSteps
+            ? `<button type="button" class="explain-btn-lg ${isPlaying ? 'is-active' : ''}" data-action="play:toggleAnim" title="${isPlaying ? 'Detener secuencia' : 'Reproducir secuencia en bucle'}" aria-label="${isPlaying ? 'Detener' : 'Reproducir'}">
+                 ${icon(isPlaying ? 'stop' : 'play', 'hud-ico')}
+               </button>`
+            : ''
+        }
+
         <div class="explain-step-indicator" aria-live="polite">
           <strong>${escapeHtml(stepBadge)}</strong>
           ${stepInfo?.step?.label ? `<span>${escapeHtml(stepInfo.step.label)}</span>` : ''}
@@ -190,6 +201,10 @@ function renderExplainBottomBar(container, store) {
 
         <button type="button" class="explain-btn-lg" data-action="step:next" ${hasSteps ? '' : 'disabled'} title="Paso siguiente" aria-label="Paso siguiente">
           ${icon('next', 'hud-ico')}
+        </button>
+
+        <button type="button" class="explain-btn-lg ${isMirrored ? 'is-active' : ''}" data-action="play:mirror" title="Espejo izquierda ↔ derecha" aria-label="Espejo">
+          ${icon('flip', 'hud-ico')}
         </button>
 
         <button type="button" class="explain-btn-lg ${locked ? 'is-locked-on' : 'is-unlocked'}" data-action="explain:toggleLock" title="${locked ? 'Desbloquear arrastre' : 'Bloquear arrastre'}" aria-label="${locked ? 'Desbloquear táctil' : 'Bloquear táctil'}">

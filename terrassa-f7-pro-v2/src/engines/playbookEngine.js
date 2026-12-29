@@ -94,16 +94,67 @@ export const SEED_RIVAL_META = {
   play_abp_cor_01: { vsFormations: ['3-3', '3-2-1'], vsBlocks: ['low', 'mid'], vsTags: ['ABP'], rivalTip: 'Atrae marcas del bloque bajo/medio hacia la esquina y libera el primer palo.' },
   play_abp_cor_02: { vsFormations: ['2-3-1', '2-2-2'], vsBlocks: ['low', 'mid'], vsTags: ['ABP'], rivalTip: 'Bloqueo interior que rompe defensa zonal con dos atacantes rivales altos.' },
   play_abp_fal_01: { vsFormations: ['3-2-1', '3-3', '2-3-1'], vsBlocks: ['low', 'mid'], vsTags: ['Gol'], rivalTip: 'Desplaza la barrera y abre línea limpia de disparo.' },
+  play_abp_cen_01: { vsFormations: ['3-3', '2-3-1', '2-2-2'], vsBlocks: ['high', 'mid'], vsTags: ['Velocidad'], rivalTip: 'Sorprende en el pitido inicial ganando la espalda del lateral contrario.' },
+  play_abp_ban_01: { vsFormations: ['3-3', '3-2-1', '2-3-1'], vsBlocks: ['mid', 'low'], vsTags: ['1v1', 'ABP'], rivalTip: 'Convierte un saque de banda en zona alta en centro limpio al segundo palo.' },
+  play_abp_fal_02: { vsFormations: ['3-3', '2-3-1', '3-2-1'], vsBlocks: ['low', 'mid'], vsTags: ['ABP', 'Gol'], rivalTip: 'Pantalla en punto de penalti que descoordina marcas zonales e individuales.' },
   play_sal_pre_01: { vsFormations: ['2-2-2', '2-3-1'], vsBlocks: ['high'], vsTags: ['Velocidad'], rivalTip: 'Salta la presión alta encontrando al tercer hombre libre por dentro.' },
   play_sal_por_02: { vsFormations: ['3-2-1', '3-3'], vsBlocks: ['mid', 'high'], vsTags: ['1v1'], rivalTip: 'Obliga a abrir su bloque interior y libera el carril de banda.' },
+  play_sal_pue_03: { vsFormations: ['2-2-2', '2-3-1', '3-3'], vsBlocks: ['high'], vsTags: ['Velocidad', '1v1'], rivalTip: 'Usa al portero como 7.º hombre para generar superioridad y salir al lado débil.' },
   play_ata_ban_01: { vsFormations: ['3-3', '2-2-2'], vsBlocks: ['low', 'mid'], vsTags: ['1v1'], rivalTip: 'Castiga bandas poco ayudadas creando 2×1 contra su lateral.' },
   play_ata_int_02: { vsFormations: ['3-2-1', '2-3-1'], vsBlocks: ['mid', 'low'], vsTags: ['Velocidad', '1v1'], rivalTip: 'Vuelca al lado débil cuando basculan en exceso hacia el balón.' },
   play_tof_con_01: { vsFormations: ['2-2-2', '2-3-1'], vsBlocks: ['high'], vsTags: ['Velocidad', 'Gol'], rivalTip: 'Ataca la espalda de sus 2 defensas cuando presionan arriba.' },
   play_tof_rob_02: { vsFormations: ['2-3-1', '3-3'], vsBlocks: ['high', 'mid'], vsTags: ['Velocidad'], rivalTip: 'Explota el hueco tras pérdida interior de su mediapunta.' },
   play_def_pre_02: { vsFormations: ['3-3', '3-2-1'], vsBlocks: ['mid', 'low'], vsTags: ['1v1'], rivalTip: 'Orienta la salida corta rival hacia la banda para robar 2×1.' },
   play_def_blo_03: { vsFormations: ['2-2-2', '2-3-1'], vsBlocks: ['mid', 'high'], vsTags: ['Gol', 'Velocidad'], rivalTip: 'Blinda el carril central frente a doble punta o finalizador peligroso.' },
+  play_def_cor_01: { vsFormations: ['3-3', '2-3-1', '3-2-1', '2-2-2'], vsBlocks: ['low', 'mid', 'high'], vsTags: ['ABP', 'Gol'], rivalTip: 'Defensa mixta de córner rival protegiendo primer palo, zona y salida rápida.' },
+  play_def_ult_04: { vsFormations: ['2-2-2', '2-3-1', '3-3'], vsBlocks: ['high', 'mid'], vsTags: ['Gol', 'Velocidad'], rivalTip: 'Asegura ventajas cortas en los últimos minutos cerrando carriles interiores.' },
   play_tdf_rep_01: { vsFormations: ['2-3-1', '2-2-2'], vsBlocks: ['high', 'mid'], vsTags: ['Velocidad', 'Gol'], rivalTip: 'Frena contras rápidas de su punta peligroso con acoso y repliegue.' },
 };
+
+function mirrorY(y) {
+  return Math.round((1 - Math.max(0, Math.min(1, Number(y) || 0.5))) * 1000) / 1000;
+}
+
+/**
+ * Invierte horizontalmente (Izquierda <-> Derecha, y -> 1 - y) un paso completo de jugada:
+ * fichas locales, rivales, balón, flechas (rectas, curvas, freehand) y zonas tácticas.
+ */
+export function mirrorStepHorizontally(step) {
+  if (!step || typeof step !== 'object') return step;
+  const swapSlotSide = (slot) => {
+    if (slot === 'DD') return 'DI';
+    if (slot === 'DI') return 'DD';
+    if (slot === 'ED') return 'EI';
+    if (slot === 'EI') return 'ED';
+    return slot;
+  };
+  return {
+    ...step,
+    ball: step.ball ? { ...step.ball, y: mirrorY(step.ball.y) } : undefined,
+    roles: Array.isArray(step.roles)
+      ? step.roles.map((r) => ({ ...r, slot: swapSlotSide(r.slot), y: mirrorY(r.y) }))
+      : step.roles,
+    awayTokens: Array.isArray(step.awayTokens)
+      ? step.awayTokens.map((a) => ({ ...a, slot: swapSlotSide(a.slot), y: mirrorY(a.y) }))
+      : step.awayTokens,
+    vectors: Array.isArray(step.vectors)
+      ? step.vectors.map((v) => ({
+          ...v,
+          start: v.start ? { ...v.start, y: mirrorY(v.start.y) } : undefined,
+          control: v.control ? { ...v.control, y: mirrorY(v.control.y) } : null,
+          end: v.end ? { ...v.end, y: mirrorY(v.end.y) } : undefined,
+          points: Array.isArray(v.points) ? v.points.map((pt) => ({ ...pt, y: mirrorY(pt.y) })) : null,
+        }))
+      : step.vectors,
+    zones: Array.isArray(step.zones)
+      ? step.zones.map((z) => {
+          const ny0 = mirrorY(z.y1);
+          const ny1 = mirrorY(z.y0);
+          return { ...z, y0: Math.min(ny0, ny1), y1: Math.max(ny0, ny1) };
+        })
+      : step.zones,
+  };
+}
 
 /**
  * Puntúa y ordena las jugadas de la biblioteca según el rival actual
@@ -158,8 +209,9 @@ export function rankPlaysForRival(playbook = [], rival = {}) {
  * - Si un jugador bloqueado no está en el campo, emite un aviso y rellena el rol por algoritmo.
  * - Devuelve asignaciones con `reason` explicable, `locked`, fichas, vectores, zonas y avisos.
  */
-export function resolvePlayToLineup(play, activeStarters, players, matrix = {}, lockedRoles = null) {
-  const step = play?.steps?.[0] || play;
+export function resolvePlayToLineup(play, activeStarters, players, matrix = {}, lockedRoles = null, { mirrored = false } = {}) {
+  const rawStep = play?.steps?.[0] || play;
+  const step = mirrored ? mirrorStepHorizontally(rawStep) : rawStep;
   const roleDefs = step?.roles || [];
   const starterPlayers = (activeStarters || [])
     .map((id) => players.find((p) => p.id === id))
@@ -1083,5 +1135,615 @@ export function createSeedPlaybook(teamId = DEFAULT_TEAM_ID) {
         },
       ],
     }),
+
+    // ================= NUEVAS JUGADAS ENSAYADAS F7 v2.14 (+6 => 18) =================
+    make({
+      id: 'play_abp_cen_01',
+      code: 'ABP-CEN-01-SAQ',
+      title: 'Saque de centro ensayado (atrás + diagonal)',
+      phase: 'ABP',
+      sub: 'SAQ-CEN',
+      favorite: true,
+      tags: ['ABP', 'SAQUE-CENTRO'],
+      notes: 'Señal "Uno": el punta toca atrás al central; el extremo arranca por fuera en diagonal y el DC fija a los centrales rivales.',
+      steps: [
+        {
+          label: 'Toque atrás + arranque extremos',
+          ball: { x: 0.50, y: 0.50 },
+          zones: [{ x0: 0.72, y0: 0.68, x1: 0.90, y1: 0.94, color: '#22c55e', label: 'ESPALDA', shape: 'ellipse' }],
+          roles: [
+            { role: 'CIERRE',       slot: 'P',  x: 0.10, y: 0.50 },
+            { role: 'COBERTURA',    slot: 'DI', x: 0.30, y: 0.30 },
+            { role: 'SALIDA_BASE',  slot: 'C',  x: 0.34, y: 0.50 },
+            { role: 'RECHACE',      slot: 'DD', x: 0.30, y: 0.70 },
+            { role: 'APOYO_CORTO',  slot: 'EI', x: 0.48, y: 0.18 },
+            { role: 'RUPTURA',      slot: 'ED', x: 0.48, y: 0.84 },
+            { role: 'LANZADOR_ABP', slot: 'DC', x: 0.50, y: 0.50 },
+          ],
+          awayTokens: [
+            { slot: 'P',  x: 0.94, y: 0.50 }, { slot: 'DD', x: 0.74, y: 0.32 },
+            { slot: 'DI', x: 0.74, y: 0.68 }, { slot: 'C',  x: 0.66, y: 0.50 },
+            { slot: 'EI', x: 0.58, y: 0.22 }, { slot: 'ED', x: 0.58, y: 0.78 },
+            { slot: 'DC', x: 0.56, y: 0.50 },
+          ],
+          vectors: [
+            { type: 'line',   start: { x: 0.50, y: 0.50 }, end: { x: 0.35, y: 0.50 }, color: '#facc15', width: 3.4 },
+            { type: 'dashed', start: { x: 0.48, y: 0.84 }, end: { x: 0.78, y: 0.82 }, color: '#22c55e', width: 3.2 },
+            { type: 'dashed', start: { x: 0.50, y: 0.50 }, end: { x: 0.72, y: 0.44 }, color: '#ffffff', width: 2.8 },
+          ],
+        },
+        {
+          label: 'Envío tenso en diagonal al espacio',
+          ball: { x: 0.36, y: 0.50 },
+          zones: [{ x0: 0.76, y0: 0.38, x1: 0.92, y1: 0.62, color: '#facc15', label: 'REMATE', shape: 'rect' }],
+          roles: [
+            { role: 'CIERRE',       slot: 'P',  x: 0.12, y: 0.50 },
+            { role: 'COBERTURA',    slot: 'DI', x: 0.36, y: 0.28 },
+            { role: 'SALIDA_BASE',  slot: 'C',  x: 0.38, y: 0.50 },
+            { role: 'RECHACE',      slot: 'DD', x: 0.44, y: 0.72 },
+            { role: 'APOYO_CORTO',  slot: 'EI', x: 0.66, y: 0.24 },
+            { role: 'RUPTURA',      slot: 'ED', x: 0.76, y: 0.84 },
+            { role: 'LANZADOR_ABP', slot: 'DC', x: 0.72, y: 0.46 },
+          ],
+          awayTokens: [
+            { slot: 'P',  x: 0.94, y: 0.50 }, { slot: 'DD', x: 0.76, y: 0.34 },
+            { slot: 'DI', x: 0.74, y: 0.66 }, { slot: 'C',  x: 0.62, y: 0.52 },
+            { slot: 'EI', x: 0.54, y: 0.26 }, { slot: 'ED', x: 0.58, y: 0.74 },
+            { slot: 'DC', x: 0.46, y: 0.50 },
+          ],
+          vectors: [
+            { type: 'curve', start: { x: 0.38, y: 0.50 }, control: { x: 0.58, y: 0.74 }, end: { x: 0.80, y: 0.82 }, color: '#facc15', width: 3.6 },
+            { type: 'dashed', start: { x: 0.72, y: 0.46 }, end: { x: 0.84, y: 0.54 }, color: '#22c55e', width: 3.0 },
+          ],
+        },
+        {
+          label: 'Centro atrás al primer palo o 2.º',
+          ball: { x: 0.82, y: 0.82 },
+          zones: [],
+          roles: [
+            { role: 'CIERRE',       slot: 'P',  x: 0.14, y: 0.50 },
+            { role: 'COBERTURA',    slot: 'DI', x: 0.46, y: 0.34 },
+            { role: 'SALIDA_BASE',  slot: 'C',  x: 0.54, y: 0.52 },
+            { role: 'RECHACE',      slot: 'DD', x: 0.66, y: 0.70 },
+            { role: 'APOYO_CORTO',  slot: 'EI', x: 0.84, y: 0.34 },
+            { role: 'RUPTURA',      slot: 'ED', x: 0.83, y: 0.83 },
+            { role: 'LANZADOR_ABP', slot: 'DC', x: 0.86, y: 0.54 },
+          ],
+          awayTokens: [
+            { slot: 'P',  x: 0.94, y: 0.54 }, { slot: 'DD', x: 0.84, y: 0.40 },
+            { slot: 'DI', x: 0.82, y: 0.72 }, { slot: 'C',  x: 0.74, y: 0.56 },
+            { slot: 'EI', x: 0.62, y: 0.30 }, { slot: 'ED', x: 0.68, y: 0.76 },
+            { slot: 'DC', x: 0.54, y: 0.48 },
+          ],
+          vectors: [
+            { type: 'line', start: { x: 0.83, y: 0.82 }, end: { x: 0.86, y: 0.54 }, color: '#facc15', width: 3.4 },
+            { type: 'line', start: { x: 0.86, y: 0.54 }, end: { x: 0.96, y: 0.48 }, color: '#22c55e', width: 3.6 },
+          ],
+        },
+      ],
+    }),
+
+    make({
+      id: 'play_abp_ban_01',
+      code: 'ABP-BAN-01-LAR',
+      title: 'Saque de banda ofensivo (pared + 2.º palo)',
+      phase: 'ABP',
+      sub: 'SAQ-BAN',
+      favorite: true,
+      tags: ['ABP', 'BANDA'],
+      notes: 'El delantero viene a recibir de cara (sin fuera de juego en banda), devuelve al sacador y el extremo contrario entra libre al 2.º palo.',
+      steps: [
+        {
+          label: 'Apoyo de cara + desmarque profundo',
+          ball: { x: 0.72, y: 0.98 },
+          zones: [{ x0: 0.78, y0: 0.24, x1: 0.94, y1: 0.54, color: '#22c55e', label: '2.º PALO', shape: 'ellipse' }],
+          roles: [
+            { role: 'CIERRE',       slot: 'P',  x: 0.14, y: 0.50 },
+            { role: 'COBERTURA',    slot: 'DI', x: 0.46, y: 0.34 },
+            { role: 'RECHACE',      slot: 'C',  x: 0.62, y: 0.56 },
+            { role: 'LANZADOR_ABP', slot: 'DD', x: 0.72, y: 0.96 },
+            { role: 'APOYO_CORTO',  slot: 'ED', x: 0.78, y: 0.82 },
+            { role: 'REMATE_1P',    slot: 'DC', x: 0.84, y: 0.64 },
+            { role: 'REMATE_2P',    slot: 'EI', x: 0.76, y: 0.28 },
+          ],
+          awayTokens: [
+            { slot: 'P',  x: 0.94, y: 0.52 }, { slot: 'DI', x: 0.82, y: 0.76 },
+            { slot: 'DD', x: 0.84, y: 0.56 }, { slot: 'C',  x: 0.72, y: 0.68 },
+            { slot: 'ED', x: 0.74, y: 0.86 }, { slot: 'EI', x: 0.70, y: 0.36 },
+            { slot: 'DC', x: 0.52, y: 0.48 },
+          ],
+          vectors: [
+            { type: 'line',   start: { x: 0.72, y: 0.96 }, end: { x: 0.78, y: 0.82 }, color: '#facc15', width: 3.4 },
+            { type: 'dashed', start: { x: 0.72, y: 0.96 }, end: { x: 0.82, y: 0.92 }, color: '#38bdf8', width: 3.0 },
+            { type: 'dashed', start: { x: 0.76, y: 0.28 }, end: { x: 0.88, y: 0.40 }, color: '#22c55e', width: 3.2 },
+          ],
+        },
+        {
+          label: 'Devolución de cara al sacador en carrera',
+          ball: { x: 0.78, y: 0.82 },
+          zones: [],
+          roles: [
+            { role: 'CIERRE',       slot: 'P',  x: 0.14, y: 0.50 },
+            { role: 'COBERTURA',    slot: 'DI', x: 0.48, y: 0.36 },
+            { role: 'RECHACE',      slot: 'C',  x: 0.66, y: 0.54 },
+            { role: 'LANZADOR_ABP', slot: 'DD', x: 0.82, y: 0.92 },
+            { role: 'APOYO_CORTO',  slot: 'ED', x: 0.77, y: 0.80 },
+            { role: 'REMATE_1P',    slot: 'DC', x: 0.88, y: 0.62 },
+            { role: 'REMATE_2P',    slot: 'EI', x: 0.84, y: 0.36 },
+          ],
+          awayTokens: [
+            { slot: 'P',  x: 0.94, y: 0.54 }, { slot: 'DI', x: 0.84, y: 0.78 },
+            { slot: 'DD', x: 0.86, y: 0.58 }, { slot: 'C',  x: 0.76, y: 0.68 },
+            { slot: 'ED', x: 0.76, y: 0.84 }, { slot: 'EI', x: 0.78, y: 0.42 },
+            { slot: 'DC', x: 0.54, y: 0.48 },
+          ],
+          vectors: [
+            { type: 'line',  start: { x: 0.77, y: 0.80 }, end: { x: 0.82, y: 0.91 }, color: '#facc15', width: 3.4 },
+            { type: 'curve', start: { x: 0.82, y: 0.92 }, control: { x: 0.92, y: 0.66 }, end: { x: 0.89, y: 0.40 }, color: '#22c55e', width: 3.6 },
+          ],
+        },
+        {
+          label: 'Centro tenso al 2.º palo y rechace frontal',
+          ball: { x: 0.89, y: 0.40 },
+          zones: [],
+          roles: [
+            { role: 'CIERRE',       slot: 'P',  x: 0.16, y: 0.50 },
+            { role: 'COBERTURA',    slot: 'DI', x: 0.50, y: 0.38 },
+            { role: 'RECHACE',      slot: 'C',  x: 0.72, y: 0.54 },
+            { role: 'LANZADOR_ABP', slot: 'DD', x: 0.86, y: 0.90 },
+            { role: 'APOYO_CORTO',  slot: 'ED', x: 0.78, y: 0.74 },
+            { role: 'REMATE_1P',    slot: 'DC', x: 0.90, y: 0.60 },
+            { role: 'REMATE_2P',    slot: 'EI', x: 0.89, y: 0.40 },
+          ],
+          awayTokens: [
+            { slot: 'P',  x: 0.94, y: 0.48 }, { slot: 'DI', x: 0.88, y: 0.72 },
+            { slot: 'DD', x: 0.88, y: 0.56 }, { slot: 'C',  x: 0.80, y: 0.64 },
+            { slot: 'ED', x: 0.82, y: 0.84 }, { slot: 'EI', x: 0.84, y: 0.46 },
+            { slot: 'DC', x: 0.56, y: 0.50 },
+          ],
+          vectors: [
+            { type: 'line', start: { x: 0.89, y: 0.40 }, end: { x: 0.97, y: 0.48 }, color: '#22c55e', width: 3.6 },
+          ],
+        },
+      ],
+    }),
+
+    make({
+      id: 'play_abp_fal_02',
+      code: 'ABP-FAL-02-LAT',
+      title: 'Falta lateral con pantalla + doble remate',
+      phase: 'ABP',
+      sub: 'FAL-LAT',
+      favorite: false,
+      tags: ['ABP', 'FALTA'],
+      notes: 'Señal "Pantalla": bloqueo en punto de penalti para liberar el desmarque al primer palo mientras el segundo palo cierra cualquier desvío.',
+      steps: [
+        {
+          label: 'Colocación inicial y pantalla interior',
+          ball: { x: 0.80, y: 0.90 },
+          zones: [{ x0: 0.84, y0: 0.36, x1: 0.95, y1: 0.66, color: '#facc15', label: 'ZONA REMATE', shape: 'rect' }],
+          roles: [
+            { role: 'CIERRE',       slot: 'P',  x: 0.14, y: 0.50 },
+            { role: 'COBERTURA',    slot: 'DI', x: 0.52, y: 0.44 },
+            { role: 'RECHACE',      slot: 'C',  x: 0.70, y: 0.54 },
+            { role: 'LANZADOR_ABP', slot: 'DD', x: 0.80, y: 0.90 },
+            { role: 'BLOQUEO',      slot: 'ED', x: 0.82, y: 0.56 },
+            { role: 'REMATE_1P',    slot: 'DC', x: 0.79, y: 0.64 },
+            { role: 'REMATE_2P',    slot: 'EI', x: 0.80, y: 0.36 },
+          ],
+          awayTokens: [
+            { slot: 'P',  x: 0.95, y: 0.48 }, { slot: 'ED', x: 0.83, y: 0.80 },
+            { slot: 'DI', x: 0.86, y: 0.64 }, { slot: 'C',  x: 0.86, y: 0.52 },
+            { slot: 'DD', x: 0.86, y: 0.40 }, { slot: 'EI', x: 0.74, y: 0.48 },
+            { slot: 'DC', x: 0.56, y: 0.52 },
+          ],
+          vectors: [
+            { type: 'dashed', start: { x: 0.79, y: 0.64 }, end: { x: 0.90, y: 0.58 }, color: '#22c55e', width: 3.2 },
+            { type: 'dashed', start: { x: 0.80, y: 0.36 }, end: { x: 0.90, y: 0.40 }, color: '#38bdf8', width: 3.0 },
+            { type: 'curve',  start: { x: 0.80, y: 0.90 }, control: { x: 0.88, y: 0.74 }, end: { x: 0.90, y: 0.56 }, color: '#facc15', width: 3.6 },
+          ],
+        },
+        {
+          label: 'Centro cerrado entre portero y defensa',
+          ball: { x: 0.90, y: 0.56 },
+          zones: [],
+          roles: [
+            { role: 'CIERRE',       slot: 'P',  x: 0.14, y: 0.50 },
+            { role: 'COBERTURA',    slot: 'DI', x: 0.54, y: 0.46 },
+            { role: 'RECHACE',      slot: 'C',  x: 0.74, y: 0.54 },
+            { role: 'LANZADOR_ABP', slot: 'DD', x: 0.81, y: 0.88 },
+            { role: 'BLOQUEO',      slot: 'ED', x: 0.84, y: 0.54 },
+            { role: 'REMATE_1P',    slot: 'DC', x: 0.90, y: 0.58 },
+            { role: 'REMATE_2P',    slot: 'EI', x: 0.90, y: 0.40 },
+          ],
+          awayTokens: [
+            { slot: 'P',  x: 0.95, y: 0.50 }, { slot: 'ED', x: 0.83, y: 0.78 },
+            { slot: 'DI', x: 0.88, y: 0.62 }, { slot: 'C',  x: 0.86, y: 0.52 },
+            { slot: 'DD', x: 0.89, y: 0.42 }, { slot: 'EI', x: 0.76, y: 0.50 },
+            { slot: 'DC', x: 0.58, y: 0.52 },
+          ],
+          vectors: [
+            { type: 'line', start: { x: 0.90, y: 0.58 }, end: { x: 0.97, y: 0.50 }, color: '#22c55e', width: 3.6 },
+          ],
+        },
+        {
+          label: 'Plan B: golpeo al rechace en la frontal',
+          ball: { x: 0.75, y: 0.54 },
+          zones: [],
+          roles: [
+            { role: 'CIERRE',       slot: 'P',  x: 0.14, y: 0.50 },
+            { role: 'COBERTURA',    slot: 'DI', x: 0.56, y: 0.48 },
+            { role: 'RECHACE',      slot: 'C',  x: 0.75, y: 0.54 },
+            { role: 'LANZADOR_ABP', slot: 'DD', x: 0.80, y: 0.82 },
+            { role: 'BLOQUEO',      slot: 'ED', x: 0.86, y: 0.58 },
+            { role: 'REMATE_1P',    slot: 'DC', x: 0.91, y: 0.56 },
+            { role: 'REMATE_2P',    slot: 'EI', x: 0.90, y: 0.40 },
+          ],
+          awayTokens: [
+            { slot: 'P',  x: 0.95, y: 0.50 }, { slot: 'ED', x: 0.82, y: 0.74 },
+            { slot: 'DI', x: 0.88, y: 0.60 }, { slot: 'C',  x: 0.84, y: 0.52 },
+            { slot: 'DD', x: 0.89, y: 0.42 }, { slot: 'EI', x: 0.78, y: 0.54 },
+            { slot: 'DC', x: 0.60, y: 0.52 },
+          ],
+          vectors: [
+            { type: 'line', start: { x: 0.75, y: 0.54 }, end: { x: 0.97, y: 0.48 }, color: '#facc15', width: 3.6 },
+          ],
+        },
+      ],
+    }),
+
+    make({
+      id: 'play_def_cor_01',
+      code: 'DEF-COR-01-MIX',
+      title: 'Defensa de córner rival (marca mixta + contra)',
+      phase: 'DEF',
+      sub: 'COR-DEF',
+      favorite: true,
+      tags: ['DEF', 'ABP'],
+      notes: '1 jugador cubre corto/1.º palo, 1 en zona de área pequeña, 3 marcas pegadas al cuerpo y 1 delantero arriba listo para correr la contra.',
+      steps: [
+        {
+          label: 'Organización mixta (1.º palo + zona + 3 marcas)',
+          ball: { x: 0.03, y: 0.96 },
+          zones: [{ x0: 0.06, y0: 0.34, x1: 0.22, y1: 0.68, color: '#ef4444', label: 'ZONA SEGURA', shape: 'rect' }],
+          roles: [
+            { role: 'CIERRE',      slot: 'P',  x: 0.05, y: 0.48 },
+            { role: 'BLOQUEO',     slot: 'DD', x: 0.12, y: 0.68 },
+            { role: 'COBERTURA',   slot: 'C',  x: 0.12, y: 0.52 },
+            { role: 'RECHACE',     slot: 'DI', x: 0.14, y: 0.38 },
+            { role: 'APOYO_CORTO', slot: 'ED', x: 0.20, y: 0.78 },
+            { role: 'SALIDA_BASE', slot: 'EI', x: 0.24, y: 0.54 },
+            { role: 'RUPTURA',     slot: 'DC', x: 0.46, y: 0.44 },
+          ],
+          awayTokens: [
+            { slot: 'P',  x: 0.88, y: 0.50 }, { slot: 'ED', x: 0.04, y: 0.95 },
+            { slot: 'DC', x: 0.15, y: 0.58 }, { slot: 'C',  x: 0.16, y: 0.42 },
+            { slot: 'EI', x: 0.22, y: 0.66 }, { slot: 'DI', x: 0.34, y: 0.56 },
+            { slot: 'DD', x: 0.46, y: 0.48 },
+          ],
+          vectors: [
+            { type: 'line',   start: { x: 0.05, y: 0.48 }, end: { x: 0.12, y: 0.58 }, color: '#ef4444', width: 3.0 },
+            { type: 'dashed', start: { x: 0.46, y: 0.44 }, end: { x: 0.68, y: 0.32 }, color: '#22c55e', width: 3.0 },
+          ],
+        },
+        {
+          label: 'Despeje hacia fuera + salida rápida',
+          ball: { x: 0.26, y: 0.52 },
+          zones: [],
+          roles: [
+            { role: 'CIERRE',      slot: 'P',  x: 0.08, y: 0.50 },
+            { role: 'BLOQUEO',     slot: 'DD', x: 0.22, y: 0.68 },
+            { role: 'COBERTURA',   slot: 'C',  x: 0.24, y: 0.50 },
+            { role: 'RECHACE',     slot: 'DI', x: 0.24, y: 0.34 },
+            { role: 'APOYO_CORTO', slot: 'ED', x: 0.38, y: 0.74 },
+            { role: 'SALIDA_BASE', slot: 'EI', x: 0.30, y: 0.50 },
+            { role: 'RUPTURA',     slot: 'DC', x: 0.62, y: 0.34 },
+          ],
+          awayTokens: [
+            { slot: 'P',  x: 0.88, y: 0.50 }, { slot: 'ED', x: 0.20, y: 0.84 },
+            { slot: 'DC', x: 0.22, y: 0.58 }, { slot: 'C',  x: 0.26, y: 0.44 },
+            { slot: 'EI', x: 0.30, y: 0.66 }, { slot: 'DI', x: 0.40, y: 0.54 },
+            { slot: 'DD', x: 0.56, y: 0.44 },
+          ],
+          vectors: [
+            { type: 'curve', start: { x: 0.30, y: 0.50 }, control: { x: 0.46, y: 0.36 }, end: { x: 0.66, y: 0.32 }, color: '#facc15', width: 3.4 },
+          ],
+        },
+      ],
+    }),
+
+    make({
+      id: 'play_sal_pue_03',
+      code: 'SAL-PUE-03-POR',
+      title: 'Saque de puerta con portero 7.º apoyo',
+      phase: 'SAL',
+      sub: 'SAQ-PUE',
+      favorite: false,
+      tags: ['SAL', 'PORTERO'],
+      notes: 'Si nos tapan los dos centrales, el portero ofrece apoyo por detrás para atraer al punta rival y lanzar al lado débil.',
+      steps: [
+        {
+          label: 'Inicio corto a central abierto',
+          ball: { x: 0.08, y: 0.50 },
+          zones: [{ x0: 0.22, y0: 0.06, x1: 0.48, y1: 0.30, color: '#38bdf8', label: 'LADO DÉBIL', shape: 'ellipse' }],
+          roles: [
+            { role: 'CIERRE',      slot: 'P',  x: 0.08, y: 0.50 },
+            { role: 'SALIDA_BASE', slot: 'DD', x: 0.16, y: 0.78 },
+            { role: 'COBERTURA',   slot: 'DI', x: 0.18, y: 0.22 },
+            { role: 'APOYO_CORTO', slot: 'C',  x: 0.30, y: 0.54 },
+            { role: 'RUPTURA',     slot: 'ED', x: 0.46, y: 0.86 },
+            { role: 'REMATE_2P',   slot: 'EI', x: 0.44, y: 0.16 },
+            { role: 'REMATE_1P',   slot: 'DC', x: 0.56, y: 0.50 },
+          ],
+          awayTokens: [
+            { slot: 'P',  x: 0.94, y: 0.50 }, { slot: 'DC', x: 0.28, y: 0.62 },
+            { slot: 'EI', x: 0.30, y: 0.82 }, { slot: 'C',  x: 0.36, y: 0.52 },
+            { slot: 'ED', x: 0.36, y: 0.28 }, { slot: 'DI', x: 0.58, y: 0.66 },
+            { slot: 'DD', x: 0.58, y: 0.34 },
+          ],
+          vectors: [
+            { type: 'line',   start: { x: 0.08, y: 0.50 }, end: { x: 0.16, y: 0.77 }, color: '#facc15', width: 3.4 },
+            { type: 'dashed', start: { x: 0.08, y: 0.50 }, end: { x: 0.12, y: 0.46 }, color: '#38bdf8', width: 2.8 },
+          ],
+        },
+        {
+          label: 'Devolución al portero para girar orientación',
+          ball: { x: 0.16, y: 0.78 },
+          zones: [],
+          roles: [
+            { role: 'CIERRE',      slot: 'P',  x: 0.12, y: 0.46 },
+            { role: 'SALIDA_BASE', slot: 'DD', x: 0.18, y: 0.80 },
+            { role: 'COBERTURA',   slot: 'DI', x: 0.24, y: 0.18 },
+            { role: 'APOYO_CORTO', slot: 'C',  x: 0.32, y: 0.58 },
+            { role: 'RUPTURA',     slot: 'ED', x: 0.48, y: 0.86 },
+            { role: 'REMATE_2P',   slot: 'EI', x: 0.46, y: 0.14 },
+            { role: 'REMATE_1P',   slot: 'DC', x: 0.58, y: 0.46 },
+          ],
+          awayTokens: [
+            { slot: 'P',  x: 0.94, y: 0.50 }, { slot: 'DC', x: 0.22, y: 0.70 },
+            { slot: 'EI', x: 0.30, y: 0.84 }, { slot: 'C',  x: 0.36, y: 0.60 },
+            { slot: 'ED', x: 0.36, y: 0.36 }, { slot: 'DI', x: 0.58, y: 0.68 },
+            { slot: 'DD', x: 0.58, y: 0.38 },
+          ],
+          vectors: [
+            { type: 'line', start: { x: 0.18, y: 0.79 }, end: { x: 0.13, y: 0.48 }, color: '#facc15', width: 3.4 },
+            { type: 'line', start: { x: 0.12, y: 0.46 }, end: { x: 0.24, y: 0.19 }, color: '#22c55e', width: 3.4 },
+          ],
+        },
+        {
+          label: 'Progresión limpia por carril izquierdo',
+          ball: { x: 0.26, y: 0.18 },
+          zones: [],
+          roles: [
+            { role: 'CIERRE',      slot: 'P',  x: 0.10, y: 0.48 },
+            { role: 'SALIDA_BASE', slot: 'DD', x: 0.28, y: 0.74 },
+            { role: 'COBERTURA',   slot: 'DI', x: 0.28, y: 0.18 },
+            { role: 'APOYO_CORTO', slot: 'C',  x: 0.40, y: 0.44 },
+            { role: 'RUPTURA',     slot: 'ED', x: 0.56, y: 0.80 },
+            { role: 'REMATE_2P',   slot: 'EI', x: 0.54, y: 0.14 },
+            { role: 'REMATE_1P',   slot: 'DC', x: 0.64, y: 0.42 },
+          ],
+          awayTokens: [
+            { slot: 'P',  x: 0.94, y: 0.50 }, { slot: 'DC', x: 0.28, y: 0.56 },
+            { slot: 'EI', x: 0.38, y: 0.76 }, { slot: 'C',  x: 0.42, y: 0.52 },
+            { slot: 'ED', x: 0.38, y: 0.30 }, { slot: 'DI', x: 0.62, y: 0.62 },
+            { slot: 'DD', x: 0.62, y: 0.32 },
+          ],
+          vectors: [
+            { type: 'line', start: { x: 0.28, y: 0.18 }, end: { x: 0.53, y: 0.15 }, color: '#22c55e', width: 3.6 },
+          ],
+        },
+      ],
+    }),
+
+    make({
+      id: 'play_def_ult_04',
+      code: 'DEF-ULT-04-CER',
+      title: 'Cierre últimos minutos (bloque 3-3 compacto)',
+      phase: 'DEF',
+      sub: 'CIERRE',
+      favorite: false,
+      tags: ['DEF', 'CIERRE'],
+      notes: 'Últimos 2 minutos con ventaja: líneas juntas a 10 m, cero faltas en frontal, despeje a banda y si recuperamos, llevar balón al córner.',
+      steps: [
+        {
+          label: 'Bloque bajo compacto 3-3 sin huecos por dentro',
+          ball: { x: 0.44, y: 0.52 },
+          zones: [{ x0: 0.14, y0: 0.24, x1: 0.36, y1: 0.76, color: '#ef4444', label: 'BLINDAR EJE', shape: 'rect' }],
+          roles: [
+            { role: 'CIERRE',      slot: 'P',  x: 0.08, y: 0.50 },
+            { role: 'COBERTURA',   slot: 'DI', x: 0.22, y: 0.26 },
+            { role: 'BLOQUEO',     slot: 'C',  x: 0.20, y: 0.50 },
+            { role: 'RECHACE',     slot: 'DD', x: 0.22, y: 0.74 },
+            { role: 'SALIDA_BASE', slot: 'EI', x: 0.36, y: 0.30 },
+            { role: 'APOYO_CORTO', slot: 'DC', x: 0.38, y: 0.52 },
+            { role: 'RUPTURA',     slot: 'ED', x: 0.36, y: 0.72 },
+          ],
+          awayTokens: [
+            { slot: 'P',  x: 0.90, y: 0.50 }, { slot: 'DI', x: 0.60, y: 0.68 },
+            { slot: 'DD', x: 0.60, y: 0.32 }, { slot: 'C',  x: 0.46, y: 0.52 },
+            { slot: 'EI', x: 0.40, y: 0.16 }, { slot: 'ED', x: 0.40, y: 0.84 },
+            { slot: 'DC', x: 0.30, y: 0.48 },
+          ],
+          vectors: [
+            { type: 'line',   start: { x: 0.38, y: 0.52 }, end: { x: 0.44, y: 0.52 }, color: '#ef4444', width: 3.0 },
+            { type: 'dashed', start: { x: 0.36, y: 0.72 }, end: { x: 0.38, y: 0.80 }, color: '#facc15', width: 2.8 },
+          ],
+        },
+        {
+          label: 'Robo + temporización segura en esquina',
+          ball: { x: 0.78, y: 0.88 },
+          zones: [{ x0: 0.70, y0: 0.76, x1: 0.96, y1: 0.98, color: '#22c55e', label: 'PROTEGER BALÓN', shape: 'ellipse' }],
+          roles: [
+            { role: 'CIERRE',      slot: 'P',  x: 0.10, y: 0.50 },
+            { role: 'COBERTURA',   slot: 'DI', x: 0.34, y: 0.34 },
+            { role: 'BLOQUEO',     slot: 'C',  x: 0.38, y: 0.54 },
+            { role: 'RECHACE',     slot: 'DD', x: 0.48, y: 0.74 },
+            { role: 'SALIDA_BASE', slot: 'EI', x: 0.54, y: 0.42 },
+            { role: 'APOYO_CORTO', slot: 'DC', x: 0.70, y: 0.76 },
+            { role: 'RUPTURA',     slot: 'ED', x: 0.80, y: 0.88 },
+          ],
+          awayTokens: [
+            { slot: 'P',  x: 0.94, y: 0.52 }, { slot: 'DI', x: 0.82, y: 0.80 },
+            { slot: 'DD', x: 0.74, y: 0.54 }, { slot: 'C',  x: 0.72, y: 0.72 },
+            { slot: 'EI', x: 0.58, y: 0.36 }, { slot: 'ED', x: 0.64, y: 0.84 },
+            { slot: 'DC', x: 0.44, y: 0.50 },
+          ],
+          vectors: [
+            { type: 'line', start: { x: 0.70, y: 0.76 }, end: { x: 0.79, y: 0.87 }, color: '#22c55e', width: 3.2 },
+          ],
+        },
+      ],
+    }),
   ];
 }
+
+/**
+ * 6 plantillas de posicionamiento instantáneo para crear jugadas ensayadas ABP desde cero.
+ */
+export const ABP_SCENE_TEMPLATES = [
+  {
+    id: 'corner_right',
+    label: 'Córner',
+    phase: 'ABP',
+    ball: { x: 0.98, y: 0.96 },
+    home: [
+      { slot: 'P',  x: 0.16, y: 0.50 },
+      { slot: 'DI', x: 0.50, y: 0.40 },
+      { slot: 'C',  x: 0.68, y: 0.56 },
+      { slot: 'DD', x: 0.96, y: 0.95 },
+      { slot: 'ED', x: 0.82, y: 0.76 },
+      { slot: 'DC', x: 0.88, y: 0.58 },
+      { slot: 'EI', x: 0.86, y: 0.38 },
+    ],
+    away: [
+      { slot: 'P',  x: 0.96, y: 0.50 },
+      { slot: 'DI', x: 0.90, y: 0.66 },
+      { slot: 'C',  x: 0.88, y: 0.52 },
+      { slot: 'DD', x: 0.88, y: 0.38 },
+      { slot: 'ED', x: 0.84, y: 0.80 },
+      { slot: 'EI', x: 0.74, y: 0.54 },
+      { slot: 'DC', x: 0.54, y: 0.48 },
+    ],
+  },
+  {
+    id: 'freekick_front',
+    label: 'Falta frontal',
+    phase: 'ABP',
+    ball: { x: 0.72, y: 0.50 },
+    home: [
+      { slot: 'P',  x: 0.14, y: 0.50 },
+      { slot: 'DI', x: 0.48, y: 0.34 },
+      { slot: 'DD', x: 0.48, y: 0.66 },
+      { slot: 'C',  x: 0.70, y: 0.50 },
+      { slot: 'ED', x: 0.74, y: 0.74 },
+      { slot: 'EI', x: 0.74, y: 0.26 },
+      { slot: 'DC', x: 0.82, y: 0.54 },
+    ],
+    away: [
+      { slot: 'P',  x: 0.95, y: 0.46 },
+      { slot: 'C',  x: 0.82, y: 0.48 },
+      { slot: 'ED', x: 0.82, y: 0.54 },
+      { slot: 'DI', x: 0.86, y: 0.66 },
+      { slot: 'DD', x: 0.86, y: 0.34 },
+      { slot: 'EI', x: 0.74, y: 0.36 },
+      { slot: 'DC', x: 0.56, y: 0.50 },
+    ],
+  },
+  {
+    id: 'freekick_side',
+    label: 'Falta lateral',
+    phase: 'ABP',
+    ball: { x: 0.78, y: 0.90 },
+    home: [
+      { slot: 'P',  x: 0.14, y: 0.50 },
+      { slot: 'DI', x: 0.50, y: 0.44 },
+      { slot: 'C',  x: 0.68, y: 0.54 },
+      { slot: 'DD', x: 0.78, y: 0.90 },
+      { slot: 'ED', x: 0.80, y: 0.66 },
+      { slot: 'DC', x: 0.82, y: 0.52 },
+      { slot: 'EI', x: 0.80, y: 0.36 },
+    ],
+    away: [
+      { slot: 'P',  x: 0.95, y: 0.48 },
+      { slot: 'ED', x: 0.82, y: 0.78 },
+      { slot: 'DI', x: 0.86, y: 0.64 },
+      { slot: 'C',  x: 0.86, y: 0.52 },
+      { slot: 'DD', x: 0.86, y: 0.40 },
+      { slot: 'EI', x: 0.74, y: 0.48 },
+      { slot: 'DC', x: 0.56, y: 0.50 },
+    ],
+  },
+  {
+    id: 'throwin_att',
+    label: 'Saque banda',
+    phase: 'ABP',
+    ball: { x: 0.70, y: 0.98 },
+    home: [
+      { slot: 'P',  x: 0.14, y: 0.50 },
+      { slot: 'DI', x: 0.44, y: 0.34 },
+      { slot: 'C',  x: 0.60, y: 0.58 },
+      { slot: 'DD', x: 0.70, y: 0.96 },
+      { slot: 'ED', x: 0.76, y: 0.82 },
+      { slot: 'DC', x: 0.82, y: 0.62 },
+      { slot: 'EI', x: 0.74, y: 0.28 },
+    ],
+    away: [
+      { slot: 'P',  x: 0.94, y: 0.50 },
+      { slot: 'ED', x: 0.72, y: 0.86 },
+      { slot: 'DI', x: 0.80, y: 0.74 },
+      { slot: 'C',  x: 0.68, y: 0.66 },
+      { slot: 'DD', x: 0.82, y: 0.52 },
+      { slot: 'EI', x: 0.66, y: 0.36 },
+      { slot: 'DC', x: 0.50, y: 0.48 },
+    ],
+  },
+  {
+    id: 'kickoff',
+    label: 'Saque centro',
+    phase: 'ABP',
+    ball: { x: 0.50, y: 0.50 },
+    home: [
+      { slot: 'P',  x: 0.10, y: 0.50 },
+      { slot: 'DI', x: 0.30, y: 0.28 },
+      { slot: 'C',  x: 0.32, y: 0.50 },
+      { slot: 'DD', x: 0.30, y: 0.72 },
+      { slot: 'EI', x: 0.48, y: 0.18 },
+      { slot: 'ED', x: 0.48, y: 0.82 },
+      { slot: 'DC', x: 0.50, y: 0.50 },
+    ],
+    away: [
+      { slot: 'P',  x: 0.92, y: 0.50 },
+      { slot: 'DD', x: 0.72, y: 0.28 },
+      { slot: 'DI', x: 0.72, y: 0.72 },
+      { slot: 'C',  x: 0.64, y: 0.50 },
+      { slot: 'EI', x: 0.56, y: 0.22 },
+      { slot: 'ED', x: 0.56, y: 0.78 },
+      { slot: 'DC', x: 0.56, y: 0.50 },
+    ],
+  },
+  {
+    id: 'goalkick',
+    label: 'Saque puerta',
+    phase: 'SAL',
+    ball: { x: 0.08, y: 0.50 },
+    home: [
+      { slot: 'P',  x: 0.08, y: 0.50 },
+      { slot: 'DI', x: 0.18, y: 0.22 },
+      { slot: 'DD', x: 0.18, y: 0.78 },
+      { slot: 'C',  x: 0.32, y: 0.50 },
+      { slot: 'EI', x: 0.44, y: 0.16 },
+      { slot: 'ED', x: 0.44, y: 0.84 },
+      { slot: 'DC', x: 0.56, y: 0.50 },
+    ],
+    away: [
+      { slot: 'P',  x: 0.94, y: 0.50 },
+      { slot: 'DC', x: 0.30, y: 0.50 },
+      { slot: 'EI', x: 0.34, y: 0.26 },
+      { slot: 'ED', x: 0.34, y: 0.74 },
+      { slot: 'C',  x: 0.44, y: 0.50 },
+      { slot: 'DD', x: 0.60, y: 0.32 },
+      { slot: 'DI', x: 0.60, y: 0.68 },
+    ],
+  },
+];

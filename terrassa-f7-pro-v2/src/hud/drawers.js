@@ -23,7 +23,7 @@ import {
   SKILL_META,
   TACTICAL_MOMENTS,
 } from '../data/defaults.js';
-import { rankPlaysForRival } from '../engines/playbookEngine.js';
+import { ABP_SCENE_TEMPLATES, rankPlaysForRival } from '../engines/playbookEngine.js';
 import { computeStrategyRecommendation } from '../engines/strategyEngine.js';
 import { getRoundedSoftCooldownSec } from '../services/tacticalMetrics.js';
 import { PART_IDS } from '../state/store.js';
@@ -689,7 +689,15 @@ function buildPlaybookDrawer(store) {
     <div class="play-filter-row">${filterChips}</div>
     <div class="play-list">${cards || '<p class="muted-xs">Sin jugadas para este filtro.</p>'}</div>
     <div class="play-foot-actions">
-      <button type="button" class="btn-secondary sm-btn" data-action="play:restoreSeeds">${icon('refresh', 'hud-ico-xs')}<span>Restaurar 12 ejemplos</span></button>
+      <button type="button" class="btn-secondary sm-btn" data-action="play:restoreSeeds">${icon('refresh', 'hud-ico-xs')}<span>Restaurar 18 ejemplos</span></button>
+    </div>
+    <div class="abp-scenes-box">
+      <span class="abp-scenes-title">Escenarios rápidos ABP (1 toque para crear jugada)</span>
+      <div class="abp-scenes-grid">
+        ${ABP_SCENE_TEMPLATES.map(
+          (tpl) => `<button type="button" class="chip-btn sm-chip abp-scene-btn" data-action="abp:scene:${tpl.id}" title="Colocar balón y 7 vs 7 en ${escapeHtml(tpl.label)}">${escapeHtml(tpl.label)}</button>`
+        ).join('')}
+      </div>
     </div>
     <details class="save-play-details">
       <summary class="ico-inline">${icon('plus', 'hud-ico-xs')}<span>Guardar pizarra actual en biblioteca</span></summary>
