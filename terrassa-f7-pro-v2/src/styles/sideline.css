@@ -156,27 +156,51 @@ select option { background: #0f172a; color: #f8fafc; }
   position: absolute; top: 0; left: 0;
   pointer-events: auto; touch-action: none; cursor: grab; will-change: transform;
 }
+/* Área táctil invisible generosa en móvil para agarrar fichas/balón estilizados sin fallar */
+.layer-tokens.is-compact-pitch .pitch-token::before,
+.pitch-token.token-ball::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: max(36px, calc(var(--token-size, 28px) + 8px));
+  height: max(36px, calc(var(--token-size, 28px) + 8px));
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: transparent;
+}
+.pitch-token.token-ball::before {
+  width: max(34px, calc(var(--ball-size, 18px) + 14px));
+  height: max(34px, calc(var(--ball-size, 18px) + 14px));
+}
 .pitch-token.is-dragging { cursor: grabbing; z-index: 80; }
 .pitch-token.is-dragging .token-disc { transform: translate(-50%, -50%) scale(1.12); }
 
 .token-disc {
   width: var(--token-size, 36px); height: var(--token-size, 36px);
   border-radius: 50%; background: var(--token-bg, var(--red));
-  border: 2.2px solid rgba(255, 255, 255, 0.94);
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.42), inset 0 2px 3px rgba(255, 255, 255, 0.22);
+  border: var(--token-border, 2px) solid rgba(255, 255, 255, 0.94);
+  box-shadow: 0 3px 9px rgba(0, 0, 0, 0.42), inset 0 1.5px 3px rgba(255, 255, 255, 0.22);
   display: flex; align-items: center; justify-content: center;
   transform: translate(-50%, -50%);
 }
 .token-role {
   font-family: var(--font-display); font-weight: 800;
-  font-size: calc(var(--token-size, 36px) * 0.48); color: #fff; line-height: 1;
+  font-size: calc(var(--token-size, 36px) * 0.46); color: #fff; line-height: 1;
 }
 .token-name {
   position: absolute; top: calc(var(--token-size, 36px) * 0.5 + 2px); left: 0;
   transform: translateX(-50%); background: rgba(10, 16, 24, 0.84);
   border: 1px solid rgba(255, 255, 255, 0.16); color: #fff;
-  font-size: 9.5px; font-weight: 700; line-height: 1; padding: 2px 5px;
-  border-radius: 5px; white-space: nowrap; pointer-events: none;
+  font-size: var(--token-name-fs, 9px); font-weight: 700; line-height: 1.05; padding: 1.5px 4px;
+  border-radius: 4px; white-space: nowrap; pointer-events: none;
+}
+.layer-tokens.is-compact-pitch .token-name {
+  top: calc(var(--token-size, 28px) * 0.5 + 1.5px);
+  padding: 1px 3.5px;
+  max-width: 58px;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .token-name.is-threat-label { background: rgba(185, 28, 28, 0.92); border-color: rgba(254, 202, 202, 0.55); }
 
@@ -188,47 +212,47 @@ select option { background: #0f172a; color: #f8fafc; }
 
 .threat-halo {
   position: absolute; top: 0; left: 0;
-  width: calc(var(--token-size, 36px) + 14px); height: calc(var(--token-size, 36px) + 14px);
-  border-radius: 50%; border: 2.5px solid #ef4444;
+  width: calc(var(--token-size, 36px) + 10px); height: calc(var(--token-size, 36px) + 10px);
+  border-radius: 50%; border: 2px solid #ef4444;
   transform: translate(-50%, -50%); pointer-events: none;
   animation: threatPulse 1.6s infinite ease-out;
 }
 .threat-badge {
-  position: absolute; top: calc(var(--token-size, 36px) * -0.58); left: calc(var(--token-size, 36px) * 0.25);
-  width: 15px; height: 15px; border-radius: 50%;
-  background: #ef4444; border: 1.5px solid #fff; color: #fff;
-  font-size: 9.5px; font-weight: 900; display: flex; align-items: center; justify-content: center;
+  position: absolute; top: calc(var(--token-size, 36px) * -0.56); left: calc(var(--token-size, 36px) * 0.22);
+  width: var(--token-badge-sz, 14px); height: var(--token-badge-sz, 14px); border-radius: 50%;
+  background: #ef4444; border: 1.4px solid #fff; color: #fff;
+  font-size: calc(var(--token-badge-sz, 14px) * 0.62); font-weight: 900; display: flex; align-items: center; justify-content: center;
   pointer-events: none;
 }
 .token-status-badge {
-  position: absolute; top: calc(var(--token-size, 36px) * -0.58); left: calc(var(--token-size, 36px) * 0.14);
-  padding: 1px 4px; border-radius: 4px; font-size: 8px; font-weight: 800; color: #0f172a; border: 1px solid #fff;
+  position: absolute; top: calc(var(--token-size, 36px) * -0.56); left: calc(var(--token-size, 36px) * 0.14);
+  padding: 1px 3.5px; border-radius: 4px; font-size: var(--token-chip-fs, 7.8px); font-weight: 800; color: #0f172a; border: 1px solid #fff;
 }
 .token-status-badge.is-blue { background: var(--sky); }
 .token-status-badge.is-red { background: var(--danger); color: #fff; }
 .token-status-badge.is-inj { background: #fb923c; }
 .token-sub-badge {
   position: absolute; top: calc(var(--token-size, 36px) * -0.68); left: 0; transform: translateX(-50%);
-  padding: 1px 5px; border-radius: 999px; background: var(--amber); color: var(--dark);
-  font-size: 8.5px; font-weight: 800; white-space: nowrap; pointer-events: none;
+  padding: 1px 4.5px; border-radius: 999px; background: var(--amber); color: var(--dark);
+  font-size: var(--token-chip-fs, 8px); font-weight: 800; white-space: nowrap; pointer-events: none;
 }
 .token-dorsal-tag {
-  position: absolute; top: calc(var(--token-size, 36px) * -0.60); right: calc(var(--token-size, 36px) * 0.16);
-  min-width: 16px; height: 16px; padding: 0 3px; border-radius: 999px;
-  background: #0f172a; border: 1.5px solid #fff; color: #facc15;
-  font-family: var(--font-display); font-size: 9.5px; font-weight: 900; line-height: 1;
+  position: absolute; top: calc(var(--token-size, 36px) * -0.58); right: calc(var(--token-size, 36px) * 0.14);
+  min-width: var(--token-badge-sz, 15px); height: var(--token-badge-sz, 15px); padding: 0 2.5px; border-radius: 999px;
+  background: #0f172a; border: 1.3px solid #fff; color: #facc15;
+  font-family: var(--font-display); font-size: calc(var(--token-badge-sz, 15px) * 0.62); font-weight: 900; line-height: 1;
   display: flex; align-items: center; justify-content: center; pointer-events: none;
 }
 .token-dorsal-tag.is-away { background: rgba(15, 23, 42, 0.92); color: #7dd3fc; }
 
 .layer-tokens.is-explain .token-disc {
-  border-width: 3px;
-  box-shadow: 0 0 0 3px rgba(0, 0, 0, 0.55), 0 8px 20px rgba(0, 0, 0, 0.52);
+  border-width: calc(var(--token-border, 2px) + 0.6px);
+  box-shadow: 0 0 0 2.5px rgba(0, 0, 0, 0.55), 0 6px 16px rgba(0, 0, 0, 0.52);
 }
 .token-name.is-explain-pill {
   background: rgba(6, 10, 16, 0.95);
-  border: 1.5px solid rgba(255, 255, 255, 0.85);
-  font-size: 11px; font-weight: 800; padding: 3px 7px;
+  border: 1.4px solid rgba(255, 255, 255, 0.85);
+  font-size: calc(var(--token-name-fs, 9px) + 1.2px); font-weight: 800; padding: 2px 6px;
   max-width: none; white-space: nowrap; overflow: visible;
   box-shadow: 0 4px 10px rgba(0, 0, 0, 0.55);
 }
@@ -254,28 +278,34 @@ select option { background: #0f172a; color: #f8fafc; }
   position: absolute;
   top: 0;
   left: 0;
-  width: calc(var(--ball-size, 22px) * 0.92);
-  height: calc(var(--ball-size, 22px) * 0.42);
+  width: calc(var(--ball-size, 20px) * 0.92);
+  height: calc(var(--ball-size, 20px) * 0.42);
   border-radius: 50%;
   background: radial-gradient(ellipse at center, rgba(0, 0, 0, 0.56) 0%, rgba(0, 0, 0, 0) 75%);
-  transform: translate(-50%, calc(var(--ball-size, 22px) * 0.26 + var(--ball-loft, 0) * 8px)) scale(calc(1 - var(--ball-loft, 0) * 0.22));
+  transform: translate(-50%, calc(var(--ball-size, 20px) * 0.26 + var(--ball-loft, 0) * 6px)) scale(calc(1 - var(--ball-loft, 0) * 0.22));
   pointer-events: none;
 }
 .token-ball .ball-svg {
   position: relative;
-  width: var(--ball-size, 22px);
-  height: var(--ball-size, 22px);
+  width: var(--ball-size, 20px);
+  height: var(--ball-size, 20px);
   transform:
-    translate(-50%, calc(-50% - var(--ball-loft, 0) * 14px))
+    translate(-50%, calc(-50% - var(--ball-loft, 0) * var(--ball-loft-px, 12px)))
     scale(calc(1 + var(--ball-loft, 0) * 0.34))
     rotate(var(--ball-spin, 0deg));
-  filter: drop-shadow(0 0 2.5px rgba(255, 255, 255, 0.92)) drop-shadow(0 3px 6px rgba(0, 0, 0, 0.62));
+  filter: drop-shadow(0 0 2px rgba(255, 255, 255, 0.92)) drop-shadow(0 2.5px 5px rgba(0, 0, 0, 0.62));
   display: block;
 }
 .token-ball.is-selected .ball-svg {
   filter: drop-shadow(0 0 4px rgba(250, 204, 21, 0.95)) drop-shadow(0 4px 8px rgba(0, 0, 0, 0.65));
 }
-.token-cone svg { transform: translate(-50%, -50%); filter: drop-shadow(0 3px 4px rgba(0, 0, 0, 0.45)); display: block; }
+.token-cone svg {
+  width: var(--cone-size, 20px);
+  height: var(--cone-size, 20px);
+  transform: translate(-50%, -50%);
+  filter: drop-shadow(0 2.5px 4px rgba(0, 0, 0, 0.45));
+  display: block;
+}
 
 @keyframes threatPulse {
   0% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.55); }
@@ -1616,16 +1646,16 @@ body:has(#play-editor-bar:not([hidden])) .layer-toast {
 
 .token-role-chip {
   position: absolute;
-  top: calc(var(--token-size, 36px) * -0.60);
-  left: calc(var(--token-size, 36px) * -0.58);
-  padding: 1px 4px;
+  top: calc(var(--token-size, 36px) * -0.58);
+  left: calc(var(--token-size, 36px) * -0.56);
+  padding: 1px 3px;
   border-radius: 4px;
   background: rgba(250, 204, 21, 0.96);
   color: #0f172a;
   font-family: var(--font-display);
-  font-size: 8.5px;
+  font-size: var(--token-chip-fs, 8px);
   font-weight: 900;
-  line-height: 1.15;
+  line-height: 1.1;
   border: 1px solid rgba(15, 23, 42, 0.65);
   box-shadow: 0 2px 5px rgba(0, 0, 0, 0.45);
   pointer-events: none;

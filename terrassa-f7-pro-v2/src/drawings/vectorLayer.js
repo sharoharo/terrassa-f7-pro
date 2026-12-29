@@ -55,12 +55,14 @@ export function renderVectorLayer(svg, board, metrics, selectedVectorId = null, 
   const vectors = [...(board.vectors || [])];
   if (preview) vectors.push(preview);
 
+  const widthScale = Math.max(0.74, Math.min(1.08, (metrics.drawW || 420) / 450));
+  const markerDim = Number(((explainMode ? 11 : 9.6) * widthScale).toFixed(1));
   const uniqueColors = [...new Set(vectors.map((v) => v.color || '#facc15'))];
   const defs = uniqueColors
     .map((hex) => {
       const id = markerId(hex);
       return `
-        <marker id="${id}" markerWidth="${explainMode ? 11.5 : 10}" markerHeight="${explainMode ? 11.5 : 10}" refX="7.4" refY="3.5" orient="auto" markerUnits="strokeWidth">
+        <marker id="${id}" markerWidth="${markerDim}" markerHeight="${markerDim}" refX="7.4" refY="3.5" orient="auto" markerUnits="strokeWidth">
           <path d="M 0 0.6 L 8.2 3.5 L 0 6.4 Z" fill="${hex}" />
         </marker>
       `;
@@ -73,9 +75,9 @@ export function renderVectorLayer(svg, board, metrics, selectedVectorId = null, 
   vectors.forEach((v) => {
     const isSel = !explainMode && v.id === selectedVectorId;
     const color = v.color || '#facc15';
-    const baseW = Number(v.width) || 3.2;
-    const w = explainMode ? baseW * 1.55 : baseW;
-    const dashAttr = v.dash || v.type === 'dashed' ? (explainMode ? 'stroke-dasharray="12 8"' : 'stroke-dasharray="9 7"') : '';
+    const baseW = (Number(v.width) || 3.2) * widthScale;
+    const w = explainMode ? baseW * 1.48 : baseW;
+    const dashAttr = v.dash || v.type === 'dashed' ? (explainMode ? 'stroke-dasharray="11 7"' : 'stroke-dasharray="8 6"') : '';
     const hasArrow = v.arrowHead !== false && v.type !== 'freehand';
     const markerAttr = hasArrow ? `marker-end="url(#${markerId(color)})" marker-start="none"` : 'marker-end="none" marker-start="none"';
     const pathD = buildPathD(v, metrics);
@@ -87,7 +89,7 @@ export function renderVectorLayer(svg, board, metrics, selectedVectorId = null, 
     }
 
     // High-contrast dark outline (extra strong in Explanation Mode for 2-3m legibility)
-    shapes += `<path d="${pathD}" fill="none" stroke="${explainMode ? 'rgba(0,0,0,0.68)' : 'rgba(0,0,0,0.36)'}" stroke-width="${w + (explainMode ? 4 : 2.2)}" stroke-linecap="round" stroke-linejoin="round" ${dashAttr} marker-end="none" marker-start="none" />`;
+    shapes += `<path d="${pathD}" fill="none" stroke="${explainMode ? 'rgba(0,0,0,0.68)' : 'rgba(0,0,0,0.36)'}" stroke-width="${w + (explainMode ? 3.6 : 1.9)}" stroke-linecap="round" stroke-linejoin="round" ${dashAttr} marker-end="none" marker-start="none" />`;
 
     // Main vector stroke
     shapes += `<path d="${pathD}" fill="none" stroke="${color}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" ${dashAttr} ${markerAttr} />`;

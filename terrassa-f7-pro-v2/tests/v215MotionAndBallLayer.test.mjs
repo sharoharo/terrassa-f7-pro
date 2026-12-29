@@ -204,9 +204,9 @@ test('v2.15: balón siempre por encima de jugadores (z-index + último nodo DOM 
   assert.equal(board.ball.y, 0.50);
 });
 
-test('v2.15: APP_VERSION v2.15 y Service Worker precachea playMotionEngine.js', () => {
-  assert.equal(APP_VERSION, 'v2.15');
+test('v2.15: APP_VERSION v2.15+ y Service Worker precachea playMotionEngine.js', () => {
+  assert.match(APP_VERSION, /^v2\.(1[5-9]|[2-9]\d)$/);
   const swText = fs.readFileSync(path.resolve(process.cwd(), 'public/sw.js'), 'utf8');
-  assert.match(swText, /CACHE_NAME\s*=\s*'terrassa-f7-pro-v2\.15-/);
+  assert.match(swText, /CACHE_NAME\s*=\s*'terrassa-f7-pro-v2\.(1[5-9]|[2-9]\d)-/);
   assert.ok(swText.includes('../src/engines/playMotionEngine.js'), 'sw.js debe precachear playMotionEngine.js');
 });

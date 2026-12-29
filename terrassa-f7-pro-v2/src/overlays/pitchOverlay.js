@@ -66,19 +66,20 @@ function drawMotionTrails(ctx, motionFrame, metrics, homeColor, awayColor) {
     ctx.restore();
   };
 
+  const trailScale = Math.max(0.62, Math.min(1.12, (metrics.drawW || 420) / 460));
   if (motionFrame.away) {
     motionFrame.away.forEach((m) => {
-      if (m.trail?.length >= 2) drawRibbon(m.trail, awayColor, 6.5, 0.34);
+      if (m.trail?.length >= 2) drawRibbon(m.trail, awayColor, 6.5 * trailScale, 0.34);
     });
   }
   if (motionFrame.home) {
     motionFrame.home.forEach((m) => {
-      if (m.trail?.length >= 2) drawRibbon(m.trail, homeColor, 9, 0.48);
+      if (m.trail?.length >= 2) drawRibbon(m.trail, homeColor, 9 * trailScale, 0.46);
     });
   }
   if (motionFrame.ball?.trail?.length >= 2) {
-    drawRibbon(motionFrame.ball.trail, '#facc15', 7, 0.56);
-    drawRibbon(motionFrame.ball.trail, '#ffffff', 3.4, 0.72);
+    drawRibbon(motionFrame.ball.trail, '#facc15', 6.8 * trailScale, 0.56);
+    drawRibbon(motionFrame.ball.trail, '#ffffff', 3.2 * trailScale, 0.72);
   }
 }
 

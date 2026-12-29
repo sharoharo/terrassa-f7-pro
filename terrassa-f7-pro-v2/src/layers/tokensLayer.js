@@ -7,6 +7,53 @@
 import { escapeHtml } from '../utils/ids.js';
 import { computeBallVisualOffset } from '../engines/playMotionEngine.js';
 
+/**
+ * Calcula dimensiones limpias y proporcionales al tamaño real del campo en pantalla
+ * (móvil compacto, móvil estándar, phablet y tablet) manteniendo legibilidad y aire táctico.
+ */
+export function computeResponsiveTokenSizes(metrics, { explainMode = false } = {}) {
+  const drawW = Math.max(180, Number(metrics?.drawW) || 340);
+  const drawH = Math.max(220, Number(metrics?.drawH) || 500);
+  const pitchZoom = metrics?.pitchZoom || 'full';
+
+  // Escala basada en el ancho efectivo del campo (ajustando el factor de altura en zoom medio campo)
+  const heightFactor = pitchZoom === 'full' ? 0.68 : 1.18;
+  const effectiveRef = Math.min(drawW, drawH * heightFactor);
+
+  // Proporción más estilizada en móviles estrechos (~7.8% del ancho) y más generosa en tablet (~8.4%)
+  const ratio = effectiveRef < 390 ? 0.078 : effectiveRef < 500 ? 0.081 : 0.084;
+  const zoomBoost = pitchZoom !== 'full' ? 1.08 : 1;
+  const explainBoost = explainMode ? (effectiveRef < 400 ? 1.08 : 1.12) : 1;
+
+  const rawToken = effectiveRef * ratio * zoomBoost * explainBoost;
+  const maxToken = effectiveRef < 390 ? 33 : effectiveRef < 500 ? 39 : 46;
+  const tokenSize = Math.round(Math.max(22, Math.min(maxToken, rawToken)));
+
+  // Balón proporcionado (~56% del jugador; en móvil ~14-17px, en tablet ~22-25px)
+  const rawBall = tokenSize * (effectiveRef < 390 ? 0.56 : 0.58);
+  const ballSize = Math.round(Math.max(14, Math.min(26, rawBall)));
+
+  const coneSize = Math.round(Math.max(15, Math.min(24, tokenSize * 0.62)));
+  const discBorderPx = tokenSize <= 28 ? 1.6 : tokenSize <= 34 ? 1.9 : 2.2;
+  const nameFontPx = tokenSize <= 28 ? 7.8 : tokenSize <= 34 ? 8.6 : 9.5;
+  const badgeSize = Math.round(Math.max(12, Math.min(17, tokenSize * 0.44)));
+  const roleChipFontPx = tokenSize <= 28 ? 7.2 : tokenSize <= 34 ? 7.8 : 8.5;
+  const loftPx = Math.round(Math.max(8, Math.min(15, ballSize * 0.62)));
+  const isDenseMobile = effectiveRef < 400;
+
+  return {
+    tokenSize,
+    ballSize,
+    coneSize,
+    discBorderPx,
+    nameFontPx,
+    badgeSize,
+    roleChipFontPx,
+    loftPx,
+    isDenseMobile,
+  };
+}
+
 export function renderTokensLayer(container, state, board, metrics, options = {}) {
   const { animate = false, motionFrame = null, draggingTokenId = null } = options;
   const explainMode = Boolean(state.ui.explainMode);
@@ -33,10 +80,28 @@ export function renderTokensLayer(container, state, board, metrics, options = {}
   const threats = state.match.rival.threats || [];
   const pendingSubs = board.pendingSubs || [];
 
-  const unit = Math.min(metrics.drawW, metrics.drawH);
-  const scaleBoost = explainMode ? 1.12 : 1;
-  const tokenSize = Math.round(Math.max(28, Math.min(48, unit * 0.105 * scaleBoost)));
-  const ballSize = Math.round(Math.max(20, Math.min(29, tokenSize * 0.64)));
+  const sizing = computeResponsiveTokenSizes(metrics, { explainMode });
+  const {
+    tokenSize,
+    ballSize,
+    coneSize,
+    discBorderPx,
+    nameFontPx,
+    badgeSize,
+    roleChipFontPx,
+    loftPx,
+    isDenseMobile,
+  } = sizing;
+
+  container.classList.toggle('is-compact-pitch', isDenseMobile);
+  container.style.setProperty('--token-size', `${tokenSize}px`);
+  container.style.setProperty('--ball-size', `${ballSize}px`);
+  container.style.setProperty('--cone-size', `${coneSize}px`);
+  container.style.setProperty('--token-border', `${discBorderPx}px`);
+  container.style.setProperty('--token-name-fs', `${nameFontPx}px`);
+  container.style.setProperty('--token-badge-sz', `${badgeSize}px`);
+  container.style.setProperty('--token-chip-fs', `${roleChipFontPx}px`);
+  container.style.setProperty('--ball-loft-px', `${loftPx}px`);
 
   const activeIds = new Set();
   const playerScreenPositions = [];
@@ -174,10 +239,10 @@ export function renderTokensLayer(container, state, board, metrics, options = {}
   (board.extraItems || []).forEach((item) => {
     const isSel = selectedId === item.id;
     upsert(item.id, 'extra', `pitch-token token-cone ${isSel ? 'is-selected' : ''}`, item.x, item.y, (el) => {
-      if (el.dataset.renderKey !== 'cone') {
-        el.dataset.renderKey = 'cone';
+      if (el.dataset.renderKey !== 'cone-v216') {
+        el.dataset.renderKey = 'cone-v216';
         el.innerHTML = `
-          <svg width="24" height="24" viewBox="0 0 24 24" aria-label="Cono">
+          <svg viewBox="0 0 24 24" aria-label="Cono">
             <polygon points="12,3 21,19 3,19" fill="${item.color || '#f97316'}" stroke="#fff" stroke-width="1.6" stroke-linejoin="round" />
             <line x1="7.5" y1="12.5" x2="16.5" y2="12.5" stroke="#fff" stroke-width="2" />
           </svg>
