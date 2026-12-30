@@ -6067,6 +6067,9 @@ body:has(#play-editor-bar.is-editing:not([hidden])) .layer-toast {
 }
 .tr-cats::-webkit-scrollbar { display: none; }
 .tr-cat-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   padding: 5px 10px;
   border-radius: 999px;
   border: 1px solid rgba(255, 255, 255, 0.14);
@@ -6077,9 +6080,16 @@ body:has(#play-editor-bar.is-editing:not([hidden])) .layer-toast {
   white-space: nowrap;
   cursor: pointer;
 }
+.tr-cat-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--cat-color, #38bdf8);
+  flex-shrink: 0;
+}
 .tr-cat-pill.is-active {
-  background: rgba(56, 189, 248, 0.24);
-  border-color: #38bdf8;
+  background: color-mix(in srgb, var(--cat-color, #38bdf8) 26%, rgba(15, 23, 42, 0.85));
+  border-color: var(--cat-color, #38bdf8);
   color: #ffffff;
 }
 .tr-body {

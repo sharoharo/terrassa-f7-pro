@@ -604,7 +604,7 @@ function buildDataTab(store) {
           <button type="button" class="btn-secondary sm-btn" data-action="voice:test">${icon('volume', 'hud-ico-xs')}<span>Probar</span></button>
         </div>
         <button type="button" class="btn-primary full-w" style="margin-top:6px;" data-action="training:open">
-          ${icon('cone', 'hud-ico-sm')}<span>Abrir Modo Entrenamiento (24 ejercicios · 75m)</span>
+          ${icon('cone', 'hud-ico-sm')}<span>Abrir Modo Entrenamiento (46 ejercicios · 75m)</span>
         </button>
         <label class="cfg-switch" style="margin-top:6px;">
           <input type="checkbox" data-launch-pref-toggle ${store.state.ui.showLaunchPickerPref !== false ? 'checked' : ''} />

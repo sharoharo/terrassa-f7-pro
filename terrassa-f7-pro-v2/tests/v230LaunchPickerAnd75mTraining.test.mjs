@@ -8,9 +8,11 @@ globalThis.window = { setTimeout, clearTimeout };
 import { APP_VERSION } from '../src/data/defaults.js';
 import {
   DEFAULT_TRAINING_SESSION_IDS,
+  TRAINING_CATEGORIES,
   TRAINING_DRILLS,
   TRAINING_SESSION_TEMPLATES,
   estimateSessionDurationMin,
+  filterTrainingDrills,
   generateBalancedSession75,
   getDrillDurationMin,
   getTrainingDrillById,
@@ -45,12 +47,51 @@ function fakeContainer() {
   return { hidden: true, className: '', innerHTML: '', dataset: {}, querySelector: () => null };
 }
 
-test('v2.30: batería de 24 ejercicios (18 dinámicas 12–15m + 6 transiciones 5m), 3 sesiones de 75 min y generador equilibrado', () => {
-  assert.equal(TRAINING_DRILLS.length, 24);
+test('v2.30: batería ampliada de 46 ejercicios (24 intactos + 22 nuevos en POR/DEF/SEG/PRE/ABD/DEC), 6 plantillas y suma exacta 75 min en las 3 nuevas', () => {
+  assert.equal(TRAINING_DRILLS.length, 46);
   const transitions = TRAINING_DRILLS.filter((d) => d.isTransition);
   const mains = TRAINING_DRILLS.filter((d) => !d.isTransition);
   assert.equal(transitions.length, 6);
-  assert.equal(mains.length, 18);
+  assert.equal(mains.length, 40);
+
+  // Sin IDs ni códigos duplicados
+  const ids = new Set(TRAINING_DRILLS.map((d) => d.id));
+  const codes = new Set(TRAINING_DRILLS.map((d) => d.code));
+  assert.equal(ids.size, TRAINING_DRILLS.length);
+  assert.equal(codes.size, TRAINING_DRILLS.length);
+
+  // 24 originales intactos en sus categorías y cantidades
+  assert.equal(filterTrainingDrills('CAL').length, 4);
+  assert.equal(filterTrainingDrills('POS').length, 4);
+  assert.equal(filterTrainingDrills('ATA').length, 4);
+  assert.equal(filterTrainingDrills('TRA').length, 3);
+  assert.equal(filterTrainingDrills('ABP').length, 3);
+  assert.equal(filterTrainingDrills('TRS').length, 6);
+
+  // 6 nuevas categorías presentes en filtro + colores + mínimos por concepto
+  const newCatMins = [
+    ['POR', 4],
+    ['DEF', 4],
+    ['SEG', 3],
+    ['PRE', 3],
+    ['ABD', 3],
+    ['DEC', 3],
+  ];
+  for (const [catId, minCount] of newCatMins) {
+    const catMeta = TRAINING_CATEGORIES.find((c) => c.id === catId);
+    assert.ok(catMeta && catMeta.color, `Categoría ${catId} debe estar en TRAINING_CATEGORIES con color`);
+    const drills = filterTrainingDrills(catId);
+    assert.ok(drills.length >= minCount, `Categoría ${catId} requiere >= ${minCount} ejercicios`);
+    for (const d of drills) {
+      assert.ok(d.code.startsWith(`${catId}-`), `Código ${d.code} debe llevar prefijo ${catId}-`);
+      assert.ok(d.series >= 2 && d.series <= 4, `${d.code}: series fuera de 2–4`);
+      assert.ok(d.workSec >= 120 && d.workSec <= 300, `${d.code}: workSec fuera de 120–300`);
+      assert.ok(d.restSec >= 30 && d.restSec <= 90, `${d.code}: restSec fuera de 30–90`);
+      assert.equal(d.coachingPoints.length, 3, `${d.code}: debe tener 3 coachingPoints`);
+      assert.ok(d.spokenIntro && d.spokenIntro.length > 20, `${d.code}: spokenIntro requerido`);
+      assert.ok(d.layout?.ball && Array.isArray(d.layout.homeSlots) && d.layout.homeSlots.length === 7, `${d.code}: layout completo de 7 slots`);
+    }
+  }
 
   // Todas las transiciones duran ~5 min y tienen categoría TRS + foco
   for (const tr of transitions) {
@@ -63,22 +104,31 @@ test('v2.30: batería de 24 ejercicios (18 dinámicas 12–15m + 6 transiciones 
   // Todas las dinámicas principales duran entre 11 y 16 min
   for (const d of mains) {
     const min = getDrillDurationMin(d);
-    assert.ok(min >= 11 && min <= 16, `Dinámica ${d.id} fuera de 12–15m (${min}m)`);
+    assert.ok(min >= 11 && min <= 16, `Dinámica ${d.id} fuera de 11–16m (${min}m)`);
   }
 
-  // 3 plantillas de 75 min con estructura 4 dinámicas + 3 transiciones intercaladas
-  assert.equal(TRAINING_SESSION_TEMPLATES.length, 3);
+  // 6 plantillas totales (3 clásicas + 3 nuevas con suma exacta de 75 min)
+  assert.equal(TRAINING_SESSION_TEMPLATES.length, 6);
   for (const tpl of TRAINING_SESSION_TEMPLATES) {
     assert.equal(tpl.drillIds.length, 7);
     const drills = tpl.drillIds.map((id) => getTrainingDrillById(id));
     assert.equal(drills.filter((d) => !d.isTransition).length, 4);
     assert.equal(drills.filter((d) => d.isTransition).length, 3);
-    // Posiciones impares (1, 3, 5) deben ser transiciones de 5 min
     assert.equal(Boolean(drills[1].isTransition), true);
     assert.equal(Boolean(drills[3].isTransition), true);
     assert.equal(Boolean(drills[5].isTransition), true);
     const totalMin = estimateSessionDurationMin(tpl.drillIds);
     assert.ok(totalMin >= 65 && totalMin <= 80, `Plantilla ${tpl.id} debe rondar 75m (${totalMin}m)`);
+  }
+
+  // Las 3 plantillas nuevas deben sumar EXACTAMENTE 75 minutos reales y mezclar ejercicios nuevos y antiguos
+  for (const newId of ['tpl_antidoto_mirasol', 'tpl_muralla_defensa', 'tpl_control_decisiones']) {
+    const tpl = TRAINING_SESSION_TEMPLATES.find((t) => t.id === newId);
+    assert.ok(tpl, `Falta plantilla nueva ${newId}`);
+    assert.equal(estimateSessionDurationMin(tpl.drillIds), 75, `Plantilla ${newId} debe sumar 75 min exactos`);
+    const cats = tpl.drillIds.map((id) => getTrainingDrillById(id).category);
+    assert.ok(cats.some((c) => ['POR', 'DEF', 'SEG', 'PRE', 'ABD', 'DEC'].includes(c)), `${newId} debe incluir ejercicios nuevos`);
+    assert.ok(cats.some((c) => ['CAL', 'POS', 'ATA', 'TRA', 'ABP'].includes(c)), `${newId} debe incluir ejercicios existentes`);
   }
 
   // Generador automático de sesión 75m alterna dinámicas y transiciones de 5m

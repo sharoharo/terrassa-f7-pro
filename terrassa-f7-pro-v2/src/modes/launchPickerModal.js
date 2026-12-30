@@ -48,7 +48,8 @@ export function buildLaunchPickerData(store) {
     sessionMin,
     trainingSummary: sessionDrills.length
       ? `${mainBlocks} dinámicas + ${transitionBlocks} transiciones 5m · ~${sessionMin} min`
-      : `24 ejercicios F7 S12C · Sesiones de 75 min`,
+      : `${TRAINING_DRILLS.length} ejercicios F7 S12C · Sesiones de 75 min`,
+    totalDrills: TRAINING_DRILLS.length,
     showOnLaunch: state.ui?.showLaunchPickerPref !== false,
   };
 }
@@ -88,7 +89,7 @@ export function renderLaunchPickerModal(container, store) {
         <button type="button" class="lp-card is-training" data-action="launch:training">
           <div class="lp-card-ico is-training">${icon('cone', 'hud-ico')}</div>
           <div class="lp-card-body">
-            <span class="lp-card-kicker">SESIÓN 1 H 15 MIN · 24 EJERCICIOS</span>
+            <span class="lp-card-kicker">SESIÓN 1 H 15 MIN · ${d.totalDrills} EJERCICIOS</span>
             <strong>Modo Entrenamiento</strong>
             <span class="lp-card-desc">${escapeHtml(d.trainingSummary)}</span>
             <span class="lp-card-meta">Bloques 12–15 min + transiciones 5 min (agua y F/H/V)</span>

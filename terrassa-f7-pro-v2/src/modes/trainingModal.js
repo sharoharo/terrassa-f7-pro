@@ -1,5 +1,5 @@
 /**
- * z-46: Modo Entrenamiento (24 ejercicios F7 S12C + Sesiones 75 min con transiciones 5m + Series)
+ * z-46: Modo Entrenamiento (46 ejercicios F7 S12C + Sesiones 75 min con transiciones 5m + Series)
  * Terrassa F7 Pro v2.30 — 100dvh safe, 100% offline, aislado de las actas oficiales de partido.
  */
 
@@ -14,6 +14,7 @@ import {
   filterTrainingDrills,
   formatTrainingClock,
   getDrillDurationMin,
+  getTrainingCategoryMeta,
   getTrainingDrillById,
   resolveDrillToPlayers,
 } from '../engines/trainingEngine.js';
@@ -182,8 +183,8 @@ export function renderTrainingModal(container, store) {
     { id: 'SESSION', label: `Sesión 75m (${sessionCount})`, color: '#facc15' },
     ...TRAINING_CATEGORIES,
   ].map((c) => `
-    <button type="button" class="tr-cat-pill ${category === c.id ? 'is-active' : ''} ${c.id === 'TRS' ? 'is-trs-tab' : ''}" data-action="training:cat:${c.id}">
-      ${escapeHtml(c.label)}
+    <button type="button" class="tr-cat-pill ${category === c.id ? 'is-active' : ''} ${c.id === 'TRS' ? 'is-trs-tab' : ''}" style="--cat-color:${escapeHtml(c.color || '#38bdf8')}" data-action="training:cat:${c.id}">
+      <span class="tr-cat-dot" aria-hidden="true"></span><span>${escapeHtml(c.label)}</span>
     </button>
   `).join('');
 
@@ -206,14 +207,15 @@ export function renderTrainingModal(container, store) {
         const isSel = d.id === selected.id;
         const isPlanned = data.sessionIds.includes(d.id);
         const durMin = getDrillDurationMin(d);
+        const catColor = getTrainingCategoryMeta(d.category)?.color || '#93c5fd';
         if (!d.isTransition) mainCounter += 1;
         const slotTag = category === 'SESSION'
-          ? (d.isTransition ? '5m AGUA + F/H/V' : `BLOQUE ${mainCounter}`)
+          ? (d.isTransition ? '5m AGUA + F/H/V' : `BLOQUE ${mainCounter} · ${d.code}`)
           : d.code;
         return `
           <button type="button" class="tr-drill-card ${isSel ? 'is-selected' : ''} ${d.isTransition ? 'is-transition' : ''}" data-action="training:select:${d.id}">
             <div class="tr-drill-top">
-              <span class="tr-code">${escapeHtml(slotTag)}</span>
+              <span class="tr-code" style="color:${escapeHtml(catColor)}">${escapeHtml(slotTag)}</span>
               ${isPlanned ? '<span class="tr-star" title="En tu sesión de hoy">★</span>' : ''}
             </div>
             <strong class="tr-drill-title">${escapeHtml(d.title)}</strong>
