@@ -45,8 +45,8 @@ function fakeContainer() {
   return { hidden: true, className: '', innerHTML: '', dataset: {}, querySelector: () => null };
 }
 
-test('v2.29: catálogo de 8 ejercicios F7 S12C, adaptación a jugadores reales y motor de cronómetro de series (trabajo -> descanso -> completado)', () => {
-  assert.equal(TRAINING_DRILLS.length, 8);
+test('v2.29: catálogo de ejercicios F7 S12C, adaptación a jugadores reales y motor de cronómetro de series (trabajo -> descanso -> completado)', () => {
+  assert.ok(TRAINING_DRILLS.length >= 8);
   assert.ok(filterTrainingDrills('POS').length >= 2);
   assert.ok(estimateSessionDurationMin(['drill_ron_4v2', 'drill_sal_4v3']) > 15);
 

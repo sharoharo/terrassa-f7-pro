@@ -48,9 +48,12 @@ import {
 } from '../engines/playbookEngine.js';
 import { buildRivalChangeProposal, computeStrategyRecommendation } from '../engines/strategyEngine.js';
 import {
+  DEFAULT_TRAINING_SESSION_IDS,
   TRAINING_DRILLS,
+  TRAINING_SESSION_TEMPLATES,
   advanceTrainingTimerPhase,
   createTrainingTimerState,
+  generateBalancedSession75,
   getTrainingDrillById,
   resolveDrillToPlayers,
   tickTrainingTimer,
@@ -357,13 +360,16 @@ export class SidelineStore {
         lockerPlayPlaying: false,
         lockerAutoAdvance: false,
         trainingOpen: false,
-        trainingCategory: 'ALL',
+        trainingCategory: 'SESSION',
         trainingSelectedId: TRAINING_DRILLS[0].id,
         trainingSeries: TRAINING_DRILLS[0].series,
         trainingWorkSec: TRAINING_DRILLS[0].workSec,
         trainingRestSec: TRAINING_DRILLS[0].restSec,
-        trainingSessionIds: ['drill_ron_4v2', 'drill_sal_4v3', 'drill_ban_2x1'],
+        trainingSessionIds: [...DEFAULT_TRAINING_SESSION_IDS],
+        trainingSessionSeed: 0,
         trainingActive: null,
+        launchPickerOpen: false,
+        showLaunchPickerPref: true,
       },
     };
   }
@@ -549,6 +555,11 @@ export class SidelineStore {
       this.state.ui.trainingSessionIds = savedTrainingSession.filter((id) =>
         TRAINING_DRILLS.some((d) => d.id === id)
       );
+    }
+
+    const savedShowLaunchPicker = await this.storage.getMeta?.('showLaunchPickerPref');
+    if (typeof savedShowLaunchPicker === 'boolean') {
+      this.state.ui.showLaunchPickerPref = savedShowLaunchPicker;
     }
 
     // Arranque operativo único: siempre en la parte activa del reloj (sin MODO PIZARRA)
@@ -4274,6 +4285,7 @@ export class SidelineStore {
     this.state.ui.rightRailOpen = false;
     this.state.ui.setupWizard = null;
     this.state.ui.gestureGuideOpen = false;
+    this.state.ui.launchPickerOpen = false;
     this.state.ui.lockerBriefingOpen = true;
     this.state.ui.lockerBriefingSlide = clamped;
     this.state.ui.lockerPlayIndex = 0;
@@ -4490,6 +4502,7 @@ export class SidelineStore {
     this.state.ui.rightRailOpen = false;
     this.state.ui.setupWizard = null;
     this.state.ui.gestureGuideOpen = false;
+    this.state.ui.launchPickerOpen = false;
     this.state.ui.trainingOpen = true;
     if (drillId) {
       this.selectTrainingDrill(drillId, { silent: true });
@@ -4598,6 +4611,7 @@ export class SidelineStore {
     this.state.ui.trainingWorkSec = workSec;
     this.state.ui.trainingRestSec = restSec;
     this.state.ui.trainingOpen = false;
+    this.state.ui.launchPickerOpen = false;
     this.state.ui.activeDrawer = null;
     this.state.ui.rivalVisible = true;
     this.state.ui.rivalHidden = false;
@@ -4606,6 +4620,7 @@ export class SidelineStore {
       drillId: drill.id,
       drillCode: drill.code,
       drillTitle: drill.title,
+      isTransition: Boolean(drill.isTransition),
       spokenIntro: drill.spokenIntro,
       timer: createTrainingTimerState({
         drillId: drill.id,
@@ -4716,6 +4731,71 @@ export class SidelineStore {
     return true;
   }
 
+  applyTrainingSessionTemplate(templateId) {
+    const tpl = TRAINING_SESSION_TEMPLATES.find((t) => t.id === templateId);
+    if (!tpl) return null;
+    this.state.ui.trainingSessionIds = [...tpl.drillIds];
+    this.state.ui.trainingCategory = 'SESSION';
+    if (tpl.drillIds[0]) {
+      this.selectTrainingDrill(tpl.drillIds[0], { silent: true });
+    }
+    this.storage.setMeta?.('trainingSessionIds', [...this.state.ui.trainingSessionIds]).catch?.(() => {});
+    this.notify('training', false);
+    return tpl;
+  }
+
+  generateTrainingSession75() {
+    const nextSeed = (Number(this.state.ui.trainingSessionSeed) || 0) + 1;
+    this.state.ui.trainingSessionSeed = nextSeed;
+    const ids = generateBalancedSession75(nextSeed);
+    this.state.ui.trainingSessionIds = [...ids];
+    this.state.ui.trainingCategory = 'SESSION';
+    if (ids[0]) {
+      this.selectTrainingDrill(ids[0], { silent: true });
+    }
+    this.storage.setMeta?.('trainingSessionIds', [...ids]).catch?.(() => {});
+    this.notify('training', false);
+    return ids;
+  }
+
+  openLaunchPicker() {
+    this.state.ui.activeDrawer = null;
+    this.state.ui.partsQuickOpen = false;
+    this.state.ui.partsOverviewOpen = false;
+    this.state.ui.lockerBriefingOpen = false;
+    this.state.ui.lockerPlayPlaying = false;
+    this.state.ui.trainingOpen = false;
+    this.state.ui.leftRailOpen = false;
+    this.state.ui.rightRailOpen = false;
+    this.state.ui.setupWizard = null;
+    this.state.ui.gestureGuideOpen = false;
+    this.state.ui.launchPickerOpen = true;
+    this.notify('launchPicker', false);
+    return true;
+  }
+
+  closeLaunchPicker() {
+    if (!this.state.ui.launchPickerOpen) return false;
+    this.state.ui.launchPickerOpen = false;
+    this.notify('launchPicker', false);
+    return true;
+  }
+
+  setShowLaunchPickerPref(enabled) {
+    const val = Boolean(enabled);
+    this.state.ui.showLaunchPickerPref = val;
+    this.storage.setMeta?.('showLaunchPickerPref', val).catch?.(() => {});
+    this.notify('launchPicker', false);
+    return val;
+  }
+
+  maybeOpenLaunchPickerOnStartup() {
+    if (this.state.ui.showLaunchPickerPref === false) return false;
+    if (this.state.match.clock?.running) return false;
+    this.openLaunchPicker();
+    return true;
+  }
+
   openPartsOverview() {
     if (this.state.mode === 'config') {
       this.state.mode = PART_IDS.includes(this.state.previousMode) ? this.state.previousMode : this.getDefaultPartMode();
@@ -4728,6 +4808,7 @@ export class SidelineStore {
     this.state.ui.rightRailOpen = false;
     this.state.ui.setupWizard = null;
     this.state.ui.gestureGuideOpen = false;
+    this.state.ui.launchPickerOpen = false;
     this.state.ui.partsOverviewOpen = true;
     this.notify('overview', false);
     return true;

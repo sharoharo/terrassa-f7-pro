@@ -19,6 +19,7 @@ export function renderTrainingTimerPill(container, store) {
     state.mode === 'config' ||
     state.ui.activeDrawer ||
     state.ui.trainingOpen ||
+    state.ui.launchPickerOpen ||
     state.ui.lockerBriefingOpen ||
     state.ui.partsOverviewOpen ||
     state.ui.partsQuickOpen
@@ -34,9 +35,10 @@ export function renderTrainingTimerPill(container, store) {
   const isWork = t.phase === 'work';
   const isRest = t.phase === 'rest';
   const isDone = t.phase === 'done';
+  const isTransition = Boolean(active.isTransition);
   const isUrgent = !isDone && t.running && t.remainingSec > 0 && t.remainingSec <= 10;
-  const phaseLabel = isDone ? 'COMPLETADO' : isWork ? 'TRABAJO' : 'DESCANSO';
-  const phaseCls = isDone ? 'is-done' : isWork ? 'is-work' : 'is-rest';
+  const phaseLabel = isDone ? 'COMPLETADO' : isWork ? (isTransition ? 'AGUA + F/H/V' : 'TRABAJO') : 'DESCANSO';
+  const phaseCls = isDone ? 'is-done' : isWork ? (isTransition ? 'is-transition' : 'is-work') : 'is-rest';
   const sessionIds = Array.isArray(state.ui.trainingSessionIds) ? state.ui.trainingSessionIds : [];
   const hasNextInSession = sessionIds.length > 1 && sessionIds.includes(active.drillId);
 
@@ -44,7 +46,7 @@ export function renderTrainingTimerPill(container, store) {
   container.innerHTML = `
     <div class="tr-pill ${phaseCls} ${isUrgent ? 'is-urgent' : ''}" role="region" aria-label="Cronómetro de entrenamiento">
       <div class="tr-pill-top">
-        <span class="tr-pill-badge">ENTRENO · S${t.currentSeries}/${t.totalSeries} · ${phaseLabel}</span>
+        <span class="tr-pill-badge">${isTransition ? '5M TRANSICIÓN' : 'ENTRENO'} · S${t.currentSeries}/${t.totalSeries} · ${phaseLabel}</span>
         <strong id="training-clock-readout" class="tr-pill-time">${formatTrainingClock(t.remainingSec)}</strong>
       </div>
       <div class="tr-pill-sub">${escapeHtml(active.drillTitle)}</div>

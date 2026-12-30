@@ -6410,6 +6410,260 @@ body:has(#play-editor-bar.is-editing:not([hidden])) .layer-toast {
   color: #fecaca;
 }
 
+/* ==========================================================================
+   v2.30 — Launch Picker (Modo Partido vs Modo Entrenamiento) + 75m Training Presets & 5m Transitions
+   ========================================================================== */
+.tr-head-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.tr-switch-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 30px;
+  padding: 0 9px;
+  border-radius: 8px;
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  background: rgba(56, 189, 248, 0.16);
+  color: #e0f2fe;
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.tr-cat-pill.is-trs-tab {
+  border-color: rgba(20, 184, 166, 0.5);
+  color: #99f6e4;
+}
+.tr-tpl-bar {
+  display: flex;
+  gap: 5px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+  flex-shrink: 0;
+  scrollbar-width: none;
+}
+.tr-tpl-bar::-webkit-scrollbar { display: none; }
+.tr-tpl-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 9px;
+  border-radius: 8px;
+  border: 1px solid rgba(250, 204, 21, 0.32);
+  background: rgba(250, 204, 21, 0.1);
+  color: #fef08a;
+  font-size: 10.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.tr-tpl-chip.is-gen {
+  border-color: rgba(34, 197, 94, 0.55);
+  background: rgba(34, 197, 94, 0.16);
+  color: #bbf7d0;
+}
+.tr-drill-card.is-transition {
+  border-color: rgba(20, 184, 166, 0.42);
+  background: rgba(20, 184, 166, 0.1);
+}
+.tr-drill-card.is-transition .tr-code {
+  color: #5eead4;
+}
+.tr-detail.is-transition {
+  border-color: rgba(20, 184, 166, 0.5);
+  background: rgba(20, 184, 166, 0.08);
+}
+.tr-detail.is-transition .tr-badge {
+  color: #5eead4;
+}
+.tr-pill.is-transition {
+  border-color: rgba(20, 184, 166, 0.85);
+}
+.tr-pill.is-transition .tr-pill-badge {
+  color: #5eead4;
+}
+
+/* Full-screen 100dvh Launch Picker (z-48) */
+.layer-launch {
+  position: fixed;
+  inset: 0;
+  z-index: 48;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: max(12px, var(--safe-t)) max(12px, var(--safe-r)) max(12px, var(--safe-b)) max(12px, var(--safe-l));
+}
+.layer-launch[hidden] { display: none; }
+.lp-backdrop {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle at 50% 20%, rgba(21, 71, 32, 0.92), rgba(4, 10, 20, 0.97));
+  backdrop-filter: blur(10px);
+}
+.lp-sheet {
+  position: relative;
+  z-index: 1;
+  width: min(440px, 100%);
+  max-height: 100%;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 18px 16px 14px;
+  border-radius: 20px;
+  background: linear-gradient(180deg, rgba(15, 23, 42, 0.95), rgba(7, 13, 24, 0.98));
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.72);
+  color: #f8fafc;
+}
+.lp-head {
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+.lp-club-badge {
+  padding: 3px 11px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--club, #d91b24) 24%, rgba(15, 23, 42, 0.9));
+  border: 1px solid color-mix(in srgb, var(--club, #d91b24) 70%, #ffffff);
+  font-family: var(--font-display);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: #ffffff;
+}
+.lp-head h1 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 25px;
+  font-weight: 900;
+  letter-spacing: 0.01em;
+}
+.lp-sub {
+  margin: 0;
+  font-size: 12.5px;
+  color: #94a3b8;
+  line-height: 1.35;
+}
+.lp-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.lp-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 14px 12px;
+  border-radius: 15px;
+  border: 1.5px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.05);
+  color: #f8fafc;
+  text-align: left;
+  cursor: pointer;
+  transition: transform 0.12s ease, border-color 0.15s ease, background 0.15s ease;
+}
+.lp-card:active { transform: scale(0.985); }
+.lp-card.is-match {
+  border-color: rgba(239, 68, 68, 0.55);
+  background: linear-gradient(135deg, rgba(217, 27, 36, 0.22), rgba(15, 23, 42, 0.92));
+}
+.lp-card.is-training {
+  border-color: rgba(34, 197, 94, 0.55);
+  background: linear-gradient(135deg, rgba(22, 163, 74, 0.22), rgba(15, 23, 42, 0.92));
+}
+.lp-card-ico {
+  width: 48px;
+  height: 48px;
+  border-radius: 13px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.lp-card-ico.is-match {
+  background: rgba(217, 27, 36, 0.28);
+  border: 1px solid rgba(248, 113, 113, 0.6);
+  color: #fecaca;
+}
+.lp-card-ico.is-training {
+  background: rgba(34, 197, 94, 0.25);
+  border: 1px solid rgba(74, 222, 128, 0.6);
+  color: #bbf7d0;
+}
+.lp-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.lp-card-kicker {
+  font-family: var(--font-display);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: #fde047;
+}
+.lp-card-body strong {
+  font-family: var(--font-display);
+  font-size: 20px;
+  line-height: 1.1;
+}
+.lp-card-desc {
+  font-size: 12px;
+  font-weight: 600;
+  color: #e2e8f0;
+}
+.lp-card-meta {
+  font-size: 11px;
+  color: #94a3b8;
+}
+.lp-card-go {
+  color: #cbd5e1;
+  flex-shrink: 0;
+}
+.lp-quick-row {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+}
+.lp-quick-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 38px;
+  padding: 0 10px;
+  border-radius: 11px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.06);
+  color: #e2e8f0;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.lp-foot {
+  display: flex;
+  justify-content: center;
+  padding-top: 6px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+.lp-pref-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: #cbd5e1;
+  cursor: pointer;
+}
+
+
 
 
 

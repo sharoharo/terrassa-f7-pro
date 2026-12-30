@@ -1,6 +1,6 @@
 /**
- * z-46: Modo Entrenamiento (Ejercicios F7 S12C + Planificador de sesión + Series) — Terrassa F7 Pro v2.29.
- * 100dvh safe, 100% offline, completamente aislado de las actas oficiales de partido.
+ * z-46: Modo Entrenamiento (24 ejercicios F7 S12C + Sesiones 75 min con transiciones 5m + Series)
+ * Terrassa F7 Pro v2.30 — 100dvh safe, 100% offline, aislado de las actas oficiales de partido.
  */
 
 import {
@@ -8,10 +8,12 @@ import {
   TRAINING_DRILLS,
   TRAINING_REST_PRESETS_SEC,
   TRAINING_SERIES_PRESETS,
+  TRAINING_SESSION_TEMPLATES,
   TRAINING_WORK_PRESETS_SEC,
   estimateSessionDurationMin,
   filterTrainingDrills,
   formatTrainingClock,
+  getDrillDurationMin,
   getTrainingDrillById,
   resolveDrillToPlayers,
 } from '../engines/trainingEngine.js';
@@ -27,7 +29,7 @@ function shortName(name = '') {
 
 function renderDrillPreviewSvg(drill, players, homeColor, rivalColor) {
   const W = 320;
-  const H = 260;
+  const H = 250;
   const padX = 12;
   const padY = 10;
   const pw = W - padX * 2;
@@ -134,7 +136,7 @@ function renderDrillPreviewSvg(drill, players, homeColor, rivalColor) {
 export function buildTrainingViewData(store) {
   const { state } = store;
   const ui = state.ui || {};
-  const category = ui.trainingCategory || 'ALL';
+  const category = ui.trainingCategory || 'SESSION';
   const sessionIds = Array.isArray(ui.trainingSessionIds) ? ui.trainingSessionIds : [];
   const list = filterTrainingDrills(category, sessionIds);
   const selected = getTrainingDrillById(ui.trainingSelectedId || list[0]?.id || TRAINING_DRILLS[0].id);
@@ -145,11 +147,13 @@ export function buildTrainingViewData(store) {
     : (selected.restSec ?? 45);
   const inSession = sessionIds.includes(selected.id);
   const sessionMin = estimateSessionDurationMin(sessionIds);
+  const sessionDrills = sessionIds.map((id) => TRAINING_DRILLS.find((d) => d.id === id)).filter(Boolean);
 
   return {
     category,
     sessionIds,
-    sessionCount: sessionIds.length,
+    sessionDrills,
+    sessionCount: sessionDrills.length,
     sessionMin,
     list,
     selected,
@@ -175,30 +179,49 @@ export function renderTrainingModal(container, store) {
   const { match } = store.state;
 
   const catTabs = [
+    { id: 'SESSION', label: `Sesión 75m (${sessionCount})`, color: '#facc15' },
     ...TRAINING_CATEGORIES,
-    { id: 'SESSION', label: `Sesión (${sessionCount})`, color: '#facc15' },
   ].map((c) => `
-    <button type="button" class="tr-cat-pill ${category === c.id ? 'is-active' : ''}" data-action="training:cat:${c.id}">
+    <button type="button" class="tr-cat-pill ${category === c.id ? 'is-active' : ''} ${c.id === 'TRS' ? 'is-trs-tab' : ''}" data-action="training:cat:${c.id}">
       ${escapeHtml(c.label)}
     </button>
   `).join('');
 
+  const templatesHtml = `
+    <div class="tr-tpl-bar" role="group" aria-label="Plantillas completas de sesión de 75 minutos">
+      ${TRAINING_SESSION_TEMPLATES.map((tpl) => `
+        <button type="button" class="tr-tpl-chip" data-action="training:applyTemplate:${tpl.id}" title="${escapeHtml(tpl.desc)}">
+          ${escapeHtml(tpl.label)}
+        </button>
+      `).join('')}
+      <button type="button" class="tr-tpl-chip is-gen" data-action="training:generate75" title="Generar automáticamente una sesión equilibrada de 75 min con 3 transiciones de 5 min">
+        ${icon('sparkles', 'hud-ico-2xs')}<span>Generar 75m</span>
+      </button>
+    </div>
+  `;
+
+  let mainCounter = 0;
   const listHtml = list.length
     ? list.map((d) => {
         const isSel = d.id === selected.id;
         const isPlanned = data.sessionIds.includes(d.id);
+        const durMin = getDrillDurationMin(d);
+        if (!d.isTransition) mainCounter += 1;
+        const slotTag = category === 'SESSION'
+          ? (d.isTransition ? '5m AGUA + F/H/V' : `BLOQUE ${mainCounter}`)
+          : d.code;
         return `
-          <button type="button" class="tr-drill-card ${isSel ? 'is-selected' : ''}" data-action="training:select:${d.id}">
+          <button type="button" class="tr-drill-card ${isSel ? 'is-selected' : ''} ${d.isTransition ? 'is-transition' : ''}" data-action="training:select:${d.id}">
             <div class="tr-drill-top">
-              <span class="tr-code">${escapeHtml(d.code)}</span>
+              <span class="tr-code">${escapeHtml(slotTag)}</span>
               ${isPlanned ? '<span class="tr-star" title="En tu sesión de hoy">★</span>' : ''}
             </div>
             <strong class="tr-drill-title">${escapeHtml(d.title)}</strong>
-            <span class="tr-drill-meta">${d.series}×${formatTrainingClock(d.workSec)} · ${escapeHtml(d.playersNeeded)}</span>
+            <span class="tr-drill-meta">${durMin} min · ${d.series}×${formatTrainingClock(d.workSec)}</span>
           </button>
         `;
       }).join('')
-    : '<p class="muted-xs" style="padding:10px;">Sin ejercicios en tu sesión de hoy. Añade ejercicios con ★ Sesión.</p>';
+    : '<p class="muted-xs" style="padding:10px;">Sin ejercicios en tu sesión. Elige una plantilla de 75m arriba o añade ejercicios con ★ Sesión.</p>';
 
   const seriesBtns = TRAINING_SERIES_PRESETS.map((n) =>
     `<button type="button" class="tr-cfg-chip ${series === n ? 'is-active' : ''}" data-action="training:series:${n}">${n}×</button>`
@@ -212,6 +235,7 @@ export function renderTrainingModal(container, store) {
 
   const svgPreview = renderDrillPreviewSvg(selected, match.players, match.homeColor || '#d91b24', match.rival?.color || '#0ea5e9');
   const pointsHtml = (selected.coachingPoints || []).map((pt) => `<li>${escapeHtml(pt)}</li>`).join('');
+  const approxMin = Math.round((series * workSec + Math.max(0, series - 1) * restSec) / 60);
 
   container.hidden = false;
   container.innerHTML = `
@@ -219,23 +243,29 @@ export function renderTrainingModal(container, store) {
     <section class="tr-sheet" role="dialog" aria-modal="true" aria-label="Modo Entrenamiento F7">
       <header class="tr-head">
         <div class="tr-head-info">
-          <span class="tr-kicker">MODO ENTRENAMIENTO · SIN TOCAR ACTAS</span>
-          <strong>Sesión F7 S12C ${sessionCount ? `· ${sessionCount} ej. (~${sessionMin} min)` : ''}</strong>
+          <span class="tr-kicker">MODO ENTRENAMIENTO · 1 H 15 MIN · SIN TOCAR ACTAS</span>
+          <strong>Sesión S12C ${sessionCount ? `· ${sessionCount} bloques (~${sessionMin} min)` : ''}</strong>
         </div>
-        <button type="button" class="icon-btn-sm" data-action="training:close" aria-label="Cerrar entrenamiento" title="Cerrar (Esc)">
-          ${icon('close', 'hud-ico-sm')}
-        </button>
+        <div class="tr-head-right">
+          <button type="button" class="tr-switch-btn" data-action="launch:open" title="Cambiar entre Modo Partido y Modo Entrenamiento">
+            ${icon('swap', 'hud-ico-2xs')}<span>Modos</span>
+          </button>
+          <button type="button" class="icon-btn-sm" data-action="training:close" aria-label="Cerrar entrenamiento" title="Cerrar (Esc)">
+            ${icon('close', 'hud-ico-sm')}
+          </button>
+        </div>
       </header>
 
       <nav class="tr-cats" aria-label="Categorías de ejercicios">${catTabs}</nav>
+      ${templatesHtml}
 
       <div class="tr-body">
         <div class="tr-drill-strip" role="listbox" aria-label="Lista de ejercicios">${listHtml}</div>
 
-        <article class="tr-detail" data-training-drill="${selected.id}">
+        <article class="tr-detail ${selected.isTransition ? 'is-transition' : ''}" data-training-drill="${selected.id}">
           <div class="tr-detail-head">
             <div>
-              <span class="tr-badge">${escapeHtml(selected.code)} · ${escapeHtml(selected.playersNeeded)}</span>
+              <span class="tr-badge">${escapeHtml(selected.code)} · ${selected.isTransition ? 'TRANSICIÓN 5 MIN + MONTAJE' : `${approxMin} min`} · ${escapeHtml(selected.playersNeeded)}</span>
               <h2>${escapeHtml(selected.title)}</h2>
             </div>
             <div class="tr-detail-actions">
@@ -257,7 +287,7 @@ export function renderTrainingModal(container, store) {
           <div class="tr-timer-cfg" role="group" aria-label="Configurar cronómetro de series">
             <div class="tr-cfg-row"><span>Series</span><div class="tr-cfg-chips">${seriesBtns}</div></div>
             <div class="tr-cfg-row"><span>Trabajo</span><div class="tr-cfg-chips">${workBtns}</div></div>
-            <div class="tr-cfg-row"><span>Descanso</span><div class="tr-cfg-chips">${restBtns}</div></div>
+            <div class="tr-cfg-row"><span>Descanso / Agua</span><div class="tr-cfg-chips">${restBtns}</div></div>
           </div>
         </article>
       </div>
@@ -266,10 +296,10 @@ export function renderTrainingModal(container, store) {
         ${
           data.isActiveOnPitch
             ? `<button type="button" class="tr-foot-btn is-exit" data-action="training:exit">${icon('exit', 'hud-ico-xs')}<span>Volver al partido</span></button>`
-            : `<button type="button" class="tr-foot-btn" data-action="training:close"><span>Cerrar</span></button>`
+            : `<button type="button" class="tr-foot-btn" data-action="training:close"><span>Ir a Partido</span></button>`
         }
         <button type="button" class="tr-foot-btn is-go" data-action="training:start:${selected.id}">
-          ${icon('play', 'hud-ico-xs')}<span>Cargar en campo · ${series}×${formatTrainingClock(workSec)}</span>
+          ${icon('play', 'hud-ico-xs')}<span>Cargar en campo · ${series}×${formatTrainingClock(workSec)} (~${approxMin}m)</span>
         </button>
       </footer>
     </section>

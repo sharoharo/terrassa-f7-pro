@@ -47,6 +47,7 @@ import { LineupVideoModal } from './modes/lineupVideoModal.js';
 import { renderPartsOverviewModal } from './modes/partsOverviewModal.js';
 import { buildLockerBriefingData, renderLockerBriefingModal } from './modes/lockerBriefingModal.js';
 import { renderTrainingModal } from './modes/trainingModal.js';
+import { renderLaunchPickerModal } from './modes/launchPickerModal.js';
 import { getTrainingDrillById } from './engines/trainingEngine.js';
 import { exportBoardToPNG } from './utils/exportPng.js';
 import {
@@ -87,6 +88,7 @@ const dom = {
   partsQuick: document.getElementById('parts-quick-layer'),
   lockerBriefing: document.getElementById('locker-briefing-layer'),
   trainingModal: document.getElementById('training-modal-layer'),
+  launchPicker: document.getElementById('launch-picker-layer'),
   partsOverview: document.getElementById('parts-overview-layer'),
   setupWizard: document.getElementById('setup-wizard-layer'),
   gestureGuide: document.getElementById('gesture-guide-layer'),
@@ -632,7 +634,7 @@ function render(reason = 'update') {
   dom.app.dataset.explain = String(explainMode);
   dom.app.dataset.locked = String(screenLocked);
   dom.app.dataset.railLabels = String(Boolean(store.state.ui.showRailLabels));
-  const modalBlocked = explainMode || store.state.mode === 'config' || Boolean(store.state.ui.activeDrawer) || Boolean(store.state.ui.setupWizard) || Boolean(store.state.ui.gestureGuideOpen) || Boolean(store.state.ui.partsOverviewOpen) || Boolean(store.state.ui.partsQuickOpen) || Boolean(store.state.ui.lockerBriefingOpen);
+  const modalBlocked = explainMode || store.state.mode === 'config' || Boolean(store.state.ui.activeDrawer) || Boolean(store.state.ui.setupWizard) || Boolean(store.state.ui.gestureGuideOpen) || Boolean(store.state.ui.partsOverviewOpen) || Boolean(store.state.ui.partsQuickOpen) || Boolean(store.state.ui.lockerBriefingOpen) || Boolean(store.state.ui.trainingOpen) || Boolean(store.state.ui.launchPickerOpen);
   const leftOpen = Boolean(store.state.ui.leftRailOpen) && !modalBlocked;
   const rightOpen = Boolean(store.state.ui.rightRailOpen) && !modalBlocked;
   dom.app.dataset.leftOpen = String(leftOpen);
@@ -678,7 +680,7 @@ function render(reason = 'update') {
           : 980;
     launchBoardTransition(getLiveBoardSnapshotForMotion(board), board, { durationMs });
   } else {
-    if (!['playEditor', 'clock', 'bench', 'drawer', 'guide', 'wizard', 'overview', 'partsQuick', 'locker'].includes(reason)) {
+    if (!['playEditor', 'clock', 'bench', 'drawer', 'guide', 'wizard', 'overview', 'partsQuick', 'locker', 'launchPicker'].includes(reason)) {
       cancelBoardTransition();
     }
     if (!activeTransition) {
@@ -723,6 +725,7 @@ function render(reason = 'update') {
     renderPartsQuickPopover(dom.partsQuick, store);
     renderLockerBriefingModal(dom.lockerBriefing, store);
     renderTrainingModal(dom.trainingModal, store);
+    renderLaunchPickerModal(dom.launchPicker, store);
     renderPartsOverviewModal(dom.partsOverview, store);
     renderMatchSetupWizard(dom.setupWizard, store);
     renderGestureGuideModal(dom.gestureGuide, store);
@@ -745,7 +748,7 @@ document.addEventListener('pointerdown', (e) => {
     return;
   }
 
-  // Block edge-swipe when modals/drawers/explain/config/wizard/guide/overview/partsQuick/locker/training are active
+  // Block edge-swipe when modals/drawers/explain/config/wizard/guide/overview/partsQuick/locker/training/launchPicker are active
   if (
     store.state.ui.explainMode ||
     store.state.mode === 'config' ||
@@ -756,6 +759,7 @@ document.addEventListener('pointerdown', (e) => {
     store.state.ui.partsQuickOpen ||
     store.state.ui.lockerBriefingOpen ||
     store.state.ui.trainingOpen ||
+    store.state.ui.launchPickerOpen ||
     lineupVideoModal?.isOpen
   ) {
     return;
@@ -2070,7 +2074,38 @@ document.addEventListener('click', async (e) => {
     return;
   }
 
-  // Modo Entrenamiento (Ejercicios F7 S12C + Cronómetro de series, v2.29)
+  // Selector inicial de modo (Modo Partido vs Modo Entrenamiento, v2.30)
+  if (act === 'launch:open') {
+    stopPlayAnim();
+    voiceCoach.stopAll?.();
+    store.openLaunchPicker();
+    return;
+  }
+  if (act === 'launch:match') {
+    store.closeLaunchPicker();
+    store.maybeShowGestureGuideOnFirstVisit();
+    return;
+  }
+  if (act === 'launch:training') {
+    stopPlayAnim();
+    store.closeLaunchPicker();
+    store.openTrainingModal();
+    return;
+  }
+  if (act === 'launch:locker') {
+    stopPlayAnim();
+    store.closeLaunchPicker();
+    store.openLockerBriefing(0);
+    return;
+  }
+  if (act === 'launch:callup') {
+    stopPlayAnim();
+    store.closeLaunchPicker();
+    store.setDrawer('callup');
+    return;
+  }
+
+  // Modo Entrenamiento (Ejercicios F7 S12C + Cronómetro de series, v2.29–v2.30)
   if (act === 'training:open') {
     stopPlayAnim();
     store.openTrainingModal();
@@ -2083,6 +2118,16 @@ document.addEventListener('click', async (e) => {
   }
   if (act.startsWith('training:cat:')) {
     store.setTrainingCategory(act.slice(13));
+    return;
+  }
+  if (act.startsWith('training:applyTemplate:')) {
+    const tpl = store.applyTrainingSessionTemplate(act.slice(23));
+    if (tpl) toast(`Sesión cargada: ${tpl.label}`, { durationMs: 2200 });
+    return;
+  }
+  if (act === 'training:generate75') {
+    store.generateTrainingSession75();
+    toast('Nueva sesión equilibrada de 75 min generada', { durationMs: 2200 });
     return;
   }
   if (act.startsWith('training:select:')) {
@@ -2350,6 +2395,11 @@ document.addEventListener('change', async (e) => {
   if (e.target.matches('[data-clock-autopaused]')) {
     store.setAutoPauseOnPeriodEnd(e.target.checked);
     toast(e.target.checked ? 'Auto-pausa al fin de parte: ON' : 'Auto-pausa: OFF (aviso con botón Fin parte)');
+    return;
+  }
+  if (e.target.matches('[data-launch-pref-toggle]')) {
+    store.setShowLaunchPickerPref(e.target.checked);
+    toast(e.target.checked ? 'Selector al abrir la app: activado' : 'Selector al abrir la app: desactivado', { durationMs: 2000 });
     return;
   }
   if (e.target.matches('[data-history-include-tests]')) {
@@ -3100,6 +3150,10 @@ document.addEventListener('keydown', (e) => {
       lineupVideoModal.close();
       return;
     }
+    if (store.state.ui.launchPickerOpen) {
+      store.closeLaunchPicker();
+      return;
+    }
     if (store.state.ui.trainingOpen) {
       voiceCoach.stopAll?.();
       store.closeTrainingModal();
@@ -3148,7 +3202,7 @@ document.addEventListener('keydown', (e) => {
 new ResizeObserver(() => render('resize')).observe(dom.stage);
 
 function syncRightHandleIfNeeded() {
-  if (store.state.ui.rightRailOpen || store.state.ui.explainMode || store.state.ui.activeDrawer || store.state.ui.partsOverviewOpen || store.state.ui.partsQuickOpen || store.state.ui.lockerBriefingOpen || store.state.ui.trainingOpen || store.state.mode === 'config') return;
+  if (store.state.ui.rightRailOpen || store.state.ui.explainMode || store.state.ui.activeDrawer || store.state.ui.partsOverviewOpen || store.state.ui.partsQuickOpen || store.state.ui.lockerBriefingOpen || store.state.ui.trainingOpen || store.state.ui.launchPickerOpen || store.state.mode === 'config') return;
   const s = store.getRightRailAlertSummary();
   const key = `${s.hasCritical ? 1 : 0}:${s.hasSuggestion ? 1 : 0}:${s.alertCount}`;
   if (key !== lastHandleCriticalKey) {
@@ -3224,5 +3278,8 @@ if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
 render('init');
 store.hydrate().then(() => {
   supabaseAdapter.updateConfig(store.state.syncConfig);
-  store.maybeShowGestureGuideOnFirstVisit();
+  const openedLaunch = store.maybeOpenLaunchPickerOnStartup();
+  if (!openedLaunch) {
+    store.maybeShowGestureGuideOnFirstVisit();
+  }
 });
