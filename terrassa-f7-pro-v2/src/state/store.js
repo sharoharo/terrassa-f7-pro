@@ -12,6 +12,7 @@ import {
   FORMATIONS,
   MATCH_FORMAT_PRESETS,
   OFFICIAL_SQUAD_VERSION,
+  applyOfficialProfilesPreservingDorsals,
   buildMatrixFromPlayers,
   buildRivalPositions,
   buildSubWindowsForMode,
@@ -80,7 +81,7 @@ import {
 import { buildMatchArchiveReport, filterMatchHistory } from './slices/matchHistorySlice.js';
 
 export { formatDurationShort };
-export const MODES = ['tactic', 'part1', 'part2', 'part3', 'part4', 'config'];
+export const MODES = ['part1', 'part2', 'part3', 'part4', 'config'];
 export const PART_IDS = ['part1', 'part2', 'part3', 'part4'];
 
 function buildHomeTokens(startersMap, formationId = '3-3') {
@@ -242,8 +243,8 @@ export class SidelineStore {
     this.persistTimer = null;
 
     this.state = {
-      mode: 'tactic', // 'tactic' | 'part1' | 'part2' | 'part3' | 'part4' | 'config'
-      previousMode: 'tactic',
+      mode: 'part1', // 'part1' | 'part2' | 'part3' | 'part4' | 'config'
+      previousMode: 'part1',
       orientation: 'portrait',
       storageDriver: 'pending',
 
@@ -337,6 +338,7 @@ export class SidelineStore {
         gestureGuideOpen: false,
         gestureGuideStep: 0,
         partsOverviewOpen: false,
+        partsQuickOpen: false,
       },
     };
   }
@@ -470,7 +472,14 @@ export class SidelineStore {
       savedMatch.players = savedPlayers.map((sp) => {
         const prev = (savedMatch.players || []).find((mp) => mp.id === sp.id);
         return normalizePlayer(
-          prev ? { ...sp, status: prev.status || sp.status } : sp,
+          {
+            ...sp,
+            secondaryPos: Array.isArray(sp.secondaryPos) ? [...sp.secondaryPos] : [],
+            skills: { ...(sp.skills || {}) },
+            aliases: Array.isArray(sp.aliases) ? [...sp.aliases] : [],
+            traits: undefined,
+            status: prev ? (prev.status || sp.status) : sp.status,
+          },
           savedMatch.team_id
         );
       });
@@ -505,6 +514,15 @@ export class SidelineStore {
       }
     } else {
       await this.storage.savePlaybook(this.state.playbook);
+    }
+
+    // Arranque operativo único: siempre en la parte activa del reloj (sin MODO PIZARRA)
+    const startPart = this.getDefaultPartMode();
+    if (!PART_IDS.includes(this.state.mode)) {
+      this.state.mode = startPart;
+    }
+    if (!PART_IDS.includes(this.state.previousMode)) {
+      this.state.previousMode = startPart;
     }
 
     this.notify('hydrate', false);
@@ -549,21 +567,31 @@ export class SidelineStore {
     return PART_IDS.slice(0, this.getPeriodCount());
   }
 
+  getDefaultPartMode() {
+    const maxP = this.getPeriodCount();
+    const pNum = Math.max(1, Math.min(maxP, Number(this.state.match?.clock?.period) || 1));
+    return `part${pNum}`;
+  }
+
   getActiveBoardKey() {
-    if (PART_IDS.includes(this.state.mode)) return this.state.mode;
-    if (this.state.mode === 'config' && PART_IDS.includes(this.state.previousMode)) {
-      return this.state.previousMode;
-    }
-    return 'tactic';
+    const maxP = this.getPeriodCount();
+    const clampPart = (pid) => {
+      const n = Math.max(1, Math.min(maxP, Number(String(pid).replace('part', '')) || 1));
+      return `part${n}`;
+    };
+    if (PART_IDS.includes(this.state.mode)) return clampPart(this.state.mode);
+    if (PART_IDS.includes(this.state.previousMode)) return clampPart(this.state.previousMode);
+    return this.getDefaultPartMode();
   }
 
   getActiveBoard() {
     const key = this.getActiveBoardKey();
-    return key === 'tactic' ? this.state.match.tacticBoard : this.state.match.parts[key];
+    return this.state.match.parts?.[key] || this.state.match.parts?.part1 || this.state.match.tacticBoard;
   }
 
   getCurrentPart() {
-    return PART_IDS.includes(this.state.mode) ? this.state.match.parts[this.state.mode] : null;
+    const key = this.getActiveBoardKey();
+    return this.state.match.parts?.[key] || this.state.match.parts?.part1 || null;
   }
 
   getPlayerById(id) {
@@ -761,10 +789,10 @@ export class SidelineStore {
     return true;
   }
 
-  // ---- 6-Screen Navigation ----
+  // ---- Match-Part Navigation (vista operativa única + Ajustes) ----
   setMode(newMode) {
-    if (!MODES.includes(newMode)) return;
-    let targetMode = newMode;
+    let targetMode = newMode === 'tactic' || newMode === 'slate' ? this.getDefaultPartMode() : newMode;
+    if (!MODES.includes(targetMode)) return;
     if (PART_IDS.includes(targetMode)) {
       const pNum = Number(targetMode.replace('part', ''));
       const maxP = this.getPeriodCount();
@@ -772,12 +800,14 @@ export class SidelineStore {
     }
     if (this.state.mode === targetMode) {
       if (targetMode === 'config') {
-        this.state.mode = this.state.previousMode || 'tactic';
+        this.state.mode = PART_IDS.includes(this.state.previousMode) ? this.state.previousMode : this.getDefaultPartMode();
         this.notify('mode', false);
       }
       return;
     }
-    if (this.state.mode !== 'config') this.state.previousMode = this.state.mode;
+    if (this.state.mode !== 'config' && PART_IDS.includes(this.state.mode)) {
+      this.state.previousMode = this.state.mode;
+    }
     this.state.mode = targetMode;
     this.state.ui.selectedTokenId = null;
     this.state.ui.selectedTokenTeam = null;
@@ -790,6 +820,7 @@ export class SidelineStore {
     }
     if (targetMode === 'config') {
       this.state.ui.activeDrawer = null;
+      this.state.ui.partsQuickOpen = false;
       this.state.ui.leftRailOpen = false;
       this.state.ui.rightRailOpen = false;
     }
@@ -797,7 +828,7 @@ export class SidelineStore {
   }
 
   closeConfig() {
-    this.state.mode = this.state.previousMode || 'tactic';
+    this.state.mode = PART_IDS.includes(this.state.previousMode) ? this.state.previousMode : this.getDefaultPartMode();
     this.notify('mode', false);
   }
 
@@ -969,35 +1000,30 @@ export class SidelineStore {
   }
 
   getBoardModeBadge() {
-    if (this.state.mode === 'part1') return '1';
-    if (this.state.mode === 'part2') return '2';
-    if (this.state.mode === 'part3') return '3';
-    if (this.state.mode === 'part4') return '4';
-    return 'P';
+    const key = this.getActiveBoardKey();
+    const num = Number(String(key).replace('part', '')) || 1;
+    return String(Math.max(1, Math.min(this.getPeriodCount(), num)));
   }
 
   setModeByBadge(badge, { resetClock = false } = {}) {
-    const b = String(badge || 'P').toUpperCase();
-    if (['1', '2', '3', '4'].includes(b)) {
-      const targetP = Math.max(1, Math.min(this.getPeriodCount(), Number(b)));
-      this.state.ui.activeDrawer = null;
-      if (!this.state.match.clock) {
-        this.state.match.clock = { period: targetP, elapsedSec: 0, running: false, lastTickAt: null };
-      } else {
-        this.state.match.clock.period = targetP;
-        if (resetClock) {
-          this.state.match.clock.elapsedSec = 0;
-          this.state.match.clock.running = false;
-          this.state.match.clock.lastTickAt = null;
-          this.state.match.periodEndAnnounced = false;
-          this.state.match.preEndAnnounced = false;
-        }
-      }
-      this.setMode(`part${targetP}`);
-      return;
-    }
+    const b = String(badge || '').toUpperCase();
+    const maxP = this.getPeriodCount();
+    const rawNum = ['1', '2', '3', '4'].includes(b) ? Number(b) : (Number(this.state.match.clock?.period) || 1);
+    const targetP = Math.max(1, Math.min(maxP, rawNum));
     this.state.ui.activeDrawer = null;
-    this.setMode('tactic');
+    if (!this.state.match.clock) {
+      this.state.match.clock = { period: targetP, elapsedSec: 0, running: false, lastTickAt: null };
+    } else {
+      this.state.match.clock.period = targetP;
+      if (resetClock) {
+        this.state.match.clock.elapsedSec = 0;
+        this.state.match.clock.running = false;
+        this.state.match.clock.lastTickAt = null;
+        this.state.match.periodEndAnnounced = false;
+        this.state.match.preEndAnnounced = false;
+      }
+    }
+    this.setMode(`part${targetP}`);
   }
 
   getActiveNoteText() {
@@ -1657,6 +1683,24 @@ export class SidelineStore {
     board.vectors = [];
     this.state.ui.selectedVectorId = null;
     this.notify('vector');
+  }
+
+  /**
+   * Limpia todos los trazos (`vectors`) y zonas (`zones`) de la pizarra activa
+   * en una sola entrada de `Deshacer`, devolviendo el total de elementos eliminados.
+   */
+  clearAnnotations() {
+    const board = this.getActiveBoard();
+    const vecCount = board?.vectors?.length || 0;
+    const zoneCount = board?.zones?.length || 0;
+    const total = vecCount + zoneCount;
+    if (!total) return 0;
+    this.pushHistory();
+    board.vectors = [];
+    board.zones = [];
+    this.state.ui.selectedVectorId = null;
+    this.notify('vector');
+    return total;
   }
 
   // ---- Tokens & Items ----
@@ -3449,6 +3493,7 @@ export class SidelineStore {
     this.state.ui.benchSwapPlayerId = null;
     this.state.ui.activeDrawer = null;
     this.state.ui.partsOverviewOpen = false;
+    this.state.ui.partsQuickOpen = false;
     this.state.ui.leftRailOpen = false;
     this.state.ui.rightRailOpen = false;
     this.state.ui.editingPlayerId = null;
@@ -3462,8 +3507,8 @@ export class SidelineStore {
     this.state.overlays.activeMoment = null;
 
     this.state.match = createInitialMatchDoc(this.state.match.team_id, cleanPlayers, prevRival);
-    this.state.mode = 'tactic';
-    this.state.previousMode = 'tactic';
+    this.state.mode = 'part1';
+    this.state.previousMode = 'part1';
     // Strictly preserve players & audio prefs
     await this.storage.savePlayers?.(cleanPlayers);
     await this.storage.setMeta?.('playersCatalogVersion', OFFICIAL_SQUAD_VERSION);
@@ -3778,12 +3823,56 @@ export class SidelineStore {
     this.notify('roster');
   }
 
+  /**
+   * Guarda los cambios del modal/editor de jugador, cierra el editor, persiste de forma
+   * inmediata en `IndexedDB` (`players` + `matches`) y re-renderiza cabecera y pizarra.
+   */
+  async saveAndClosePlayerEditor(playerId, patch = null) {
+    if (this.persistTimer) {
+      clearTimeout(this.persistTimer);
+      this.persistTimer = null;
+    }
+    if (playerId && patch && typeof patch === 'object') {
+      updatePlayerInMatch(this.state.match, playerId, patch);
+    }
+    if (this.state.ui.editingPlayerId === playerId || !playerId) {
+      this.state.ui.editingPlayerId = null;
+    }
+    await this.storage.savePlayers?.(this.state.match.players);
+    await this.storage.saveMatch?.(this.state.match);
+    this.notify('roster', false);
+    return playerId ? this.getPlayerById(playerId) : null;
+  }
+
   togglePlayerSecondaryPos(playerId, pos) {
     const p = this.getPlayerById(playerId);
     if (!p || !F7_POSITIONS.includes(pos) || pos === (p.primaryPos || p.primarySlot)) return;
     const cur = Array.isArray(p.secondaryPos) ? [...p.secondaryPos] : [];
     const next = cur.includes(pos) ? cur.filter((x) => x !== pos) : [...cur, pos];
     this.updatePlayer(playerId, { secondaryPos: next });
+  }
+
+  /**
+   * Aplica los perfiles oficiales (`primaryPos`, `secondaryPos` en orden exacto y `skills` 1–5)
+   * sobrescribiendo en `IndexedDB` sin pisar `jersey`/`dorsal` ni `aliases`.
+   */
+  async applyOfficialProfilesPreservingDorsals() {
+    if (this.persistTimer) {
+      clearTimeout(this.persistTimer);
+      this.persistTimer = null;
+    }
+    const res = applyOfficialProfilesPreservingDorsals(this.state.match.players, {
+      teamId: this.state.match.team_id,
+    });
+    this.state.match.players = res.players;
+    this.state.match.matrix = buildMatrixFromPlayers(res.players, {});
+    this.state.ui.editingPlayerId = null;
+
+    await this.storage.savePlayers?.(res.players);
+    await this.storage.setMeta?.('playersCatalogVersion', OFFICIAL_SQUAD_VERSION);
+    await this.storage.saveMatch?.(this.state.match);
+    this.notify('roster', false);
+    return res;
   }
 
   async syncOfficialSeedPlayers() {
@@ -3794,6 +3883,7 @@ export class SidelineStore {
     const { players, matrix } = createSeedPlayers(this.state.match.team_id);
     this.state.match.players = players;
     this.state.match.matrix = matrix;
+    this.state.ui.editingPlayerId = null;
     const validIds = new Set(players.map((p) => p.id));
     const isFreshMatch =
       !this.state.match.clock?.running &&
@@ -3840,11 +3930,17 @@ export class SidelineStore {
     return this.syncOfficialSeedPlayers();
   }
 
-  updatePlayerSkill(playerId, skillKey, value) {
+  updatePlayerSkill(playerId, skillKey, value, { silent = false } = {}) {
     const p = this.getPlayerById(playerId);
     if (!p) return;
     const clamped = Math.max(1, Math.min(5, Math.round(Number(value) || 3)));
     const nextSkills = { ...(p.skills || {}), [skillKey]: clamped };
+    if (silent) {
+      updatePlayerInMatch(this.state.match, playerId, { skills: nextSkills });
+      this._persistPlayers();
+      this.schedulePersist();
+      return;
+    }
     this.updatePlayer(playerId, { skills: nextSkills });
   }
 
@@ -3957,9 +4053,10 @@ export class SidelineStore {
   openSetupWizard(step = 1) {
     const clamped = Math.max(1, Math.min(3, Math.round(Number(step) || 1)));
     if (this.state.mode === 'config') {
-      this.state.mode = this.state.previousMode || 'tactic';
+      this.state.mode = PART_IDS.includes(this.state.previousMode) ? this.state.previousMode : this.getDefaultPartMode();
     }
     this.state.ui.activeDrawer = null;
+    this.state.ui.partsQuickOpen = false;
     this.state.ui.leftRailOpen = false;
     this.state.ui.rightRailOpen = false;
     this.state.ui.selectedTokenId = null;
@@ -4069,9 +4166,10 @@ export class SidelineStore {
   openGestureGuide(step = 0) {
     const clamped = Math.max(0, Math.min(2, Math.round(Number(step) || 0)));
     if (this.state.mode === 'config') {
-      this.state.mode = this.state.previousMode || 'tactic';
+      this.state.mode = PART_IDS.includes(this.state.previousMode) ? this.state.previousMode : this.getDefaultPartMode();
     }
     this.state.ui.activeDrawer = null;
+    this.state.ui.partsQuickOpen = false;
     this.state.ui.leftRailOpen = false;
     this.state.ui.rightRailOpen = false;
     this.state.ui.setupWizard = null;
@@ -4104,11 +4202,35 @@ export class SidelineStore {
     return true;
   }
 
-  openPartsOverview() {
+  openPartsQuick() {
     if (this.state.mode === 'config') {
-      this.state.mode = this.state.previousMode || 'tactic';
+      this.state.mode = PART_IDS.includes(this.state.previousMode) ? this.state.previousMode : this.getDefaultPartMode();
     }
     this.state.ui.activeDrawer = null;
+    this.state.ui.leftRailOpen = false;
+    this.state.ui.rightRailOpen = false;
+    this.state.ui.partsQuickOpen = true;
+    this.notify('partsQuick', false);
+    return true;
+  }
+
+  closePartsQuick() {
+    if (!this.state.ui.partsQuickOpen) return false;
+    this.state.ui.partsQuickOpen = false;
+    this.notify('partsQuick', false);
+    return true;
+  }
+
+  togglePartsQuick() {
+    return this.state.ui.partsQuickOpen ? this.closePartsQuick() : this.openPartsQuick();
+  }
+
+  openPartsOverview() {
+    if (this.state.mode === 'config') {
+      this.state.mode = PART_IDS.includes(this.state.previousMode) ? this.state.previousMode : this.getDefaultPartMode();
+    }
+    this.state.ui.activeDrawer = null;
+    this.state.ui.partsQuickOpen = false;
     this.state.ui.leftRailOpen = false;
     this.state.ui.rightRailOpen = false;
     this.state.ui.setupWizard = null;
@@ -4162,6 +4284,7 @@ export class SidelineStore {
     this.state.ui.gestureGuideStep = 0;
     this.state.ui.gestureGuideSeen = false;
     this.state.ui.partsOverviewOpen = false;
+    this.state.ui.partsQuickOpen = false;
     this.state.ui.showRailLabels = false;
     this.state.ui.activePlayMirrored = false;
     this.state.ui.activePlayRolesCardOpen = false;
@@ -4176,6 +4299,8 @@ export class SidelineStore {
     this.state.ui.breakBriefingOpen = true;
     this.state.ui.selectedTokenId = null;
     this.state.ui.selectedTokenTeam = null;
+    this.state.mode = 'part1';
+    this.state.previousMode = 'part1';
     this.state.match = createInitialMatchDoc();
     this.state.playbook = createSeedPlaybook();
     await this.storage.savePlayers(this.state.match.players);

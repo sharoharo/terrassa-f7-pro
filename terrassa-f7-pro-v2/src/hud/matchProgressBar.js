@@ -5,7 +5,7 @@
  *   - Estados: completada (verde sólido), activa corriendo (degradado + pulso), activa pausada (ámbar),
  *     tiempo cumplido sin auto-pausa (100% + botón rápido `Fin parte`), pendiente (translúcido)
  *   - Marcadores de eventos sobre cada segmento (`goal_team`, `goal_rival`, `blue_card`)
- *   - Lectura ultra-compacta (`P2 · 00:45 / 01:30`), etiqueta `TEST` y modo atenuado `MODO PIZARRA`
+ *   - Lectura ultra-compacta (`P2 · 00:45 / 01:30`), etiqueta `TEST` y botón rápido `Fin parte`
  */
 
 import { escapeHtml } from '../utils/ids.js';
@@ -72,7 +72,6 @@ export function computeMatchProgressState(store) {
   const durationSec = Math.max(10, store.getPeriodDurationSec());
   const running = Boolean(clock.running);
   const isFin = match.status === 'FIN';
-  const isPizarra = state.mode === 'tactic';
   const testMode = Boolean(match.testMode);
   const overtime = !isFin && elapsedSec >= durationSec;
 
@@ -107,14 +106,11 @@ export function computeMatchProgressState(store) {
   });
 
   const shownElapsed = Math.min(elapsedSec, durationSec);
-  const readout = isPizarra
-    ? 'MODO PIZARRA'
-    : isFin
-      ? 'FINAL'
-      : `P${activePeriod} · ${fmtMMSS(overtime ? elapsedSec : shownElapsed)} / ${fmtMMSS(durationSec)}`;
+  const readout = isFin
+    ? 'FINAL'
+    : `P${activePeriod} · ${fmtMMSS(overtime ? elapsedSec : shownElapsed)} / ${fmtMMSS(durationSec)}`;
 
   return {
-    isPizarra,
     isFin,
     periodCount,
     activePeriod,
@@ -174,11 +170,11 @@ export function renderMatchProgressBar(store) {
     .join('');
 
   return `
-    <div id="match-progress-bar" class="match-progress-bar ${prog.isPizarra ? 'is-pizarra-mode' : ''} ${prog.overtime ? 'is-overtime' : ''}" data-period-count="${prog.periodCount}" role="group" aria-label="Progreso del partido por partes">
+    <div id="match-progress-bar" class="match-progress-bar ${prog.overtime ? 'is-overtime' : ''}" data-period-count="${prog.periodCount}" role="group" aria-label="Progreso del partido por partes">
       <div class="mp-segments" style="--mp-cols:${prog.periodCount}">${segHtml}</div>
       <div class="mp-meta">
         ${prog.testMode ? '<span class="mp-test-pill" title="Modo prueba activo">TEST</span>' : ''}
-        <span id="mp-readout" class="mp-readout ${prog.isPizarra ? 'is-pizarra' : ''}">${escapeHtml(prog.readout)}</span>
+        <span id="mp-readout" class="mp-readout">${escapeHtml(prog.readout)}</span>
         <button
           type="button"
           id="mp-end-btn"
@@ -200,7 +196,6 @@ export function updateMatchProgressOnly(store) {
   if (!root) return;
   const prog = computeMatchProgressState(store);
 
-  root.classList.toggle('is-pizarra-mode', prog.isPizarra);
   root.classList.toggle('is-overtime', prog.overtime);
   root.dataset.periodCount = String(prog.periodCount);
 
@@ -218,7 +213,6 @@ export function updateMatchProgressOnly(store) {
   const readoutEl = document.getElementById('mp-readout');
   if (readoutEl) {
     readoutEl.textContent = prog.readout;
-    readoutEl.classList.toggle('is-pizarra', prog.isPizarra);
   }
 
   const endBtn = document.getElementById('mp-end-btn');

@@ -3,12 +3,12 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-  <meta name="description" content="Terrassa F7 Pro (Sideline Tablet v2.23) — PWA offline F7 Terrassa FC S12C con extracto de las 4 partes en una sola pantalla, plantilla oficial web/acta, 10 posiciones F7 y 26 jugadas con voz.">
+  <meta name="description" content="Terrassa F7 Pro (Sideline Tablet v2.26) — PWA offline F7 Terrassa FC S12C con vista operativa única de partido, vista rápida de partes en 1 toque, accesos Bloquear/Limpiar/Volumen y 26 jugadas con voz.">
   <meta name="theme-color" content="#154720">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="Terrassa F7">
-  <title>Terrassa F7 Pro — Sideline Tablet v2.23</title>
+  <title>Terrassa F7 Pro — Sideline Tablet v2.26</title>
   <link rel="icon" type="image/svg+xml" href="./public/icon.svg">
   <link rel="manifest" href="./public/manifest.json">
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -17,8 +17,8 @@
   <link rel="stylesheet" href="./src/styles/sideline.css">
 </head>
 <body>
-  <div id="app" class="app-root app-grid" data-mode="tactic" data-orientation="portrait" data-explain="false" data-locked="false" data-left-open="false" data-right-open="false" data-rail-labels="false">
-    <!-- Top bar: Formation + Eye + Mode Badge | Score + Clock | Rival Formation + Eye + Segmented Progress P1–PN -->
+  <div id="app" class="app-root app-grid" data-mode="part1" data-orientation="portrait" data-explain="false" data-locked="false" data-left-open="false" data-right-open="false" data-rail-labels="false">
+    <!-- Top bar: Formation + Eye + Part Badge + Quick Parts | Score + Clock | Rival Formation + Eye + Segmented Progress P1–PN -->
     <header id="hud-top" class="hud-top grid-top" role="banner"></header>
 
     <!-- Left-edge tap/swipe handle (visible when left panel is collapsed) + scrim backdrop -->
@@ -40,6 +40,8 @@
       <div id="tokens-layer" class="layer layer-tokens" aria-label="Fichas de jugadores y balón"></div>
       <!-- z-24: Contextual popovers anchored to pitch stage -->
       <div id="popover-layer" class="layer-popover" aria-live="polite"></div>
+      <!-- z-25: Floating top-corner quick Lock & Clear buttons -->
+      <div id="pitch-corner-actions-layer" class="pitch-corner-actions-layer" hidden aria-live="polite"></div>
       <!-- z-25: Floating 1-tap Quick Undo pill (visible only when canUndo) -->
       <div id="quick-undo-layer" class="quick-undo-layer" hidden aria-live="polite"></div>
       <!-- z-26: Break Assistant floating banner (between periods) -->
@@ -57,7 +59,7 @@
     <!-- Collapsible Right Drawer: Asistente, Jugadas, Jugadores, Edit/Config, Overlays -->
     <aside id="rail-right" class="side-rail rail-right rail-right-drawer" aria-label="Asistente, biblioteca y capas"></aside>
 
-    <!-- Bottom Strip: BANQUILLO (changes) + subtle version badge -->
+    <!-- Bottom Strip: BANQUILLO (changes) + quick Volume + Mic -->
     <footer id="hud-bottom" class="hud-bottom grid-bottom" role="contentinfo"></footer>
 
     <!-- z-35: Contextual drawers (Jugadas, Jugadores, ASSISTANT, Score, Mode Picker, Voice Help) -->
@@ -65,6 +67,9 @@
 
     <!-- z-40: Configuration screen (Screen 6) -->
     <div id="config-layer" class="layer-config" role="dialog" aria-modal="true" aria-label="Configuración del partido" hidden></div>
+
+    <!-- z-45: 1-tap Compact Quick Parts Popover -->
+    <div id="parts-quick-layer" class="layer-parts-quick" hidden aria-live="polite"></div>
 
     <!-- z-46/47: Parts Overview Extract, Lineup Intro Video Modal, Setup Wizard & 3-card Gesture Guide -->
     <div id="parts-overview-layer" class="layer-overview" role="dialog" aria-modal="true" aria-label="Extracto de las 4 partes" hidden></div>

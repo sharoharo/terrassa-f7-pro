@@ -502,12 +502,7 @@ export class VoiceCommands {
       return finalize({ ok: true, intent: 'team_formation', code: validCode });
     }
 
-    // --- Pizarra y vistas ---
-    if (/\b(modo pizarra|pizarra libre|ir a pizarra)\b/.test(text)) {
-      this.store.setModeByBadge('P');
-      speakQuery('Modo pizarra.');
-      return finalize({ ok: true, intent: 'mode_tactic' });
-    }
+    // --- Vistas ---
     if (/\b(salir explicacion|salir explicación|modo normal|cierra explicacion|cierra explicación)\b/.test(text)) {
       this.store.setExplainMode(false);
       speakQuery('Modo normal.');

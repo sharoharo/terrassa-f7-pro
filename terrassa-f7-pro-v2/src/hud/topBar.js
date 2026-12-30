@@ -59,12 +59,23 @@ export function renderTopBar(container, store) {
 
         <button
           type="button"
-          class="topbar-mode-badge ${modeBadge === 'P' ? 'is-pizarra' : 'is-part'}"
+          class="topbar-mode-badge is-part"
           data-action="drawer:modePicker"
-          title="Cambiar entre ${Array.from({ length: store.getPeriodCount ? store.getPeriodCount() : 4 }, (_, i) => i + 1).join(', ')} o modo Pizarra (P)"
-          aria-label="Modo o parte activa: ${modeBadge}"
+          title="Parte ${modeBadge} activa (${Array.from({ length: store.getPeriodCount ? store.getPeriodCount() : 4 }, (_, i) => `P${i + 1}`).join(' · ')}) — pulsar para cambiar"
+          aria-label="Parte activa: ${modeBadge}"
         >
-          <span>${modeBadge}</span>
+          <span>P${modeBadge}</span>
+        </button>
+
+        <button
+          type="button"
+          class="topbar-parts-quick-btn ${state.ui.partsQuickOpen ? 'is-active' : ''}"
+          data-action="partsQuick:toggle"
+          title="Vista rápida de partes (titulares, mínimos y cambios)"
+          aria-label="Vista rápida de partes"
+          aria-expanded="${Boolean(state.ui.partsQuickOpen)}"
+        >
+          ${icon('layers', 'hud-ico-xs')}
         </button>
       </div>
 

@@ -7,8 +7,8 @@
 
 import { DEFAULT_TEAM_ID, stampEntity } from '../utils/ids.js';
 
-export const APP_VERSION = 'v2.23';
-export const OFFICIAL_SQUAD_VERSION = 'terrassa-s12c-official-2026-v2.22';
+export const APP_VERSION = 'v2.26';
+export const OFFICIAL_SQUAD_VERSION = 'terrassa-s12c-official-2026-v2.24';
 
 export const F7_POSITIONS = ['P', 'DD', 'DI', 'C', 'BD', 'BI', 'MC', 'ED', 'EI', 'DC'];
 
@@ -368,7 +368,7 @@ export function normalizePlayer(raw, teamId = DEFAULT_TEAM_ID) {
     unoVsUno: clamp5(raw?.skills?.unoVsUno ?? Math.round(((t.velocidad || 6) + (t.vision || 6)) / 4)),
     balonParado: clamp5(raw?.skills?.balonParado ?? Math.round((t.balon_parado || 6) / 2)),
   };
-  const dorsal = Number(raw?.dorsal ?? raw?.number) || 1;
+  const dorsal = Number(raw?.dorsal ?? raw?.jersey ?? raw?.number) || 1;
   const available = raw?.available !== undefined
     ? Boolean(raw.available)
     : raw?.status !== 'injured' && raw?.status !== 'red_card' && raw?.status !== 'blue_card';
@@ -380,34 +380,36 @@ export function normalizePlayer(raw, teamId = DEFAULT_TEAM_ID) {
       ? raw.aliases.split(',').map((a) => a.trim()).filter(Boolean)
       : [];
 
-  return stampEntity(
-    {
-      id: raw?.id || `p_${Math.random().toString(36).slice(2, 10)}`,
-      name: String(raw?.name || 'Jugador').trim().slice(0, 24),
-      fullName: String(raw?.fullName || '').trim().slice(0, 64),
-      aliases,
-      dorsal,
-      number: dorsal,
-      available,
-      status,
-      userEdited: Boolean(raw?.userEdited),
-      primaryPos: pPos,
-      primarySlot: pPos,
-      secondaryPos: sec,
-      isGK: pPos === 'P',
-      skills,
-      traits: {
-        finalizacion: skills.gol * 2,
-        balon_parado: skills.balonParado * 2,
-        intensidad_def: skills.defensa * 2,
-        salida: skills.pase * 2,
-        velocidad: skills.ritmo * 2,
-        juego_aereo: t.juego_aereo || 6,
-        vision: Math.max(4, Math.min(10, Math.round((skills.pase + skills.unoVsUno)))),
-      },
+  const entity = {
+    id: raw?.id || `p_${Math.random().toString(36).slice(2, 10)}`,
+    name: String(raw?.name || 'Jugador').trim().slice(0, 24),
+    fullName: String(raw?.fullName || '').trim().slice(0, 64),
+    aliases,
+    dorsal,
+    number: dorsal,
+    available,
+    status,
+    userEdited: Boolean(raw?.userEdited),
+    primaryPos: pPos,
+    primarySlot: pPos,
+    secondaryPos: sec,
+    isGK: pPos === 'P',
+    skills,
+    traits: {
+      finalizacion: skills.gol * 2,
+      balon_parado: skills.balonParado * 2,
+      intensidad_def: skills.defensa * 2,
+      salida: skills.pase * 2,
+      velocidad: skills.ritmo * 2,
+      juego_aereo: t.juego_aereo || 6,
+      vision: Math.max(4, Math.min(10, Math.round((skills.pase + skills.unoVsUno)))),
     },
-    raw?.team_id || teamId
-  );
+  };
+  if (raw?.jersey !== undefined) {
+    entity.jersey = Number(raw.jersey) || dorsal;
+  }
+
+  return stampEntity(entity, raw?.team_id || teamId);
 }
 
 export function buildMatrixFromPlayers(players, existingMatrix = {}) {
@@ -545,6 +547,14 @@ export function createSeedPlayers(teamId = DEFAULT_TEAM_ID) {
   return { players, matrix };
 }
 
+function cleanLookupKey(s) {
+  return String(s || '')
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+}
+
 function sameSkills(a = {}, b = {}) {
   return (
     Number(a.ritmo) === Number(b.ritmo) &&
@@ -554,6 +564,167 @@ function sameSkills(a = {}, b = {}) {
     Number(a.unoVsUno) === Number(b.unoVsUno) &&
     Number(a.balonParado) === Number(b.balonParado)
   );
+}
+
+function samePosOrder(a = [], b = []) {
+  if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+  return a.every((v, idx) => v === b[idx]);
+}
+
+/**
+ * Perfiles tácticos oficiales Terrassa FC S12C (independientes del dorsal).
+ * Orden exacto de `secondaryPos[]` y `skills` 1–5.
+ */
+export const OFFICIAL_PLAYER_PROFILES = [
+  {
+    id: 'p_pepe',
+    matchKeys: ['pepe', 'christian', 'cristian', 'christian magalhaes de oliveira'],
+    primaryPos: 'ED',
+    secondaryPos: ['DD'],
+    skills: { ritmo: 5, gol: 2, defensa: 5, pase: 4, unoVsUno: 3, balonParado: 3 },
+  },
+  {
+    id: 'p_mael',
+    matchKeys: ['mael', 'mael caballero perez'],
+    primaryPos: 'DD',
+    secondaryPos: ['ED', 'C'],
+    skills: { ritmo: 4, gol: 2, defensa: 5, pase: 4, unoVsUno: 3, balonParado: 3 },
+  },
+  {
+    id: 'p_montes',
+    matchKeys: ['montes', 'hugo montes', 'hugo montes bello'],
+    primaryPos: 'ED',
+    secondaryPos: ['EI', 'DC'],
+    skills: { ritmo: 5, gol: 4, defensa: 3, pase: 3, unoVsUno: 4, balonParado: 3 },
+  },
+  {
+    id: 'p_enzo',
+    matchKeys: ['enzo', 'enzo lopez canet'],
+    primaryPos: 'ED',
+    secondaryPos: ['EI', 'DC'],
+    skills: { ritmo: 5, gol: 4, defensa: 3, pase: 3, unoVsUno: 4, balonParado: 4 },
+  },
+  {
+    id: 'p_fructu',
+    matchKeys: ['fructu', 'hugo fructuoso', 'hugo fructuoso castro'],
+    primaryPos: 'DI',
+    secondaryPos: ['DD', 'C'],
+    skills: { ritmo: 4, gol: 2, defensa: 4, pase: 4, unoVsUno: 3, balonParado: 3 },
+  },
+  {
+    id: 'p_jairo',
+    matchKeys: ['jairo', 'jairo tomas alarcon'],
+    primaryPos: 'EI',
+    secondaryPos: ['DC', 'ED'],
+    skills: { ritmo: 5, gol: 4, defensa: 3, pase: 4, unoVsUno: 5, balonParado: 5 },
+  },
+  {
+    id: 'p_nelson',
+    matchKeys: ['nelson', 'nelson matala boleka'],
+    primaryPos: 'C',
+    secondaryPos: ['DC', 'EI'],
+    skills: { ritmo: 3, gol: 3, defensa: 4, pase: 5, unoVsUno: 4, balonParado: 4 },
+  },
+  {
+    id: 'p_luc',
+    matchKeys: ['luc', 'luc alfred sprey martin'],
+    primaryPos: 'DC',
+    secondaryPos: ['EI', 'ED'],
+    skills: { ritmo: 4, gol: 5, defensa: 3, pase: 3, unoVsUno: 4, balonParado: 3 },
+  },
+  {
+    id: 'p_dani',
+    matchKeys: ['dani', 'daniel', 'daniel sanchez vilches'],
+    primaryPos: 'DI',
+    secondaryPos: ['EI', 'C'],
+    skills: { ritmo: 4, gol: 3, defensa: 4, pase: 4, unoVsUno: 3, balonParado: 4 },
+  },
+  {
+    id: 'p_akon',
+    matchKeys: ['akon', 'otoniel', 'akon otoniel bello rodriguez'],
+    primaryPos: 'P',
+    secondaryPos: [],
+    skills: { ritmo: 3, gol: 1, defensa: 4, pase: 4, unoVsUno: 2, balonParado: 3 },
+  },
+];
+
+const OFFICIAL_PROFILE_BY_ID = new Map(OFFICIAL_PLAYER_PROFILES.map((pr) => [pr.id, pr]));
+
+/**
+ * Encuentra el perfil oficial correspondiente a un jugador por `id`, `name`, `fullName` o `aliases`
+ * (ignorando completamente su dorsal/jersey).
+ */
+export function findOfficialProfileForPlayer(player) {
+  if (!player) return null;
+  if (player.id && OFFICIAL_PROFILE_BY_ID.has(player.id)) {
+    return OFFICIAL_PROFILE_BY_ID.get(player.id);
+  }
+  const candidates = new Set();
+  if (player.name) candidates.add(cleanLookupKey(player.name));
+  if (player.fullName) candidates.add(cleanLookupKey(player.fullName));
+  if (Array.isArray(player.aliases)) {
+    player.aliases.forEach((a) => {
+      const ca = cleanLookupKey(a);
+      if (ca) candidates.add(ca);
+    });
+  }
+  if (!candidates.size) return null;
+  return (
+    OFFICIAL_PLAYER_PROFILES.find((pr) =>
+      pr.matchKeys.some((k) => candidates.has(k))
+    ) || null
+  );
+}
+
+/**
+ * Aplica los perfiles oficiales (`primaryPos`, `secondaryPos` en orden exacto y `skills` 1–5)
+ * sobre una lista existente de jugadores **sin pisar** `jersey`/`dorsal`/`number`, `name`, `aliases`,
+ * `available` ni `status`. Nunca hace shallow-merge de `skills`, `secondaryPos` ni `traits`.
+ */
+export function applyOfficialProfilesPreservingDorsals(savedPlayers = [], { teamId = DEFAULT_TEAM_ID } = {}) {
+  const list = Array.isArray(savedPlayers) ? savedPlayers : [];
+  const updatedIds = [];
+
+  const nextPlayers = list.map((raw) => {
+    const p = normalizePlayer(raw, teamId);
+    const profile = findOfficialProfileForPlayer(p);
+    if (!profile) return p;
+
+    updatedIds.push(p.id);
+    const preservedDorsal = Number(raw?.dorsal ?? raw?.jersey ?? raw?.number ?? p.dorsal) || p.dorsal;
+    const preservedAliases = Array.isArray(raw?.aliases)
+      ? raw.aliases.map((a) => String(a || '').trim()).filter(Boolean)
+      : [...(p.aliases || [])];
+
+    const replacement = {
+      id: p.id,
+      team_id: p.team_id || teamId,
+      name: p.name,
+      fullName: p.fullName,
+      dorsal: preservedDorsal,
+      number: preservedDorsal,
+      aliases: preservedAliases,
+      available: p.available,
+      status: p.status,
+      primaryPos: profile.primaryPos,
+      primarySlot: profile.primaryPos,
+      secondaryPos: [...profile.secondaryPos],
+      skills: { ...profile.skills },
+      traits: undefined,
+      userEdited: false,
+    };
+    if (raw?.jersey !== undefined) {
+      replacement.jersey = Number(raw.jersey) || preservedDorsal;
+    }
+
+    return normalizePlayer(replacement, teamId);
+  });
+
+  return {
+    players: nextPlayers,
+    updatedCount: updatedIds.length,
+    updatedIds,
+  };
 }
 
 // Huellas exactas de semillas anteriores (v2.0–v2.20, v2.21 y el Dani desincronizado) para migrar solo registros no editados
@@ -602,7 +773,7 @@ const LEGACY_SEED_SNAPSHOTS = {
 
 export function isDesyncedLegacyDani(player) {
   if (!player) return false;
-  const cleanName = String(player.name || '').trim().toLowerCase();
+  const cleanName = cleanLookupKey(player.name);
   const isDani = player.id === 'p_dani' || cleanName === 'dani' || cleanName === 'daniel';
   if (!isDani) return false;
   const sk = player.skills || {};
@@ -614,24 +785,49 @@ export function isDesyncedLegacyDani(player) {
   );
 }
 
-function matchesUneditedLegacySeed(player) {
-  if (!player || player.userEdited === true) return false;
-  if (isDesyncedLegacyDani(player)) return true;
-  const snaps = LEGACY_SEED_SNAPSHOTS[player.id];
-  if (!snaps) return false;
-  const dorsal = Number(player.dorsal ?? player.number);
+/**
+ * Devuelve:
+ *  - 'full': coincide con una semilla antigua completa (incluido dorsal antiguo)
+ *  - 'profile_only': coincide con skills/posiciones de una semilla anterior pero el entrenador ya tenía dorsal personalizado
+ *  - null: registro personalizado/editado manualmente -> no tocar en silencio
+ */
+function classifyLegacySeedMatch(player, officialTarget) {
+  if (!player || player.userEdited === true) return null;
+  if (isDesyncedLegacyDani(player)) {
+    const dorsal = Number(player.dorsal ?? player.jersey ?? player.number);
+    return dorsal === 3 || dorsal === 18 ? 'full' : 'profile_only';
+  }
+  const profileId = officialTarget?.id || player.id;
+  const snaps = LEGACY_SEED_SNAPSHOTS[profileId];
+  if (!snaps) return null;
+  const dorsal = Number(player.dorsal ?? player.jersey ?? player.number);
   const pPos = player.primaryPos || player.primarySlot;
-  return snaps.some((s) => s.dorsal === dorsal && s.primaryPos === pPos && sameSkills(player.skills, s.skills));
+  const fullMatch = snaps.some((s) => s.dorsal === dorsal && s.primaryPos === pPos && sameSkills(player.skills, s.skills));
+  if (fullMatch) return 'full';
+
+  // También detecta semillas previas cuyo dorsal ya fue ajustado por el entrenador pero conservan primaryPos+skills viejos
+  const profileOnlyMatch = snaps.some((s) => s.primaryPos === pPos && sameSkills(player.skills, s.skills));
+  if (profileOnlyMatch) {
+    const alreadyExactOfficial =
+      officialTarget &&
+      pPos === officialTarget.primaryPos &&
+      samePosOrder(player.secondaryPos, officialTarget.secondaryPos) &&
+      sameSkills(player.skills, officialTarget.skills);
+    return alreadyExactOfficial ? null : 'profile_only';
+  }
+  return null;
 }
 
 /**
  * Migración segura y no destructiva de `IndexedDB → players`:
- *  - Solo actualiza registros que coincidan con una semilla anterior no editada o con el `Dani` desincronizado.
+ *  - Reemplaza en profundidad (`primaryPos`, `secondaryPos` en orden exacto, `skills` y `traits` recalculados)
+ *    sin hacer shallow-merge que arrastre `skills` o `secondaryPos` viejos de semillas anteriores.
+ *  - Si el jugador tenía un dorsal personalizado pero perfil de semilla antigua, actualiza el perfil respetando su dorsal y alias.
  *  - Conserva intactas las ediciones manuales (`userEdited: true` o valores personalizados) y jugadores añadidos.
- *  - Preserva `available`, `status` y alias personalizados.
  */
 export function migrateLegacySeedPlayers(savedPlayers = [], { currentVersion = null, teamId = DEFAULT_TEAM_ID } = {}) {
-  const list = Array.isArray(savedPlayers) ? savedPlayers.map((p) => normalizePlayer(p, teamId)) : [];
+  const rawList = Array.isArray(savedPlayers) ? savedPlayers : [];
+  const list = rawList.map((p) => normalizePlayer(p, teamId));
   if (!list.length) {
     return { players: [], migrated: false, migratedIds: [] };
   }
@@ -641,26 +837,68 @@ export function migrateLegacySeedPlayers(savedPlayers = [], { currentVersion = n
   const alreadyLatest = currentVersion === OFFICIAL_SQUAD_VERSION;
   const migratedIds = [];
 
-  const nextPlayers = list.map((p) => {
-    const target = officialById.get(p.id) || (isDesyncedLegacyDani(p) ? officialById.get('p_dani') : null);
+  const nextPlayers = list.map((p, idx) => {
+    const raw = rawList[idx];
+    const matchedProfile = findOfficialProfileForPlayer(p);
+    const target =
+      officialById.get(p.id) ||
+      (matchedProfile ? officialById.get(matchedProfile.id) : null) ||
+      (isDesyncedLegacyDani(p) ? officialById.get('p_dani') : null);
     if (!target) return p;
 
-    // Incluso si la versión ya estaba marcada, corrige cualquier Dani desincronizado no editado manualmente
-    const shouldMigrate = alreadyLatest
-      ? (!p.userEdited && isDesyncedLegacyDani(p))
-      : matchesUneditedLegacySeed(p);
+    const matchKind = alreadyLatest
+      ? (!p.userEdited && isDesyncedLegacyDani(p) ? 'full' : null)
+      : classifyLegacySeedMatch(p, target);
 
-    if (!shouldMigrate) return p;
+    if (!matchKind) return p;
 
     migratedIds.push(p.id);
+
+    if (matchKind === 'profile_only') {
+      const preservedDorsal = Number(raw?.dorsal ?? raw?.jersey ?? raw?.number ?? p.dorsal) || p.dorsal;
+      const preservedAliases = Array.isArray(raw?.aliases)
+        ? raw.aliases.map((a) => String(a || '').trim()).filter(Boolean)
+        : [...(p.aliases || [])];
+      const replacement = {
+        id: p.id,
+        team_id: p.team_id || teamId,
+        name: p.name,
+        fullName: p.fullName || target.fullName,
+        dorsal: preservedDorsal,
+        number: preservedDorsal,
+        aliases: preservedAliases,
+        available: p.available,
+        status: p.status,
+        primaryPos: target.primaryPos,
+        primarySlot: target.primaryPos,
+        secondaryPos: [...target.secondaryPos],
+        skills: { ...target.skills },
+        traits: undefined,
+        userEdited: false,
+      };
+      if (raw?.jersey !== undefined) {
+        replacement.jersey = Number(raw.jersey) || preservedDorsal;
+      }
+      return normalizePlayer(replacement, teamId);
+    }
+
     const mergedAliases = [...new Set([...(target.aliases || []), ...(p.aliases || [])])];
     return normalizePlayer(
       {
-        ...target,
         id: p.id,
+        team_id: p.team_id || teamId,
+        name: target.name,
+        fullName: target.fullName,
+        dorsal: target.dorsal,
+        number: target.dorsal,
         available: p.available,
         status: p.status,
         aliases: mergedAliases,
+        primaryPos: target.primaryPos,
+        primarySlot: target.primaryPos,
+        secondaryPos: [...target.secondaryPos],
+        skills: { ...target.skills },
+        traits: undefined,
         userEdited: false,
       },
       teamId

@@ -108,6 +108,14 @@ export function renderBottomDocks(container, store) {
       ? `<button type="button" class="bench-label is-picking bench-cancel-btn" data-action="bench:cancel" title="Cancelar cambio"><span>TITULAR?</span>${icon('close', 'hud-ico-2xs')}</button>`
       : '<span class="bench-label">BANQUILLO</span>';
 
+  const voiceMode = state.voice?.mode || 'alerts';
+  const voiceStateMeta = {
+    all:    { label: 'Activo',   icon: 'volume',    cls: 'is-voice-all',    title: 'Voz: Activo (todas las locuciones) — pulsa para cambiar a Alertas' },
+    alerts: { label: 'Alertas',  icon: 'volume',    cls: 'is-voice-alerts', title: 'Voz: Alertas (solo avisos clave) — pulsa para silenciar' },
+    off:    { label: 'Silencio', icon: 'volumeOff', cls: 'is-voice-off',    title: 'Voz: Silencio — pulsa para activar voz' },
+  };
+  const vMeta = voiceStateMeta[voiceMode] || voiceStateMeta.alerts;
+
   container.innerHTML = `
     <div class="bench-strip-wrap">
       <div class="bench-version-tag ${state.match.testMode ? 'is-test' : ''}" title="Terrassa F7 Pro ${APP_VERSION}">
@@ -134,6 +142,20 @@ export function renderBottomDocks(container, store) {
 
       <button
         type="button"
+        class="bottom-voice-btn ${vMeta.cls}"
+        data-action="voice:quickCycle"
+        data-voice-state="${voiceMode}"
+        title="${vMeta.title}"
+        aria-label="Volumen de voz: ${vMeta.label}"
+        aria-pressed="${voiceMode !== 'off'}"
+      >
+        ${icon(vMeta.icon, 'hud-ico-sm')}
+        <span class="bottom-voice-lbl">${vMeta.label}</span>
+        <span class="voice-dot dot-${voiceMode}" aria-hidden="true"></span>
+      </button>
+
+      <button
+        type="button"
         class="bottom-mic-btn mic-btn ${state.voice.listening ? 'is-listening' : ''}"
         data-action="voice:mic"
         data-voice-tap="true"
@@ -153,11 +175,12 @@ function renderExplainBottomBar(container, store) {
   const locked = state.ui.explainLocked;
   const notesOpen = state.ui.explainNotesOpen;
   const noteText = store.getCurrentExplainNote();
+  const activeP = Math.max(1, Number(state.match.clock?.period) || 1);
   const stepBadge = stepInfo
     ? `Paso ${stepInfo.index + 1}/${stepInfo.total}`
     : state.mode.startsWith('part')
       ? `PARTE ${state.mode.replace('part', '')}`
-      : 'Pizarra';
+      : `PARTE ${activeP}`;
 
   const notesDrawer = notesOpen
     ? `

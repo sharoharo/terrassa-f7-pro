@@ -129,11 +129,11 @@ export function renderLeftRail(container, store) {
           type="button"
           class="rail-circle-btn ${showLabels ? 'has-label' : ''} voice-state-${voiceMode}"
           data-action="voice:cycle"
-          title="Audio: ${audioOn ? (voiceMode === 'all' ? 'Sí (Todo)' : 'Sí (Alertas)') : 'No (Off)'} — pulsa para cambiar"
-          aria-label="${audioOn ? 'Audio activo' : 'Audio silenciado'}"
+          title="Volumen: ${voiceMode === 'all' ? 'Activo' : voiceMode === 'alerts' ? 'Alertas' : 'Silencio'} — pulsa para cambiar"
+          aria-label="Volumen de voz: ${voiceMode === 'all' ? 'Activo' : voiceMode === 'alerts' ? 'Alertas' : 'Silencio'}"
         >
           ${icon(audioOn ? 'volume' : 'volumeOff', 'rail-ico-sm')}
-          ${showLabels ? `<span class="rail-btn-label">${audioOn ? 'Audio' : 'Silencio'}</span>` : ''}
+          ${showLabels ? `<span class="rail-btn-label">${voiceMode === 'all' ? 'Activo' : voiceMode === 'alerts' ? 'Alertas' : 'Silencio'}</span>` : ''}
           <span class="voice-dot dot-${voiceMode}"></span>
         </button>
         <button
@@ -332,6 +332,7 @@ export function renderRightEdgeHandle(container, store) {
     Boolean(state.ui.setupWizard) ||
     Boolean(state.ui.gestureGuideOpen) ||
     Boolean(state.ui.partsOverviewOpen) ||
+    Boolean(state.ui.partsQuickOpen) ||
     state.mode === 'config';
 
   if (hideHandle) {
@@ -385,6 +386,7 @@ export function renderLeftEdgeHandle(container, store) {
     Boolean(state.ui.setupWizard) ||
     Boolean(state.ui.gestureGuideOpen) ||
     Boolean(state.ui.partsOverviewOpen) ||
+    Boolean(state.ui.partsQuickOpen) ||
     state.mode === 'config';
 
   if (hideHandle) {

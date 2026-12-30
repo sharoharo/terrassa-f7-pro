@@ -26,16 +26,16 @@ function createMemoryStorage() {
   };
 }
 
-test('matchProgressBar: modo Pizarra atenúa barra y muestra MODO PIZARRA', async () => {
+test('matchProgressBar: vista operativa única siempre muestra la parte activa (sin MODO PIZARRA)', async () => {
   const store = new SidelineStore(createMemoryStorage());
   await store.hydrate();
-  store.state.mode = 'tactic';
+  assert.equal(store.state.mode, 'part1');
   const prog = computeMatchProgressState(store);
-  assert.equal(prog.isPizarra, true);
-  assert.equal(prog.readout, 'MODO PIZARRA');
+  assert.equal(prog.activePeriod, 1);
+  assert.match(prog.readout, /^P1 · 00:00 \/ 15:00$/);
   const html = renderMatchProgressBar(store);
-  assert.match(html, /is-pizarra-mode/);
-  assert.match(html, /MODO PIZARRA/);
+  assert.doesNotMatch(html, /is-pizarra-mode/);
+  assert.doesNotMatch(html, /MODO PIZARRA/);
   if (store.persistTimer) clearTimeout(store.persistTimer);
 });
 

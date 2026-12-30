@@ -584,7 +584,7 @@ export function buildHalfTimeBriefing({
  */
 export function previewLiveSubstitutionImpact({
   match,
-  mode = 'tactic',
+  mode = 'part1',
   outTokenId,
   inPlayerId,
   activePlay = null,
@@ -597,8 +597,9 @@ export function previewLiveSubstitutionImpact({
     periodCount: match.periodCount ?? rules.periodCount ?? rules.periodsCount,
   });
   const isPart = typeof mode === 'string' && mode.startsWith('part');
-  const periodNum = isPart ? Math.max(1, Math.min(periodCount, Number(mode.replace('part', '')) || 1)) : 1;
-  const board = isPart ? match.parts?.[mode] : match.tacticBoard;
+  const fallbackPeriod = Math.max(1, Math.min(periodCount, Number(match.clock?.period) || 1));
+  const periodNum = isPart ? Math.max(1, Math.min(periodCount, Number(mode.replace('part', '')) || 1)) : fallbackPeriod;
+  const board = match.parts?.[`part${periodNum}`] || match.parts?.part1 || match.tacticBoard;
   if (!board) return null;
 
   const outToken = (board.homeTokens || []).find((t) => t.id === outTokenId);

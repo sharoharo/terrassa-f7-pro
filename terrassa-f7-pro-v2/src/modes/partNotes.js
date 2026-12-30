@@ -52,7 +52,7 @@ export function renderPartNotes(container, store) {
     ? `${stepInfo.play.code} · Paso ${stepInfo.index + 1}/${stepInfo.total}`
     : targetPart
       ? `NOTAS ${targetPart.label}`
-      : 'NOTAS PIZARRA';
+      : 'NOTAS PARTE 1';
 
   const noteContent = stepInfo?.step?.note || targetPart?.notes || state.match.premises || '';
 

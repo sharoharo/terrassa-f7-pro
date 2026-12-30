@@ -60,42 +60,48 @@ export function updatePlayerInMatch(match, playerId, patch) {
       }
     });
   }
+  const nextSkills = patch.skills !== undefined
+    ? { ...(cur.skills || {}), ...(patch.skills || {}) }
+    : { ...(cur.skills || {}) };
+  const nextDorsal = patch.dorsal ?? patch.jersey ?? patch.number ?? cur.dorsal;
   const isManualProfileEdit =
     patch.name !== undefined ||
     patch.fullName !== undefined ||
     patch.dorsal !== undefined ||
+    patch.jersey !== undefined ||
     patch.number !== undefined ||
     patch.primaryPos !== undefined ||
     patch.primarySlot !== undefined ||
     patch.secondaryPos !== undefined ||
     patch.skills !== undefined ||
     patch.aliases !== undefined;
-  const merged = normalizePlayer(
-    {
-      ...cur,
-      ...patch,
-      fullName: patch.fullName !== undefined ? patch.fullName : cur.fullName,
-      dorsal: patch.dorsal ?? patch.number ?? cur.dorsal,
-      primaryPos: nextPrimary,
-      primarySlot: nextPrimary,
-      secondaryPos: nextSec,
-      aliases: patch.aliases !== undefined ? patch.aliases : cur.aliases,
-      userEdited: patch.userEdited !== undefined ? Boolean(patch.userEdited) : (Boolean(cur.userEdited) || isManualProfileEdit),
-    },
-    match.team_id
-  );
-  match.players[idx] = merged;
-  match.matrix = buildMatrixFromPlayers(match.players, match.matrix);
-  if (patch.primaryPos !== undefined || patch.primarySlot !== undefined) {
-    if (!match.matrix[playerId]) match.matrix[playerId] = {};
-    match.matrix[playerId][merged.primaryPos] = Math.max(9, Number(match.matrix[playerId][merged.primaryPos]) || 9);
+  const candidate = {
+    ...cur,
+    ...patch,
+    fullName: patch.fullName !== undefined ? patch.fullName : cur.fullName,
+    dorsal: nextDorsal,
+    number: nextDorsal,
+    primaryPos: nextPrimary,
+    primarySlot: nextPrimary,
+    secondaryPos: nextSec,
+    skills: nextSkills,
+    traits: patch.skills !== undefined ? undefined : cur.traits,
+    aliases: patch.aliases !== undefined ? [...patch.aliases] : [...(cur.aliases || [])],
+    userEdited: patch.userEdited !== undefined ? Boolean(patch.userEdited) : (Boolean(cur.userEdited) || isManualProfileEdit),
+  };
+  if (cur.jersey !== undefined || patch.jersey !== undefined) {
+    candidate.jersey = Number(patch.jersey ?? nextDorsal) || Number(nextDorsal) || 1;
   }
-  if (patch.secondaryPos !== undefined) {
-    if (!match.matrix[playerId]) match.matrix[playerId] = {};
-    merged.secondaryPos.forEach((pos, secIdx) => {
-      const floor = Math.max(6, 8 - Math.min(2, secIdx));
-      match.matrix[playerId][pos] = Math.max(floor, Number(match.matrix[playerId][pos]) || floor);
-    });
+  const merged = normalizePlayer(candidate, match.team_id);
+  match.players[idx] = merged;
+
+  const posChanged = patch.primaryPos !== undefined || patch.primarySlot !== undefined || patch.secondaryPos !== undefined;
+  if (posChanged && match.matrix?.[playerId]) {
+    const nextExisting = { ...(match.matrix || {}) };
+    delete nextExisting[playerId];
+    match.matrix = buildMatrixFromPlayers(match.players, nextExisting);
+  } else {
+    match.matrix = buildMatrixFromPlayers(match.players, match.matrix);
   }
   return true;
 }

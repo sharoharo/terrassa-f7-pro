@@ -53,7 +53,7 @@ export function renderConfigView(container, store) {
       <header class="cfg-head">
         <div>
           <h1>Ajustes · ${escapeHtml(match.homeName)} vs ${escapeHtml(match.rival.name)}</h1>
-          <p class="muted-xs">Terrassa F7 Pro <strong>${APP_VERSION}</strong> · <span class="badge-part-sync">${state.previousMode?.startsWith('part') ? `PARTE ${state.previousMode.replace('part', '')}` : 'PIZARRA (P)'}</span> · <span>${periodCount}×${durShort}</span>${match.testMode ? ` · <span class="badge-test">MODO TEST ${periodCount}×${durShort}</span>` : ''} · Offline-first (IndexedDB v2)</p>
+          <p class="muted-xs">Terrassa F7 Pro <strong>${APP_VERSION}</strong> · <span class="badge-part-sync">PARTE ${state.previousMode?.startsWith('part') ? state.previousMode.replace('part', '') : Math.max(1, Number(match.clock?.period) || 1)}</span> · <span>${periodCount}×${durShort}</span>${match.testMode ? ` · <span class="badge-test">MODO TEST ${periodCount}×${durShort}</span>` : ''} · Offline-first (IndexedDB v2)</p>
         </div>
         <button type="button" class="btn-secondary" data-action="config:close">${icon('close', 'hud-ico-sm')}<span>Volver</span></button>
       </header>
@@ -330,6 +330,7 @@ function buildSquadTab(store) {
       <div class="cfg-card-head-row">
         <h2>Matriz de aptitudes (1–10)</h2>
         <div class="chip-row">
+          <button type="button" class="btn-primary sm-btn" data-action="players:applyOfficialProfiles" title="Sobrescribe posición 1.ª, secundarias en orden exacto y habilidades (1–5) sin modificar dorsales ni alias">${icon('sparkles', 'hud-ico-xs')}<span>Aplicar perfiles oficiales (mantener dorsales)</span></button>
           <button type="button" class="btn-secondary sm-btn" data-action="players:syncOfficial" title="Sincronizar plantilla oficial Terrassa FC S12C (web y acta)">${icon('refresh', 'hud-ico-xs')}<span>Sincronizar plantilla oficial</span></button>
           <button type="button" class="btn-secondary sm-btn" data-action="players:exportJson">${icon('download', 'hud-ico-xs')}<span>Exportar</span></button>
           <button type="button" class="btn-secondary sm-btn" data-action="players:copyJson">${icon('copy', 'hud-ico-xs')}<span>Copiar</span></button>

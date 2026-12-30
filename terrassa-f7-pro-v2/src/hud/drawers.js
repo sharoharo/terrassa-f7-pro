@@ -111,12 +111,11 @@ function buildModePickerDrawer(store) {
       sub: isLive ? 'Cambios en vivo' : ordinals[idx],
     };
   });
-  options.push({ id: 'P', label: 'PIZARRA', sub: 'Modo libre (P)' });
   const rangeLabel = periodCount === 1 ? 'Parte 1' : `Partes 1–${periodCount}`;
 
   return `
     <header class="drawer-head">
-      <h3>Seleccionar parte o pizarra</h3>
+      <h3>Seleccionar parte</h3>
       <button type="button" class="icon-btn-sm" data-action="drawer:close">${icon('close', 'hud-ico-sm')}</button>
     </header>
     <div class="mode-picker-grid">
@@ -375,12 +374,18 @@ function buildPlayersDrawer(store) {
         .join('');
 
       const skillSummary = Object.entries(SKILL_META)
-        .map(([k, m]) => `<span class="sk-mini">${m.short}:${p.skills?.[k] ?? 3}</span>`)
+        .map(([k, m]) => `<span class="sk-mini" data-sk-key="${k}">${m.short}:${p.skills?.[k] ?? 3}</span>`)
         .join('');
+
+      const secHeaderChips = secList.length
+        ? secList
+            .map((pos, idx) => `<span class="pi-sec-chip" title="Secundaria #${idx + 1}: ${escapeHtml(F7_POSITION_LABELS[pos] || pos)}">${escapeHtml(pos)}·${idx + 1}</span>`)
+            .join('')
+        : '';
 
       const editorHtml = isEditing
         ? `
-          <div class="player-editor">
+          <div class="player-editor" data-player-editor-id="${p.id}">
             <div class="form-row-3">
               <label class="cfg-field"><span>Nombre</span><input type="text" data-pedit-id="${p.id}" data-pedit-field="name" value="${escapeHtml(p.name)}" maxlength="20" /></label>
               <label class="cfg-field"><span>Dorsal</span><input type="number" min="1" max="99" data-pedit-id="${p.id}" data-pedit-field="dorsal" value="${dorsal}" /></label>
@@ -416,7 +421,7 @@ function buildPlayersDrawer(store) {
                   .map(
                     ([k, m]) => `
                     <label class="skill-slider">
-                      <span>${m.label}: <strong>${p.skills?.[k] ?? 3}</strong></span>
+                      <span>${m.label}: <strong data-pskill-val="${k}">${p.skills?.[k] ?? 3}</strong></span>
                       <input type="range" min="1" max="5" step="1" data-pskill-id="${p.id}" data-pskill-key="${k}" value="${p.skills?.[k] ?? 3}" />
                     </label>
                   `
@@ -429,21 +434,25 @@ function buildPlayersDrawer(store) {
                 <input type="checkbox" data-pavail-id="${p.id}" ${p.available !== false ? 'checked' : ''} />
                 <span>Disponible en convocatoria</span>
               </label>
-              <button type="button" class="chip-btn is-danger" data-action="player:delete:${p.id}">Eliminar</button>
+              <div class="pedit-foot-btns">
+                <button type="button" class="btn-primary sm-btn" data-action="player:save:${p.id}">${icon('check', 'hud-ico-xs')}<span>Guardar y cerrar</span></button>
+                <button type="button" class="chip-btn is-danger" data-action="player:delete:${p.id}">Eliminar</button>
+              </div>
             </div>
           </div>
         `
         : '';
 
       return `
-        <article class="player-info-card ${!stats.meetsMin && p.available !== false && p.status === 'available' ? 'is-under-min' : ''}">
+        <article class="player-info-card ${!stats.meetsMin && p.available !== false && p.status === 'available' ? 'is-under-min' : ''}" data-player-card-id="${p.id}">
           <div class="pi-top-row">
             <div class="pi-left">
               <span class="pi-dorsal" style="background:${state.match.homeColor}">${dorsal}</span>
               <div class="pi-meta">
                 <div class="pi-name">
                   <strong title="${escapeHtml(p.fullName || p.name)}">${escapeHtml(p.name)}</strong>
-                  <span class="pi-slot">${escapeHtml(pPos)}${secList.length ? ` (${secList.join('/')})` : ''}${slotNow ? ` · En campo` : ''}</span>
+                  <span class="pi-slot">${escapeHtml(pPos)}${slotNow ? ` · En campo` : ''}</span>
+                  ${secHeaderChips ? `<span class="pi-sec-chips">${secHeaderChips}</span>` : ''}
                 </div>
                 <div class="pi-sub">
                   <span class="pi-parts">${partsBadges}</span>
@@ -455,7 +464,7 @@ function buildPlayersDrawer(store) {
               </div>
             </div>
             <div class="pi-right">
-              <button type="button" class="icon-btn-sm ${isEditing ? 'is-active' : ''}" data-action="player:edit:${p.id}" title="${isEditing ? 'Cerrar edición' : 'Editar jugador'}" aria-label="${isEditing ? 'Cerrar edición' : 'Editar jugador'}">${icon(isEditing ? 'check' : 'edit', 'hud-ico-xs')}</button>
+              <button type="button" class="icon-btn-sm ${isEditing ? 'is-active' : ''}" data-action="${isEditing ? `player:save:${p.id}` : `player:edit:${p.id}`}" title="${isEditing ? 'Guardar y cerrar edición' : 'Editar jugador'}" aria-label="${isEditing ? 'Guardar y cerrar edición' : 'Editar jugador'}">${icon(isEditing ? 'check' : 'edit', 'hud-ico-xs')}</button>
               <select class="status-sel" data-player-status-cfg="${p.id}" aria-label="Estado de ${escapeHtml(p.name)}" style="border-color:${stMeta.color}">
                 ${Object.entries(PLAYER_STATUS_META)
                   .filter(([k]) => k !== 'benched')
@@ -476,6 +485,7 @@ function buildPlayersDrawer(store) {
       <button type="button" class="icon-btn-sm" data-action="drawer:close">${icon('close', 'hud-ico-sm')}</button>
     </header>
     <div class="players-io-bar">
+      <button type="button" class="btn-primary sm-btn" data-action="players:applyOfficialProfiles" title="Sobrescribe posición 1.ª, secundarias en orden exacto y habilidades (1–5) sin modificar dorsales ni alias">${icon('sparkles', 'hud-ico-xs')}<span>Aplicar perfiles oficiales (mantener dorsales)</span></button>
       <button type="button" class="btn-secondary sm-btn" data-action="players:syncOfficial" title="Sincronizar plantilla oficial Terrassa FC S12C (web y acta)">${icon('refresh', 'hud-ico-xs')}<span>Sincronizar plantilla oficial</span></button>
       <button type="button" class="btn-secondary sm-btn" data-action="players:exportJson">${icon('download', 'hud-ico-xs')}<span>Exportar</span></button>
       <button type="button" class="btn-secondary sm-btn" data-action="players:copyJson">${icon('copy', 'hud-ico-xs')}<span>Copiar</span></button>
@@ -948,7 +958,7 @@ function buildVoiceHelpDrawer(store) {
     },
     {
       title: 'Cronómetro y partes',
-      cmds: ['inicio primera parte', 'pausa', 'reanuda', 'minuto', 'añade 2 minutos', 'corrige minuto 10', 'fin parte', 'modo pizarra'],
+      cmds: ['inicio primera parte', 'pausa', 'reanuda', 'minuto', 'añade 2 minutos', 'corrige minuto 10', 'fin parte'],
     },
     {
       title: 'Consultas (prioridad alta)',
