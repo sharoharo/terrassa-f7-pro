@@ -139,9 +139,9 @@ test('v2.26: vista rápida de partes en 1 toque muestra duración, estado, 7 tit
   assert.equal(popEl.innerHTML, '');
 
   // Versión y caché sw.js + cero referencias huérfanas a MODO PIZARRA en src/
-  assert.match(APP_VERSION, /^v2\.(2[6-9]|[3-9]\d)$/);
+  assert.match(APP_VERSION, /^(?:v2\.(2[6-9]|[3-9]\d)|v[3-9]\.\d+)$/);
   const swText = fs.readFileSync(path.resolve(process.cwd(), 'public/sw.js'), 'utf8');
-  assert.match(swText, /CACHE_NAME\s*=\s*'terrassa-f7-pro-v2\.(2[6-9]|[3-9]\d)-/);
+  assert.match(swText, /CACHE_NAME\s*=\s*'terrassa-f7-pro-(?:v2\.(2[6-9]|[3-9]\d)|v[3-9]\.\d+)-/);
   assert.ok(swText.includes("'../src/hud/partsQuickPopover.js'"));
 
   if (store.persistTimer) clearTimeout(store.persistTimer);

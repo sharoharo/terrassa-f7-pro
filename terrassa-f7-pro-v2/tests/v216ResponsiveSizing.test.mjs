@@ -124,7 +124,7 @@ test('v2.16: renderTokensLayer aplica variables CSS responsivas, clase is-compac
   assert.ok(container.style.getPropertyValue('--token-name-fs').endsWith('px'));
   assert.ok(container.style.getPropertyValue('--ball-loft-px').endsWith('px'));
 
-  assert.match(APP_VERSION, /^v2\.(1[6-9]|[2-9]\d)$/);
+  assert.match(APP_VERSION, /^(?:v2\.(1[6-9]|[2-9]\d)|v[3-9]\.\d+)$/);
   const swText = fs.readFileSync(path.resolve(process.cwd(), 'public/sw.js'), 'utf8');
-  assert.match(swText, /CACHE_NAME\s*=\s*'terrassa-f7-pro-v2\.(1[6-9]|[2-9]\d)-/);
+  assert.match(swText, /CACHE_NAME\s*=\s*'terrassa-f7-pro-(?:v2\.(1[6-9]|[2-9]\d)|v[3-9]\.\d+)-/);
 });

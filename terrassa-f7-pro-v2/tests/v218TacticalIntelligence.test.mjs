@@ -260,9 +260,9 @@ test('v2.18 Caso 3: memoria intra-partido suprime tras 2 descartes no-críticos 
   assert.ok(abpEntry.missingLockedWarnings.some((w) => w.includes('Lanzador fijado') && w.includes(benchPlayer.name)));
 
   // Versión y sw.js v2.18+
-  assert.match(APP_VERSION, /^v2\.(1[8-9]|[2-9]\d)$/);
+  assert.match(APP_VERSION, /^(?:v2\.(1[8-9]|[2-9]\d)|v[3-9]\.\d+)$/);
   const swText = fs.readFileSync(path.resolve(process.cwd(), 'public/sw.js'), 'utf8');
-  assert.match(swText, /CACHE_NAME\s*=\s*'terrassa-f7-pro-v2\.(1[8-9]|[2-9]\d)-/);
+  assert.match(swText, /CACHE_NAME\s*=\s*'terrassa-f7-pro-(?:v2\.(1[8-9]|[2-9]\d)|v[3-9]\.\d+)-/);
 
   if (store.persistTimer) clearTimeout(store.persistTimer);
 });

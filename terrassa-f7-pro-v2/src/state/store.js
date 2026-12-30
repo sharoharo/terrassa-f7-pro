@@ -52,7 +52,9 @@ import {
   TRAINING_DRILLS,
   TRAINING_SESSION_TEMPLATES,
   advanceTrainingTimerPhase,
+  createTrainingSessionRecord,
   createTrainingTimerState,
+  formatShortDateEs,
   generateBalancedSession75,
   getTrainingDrillById,
   resolveDrillToPlayers,
@@ -178,6 +180,7 @@ export function createInitialMatchDoc(teamId = DEFAULT_TEAM_ID, customPlayers = 
         orientationFlipped: false,
         style: deepClone(customRival.style || { block: 'mid', buildUp: 'short', transitions: 'fast' }),
         threats: deepClone(customRival.threats || []),
+        notes: String(customRival.notes || ''),
       }
     : {
         name: 'RIVAL',
@@ -186,6 +189,7 @@ export function createInitialMatchDoc(teamId = DEFAULT_TEAM_ID, customPlayers = 
         orientationFlipped: false,
         style: { block: 'mid', buildUp: 'short', transitions: 'fast' },
         threats: [],
+        notes: '',
       };
 
   // Arranque limpio: cero goles demo, cero flechas, cero notas previas, cero telemetría previa
@@ -360,13 +364,25 @@ export class SidelineStore {
         lockerPlayPlaying: false,
         lockerAutoAdvance: false,
         trainingOpen: false,
+        trainingPlannerTab: 'drills', // 'drills' | 'planner' | 'attendance'
         trainingCategory: 'SESSION',
+        trainingSearchQuery: '',
+        trainingMaxPlayers: 'all',
+        trainingMaterialFilter: 'all',
+        trainingVoiceEnabled: true,
         trainingSelectedId: TRAINING_DRILLS[0].id,
         trainingSeries: TRAINING_DRILLS[0].series,
         trainingWorkSec: TRAINING_DRILLS[0].workSec,
         trainingRestSec: TRAINING_DRILLS[0].restSec,
         trainingSessionIds: [...DEFAULT_TRAINING_SESSION_IDS],
         trainingSessionSeed: 0,
+        trainingSessionName: '',
+        trainingSessionDate: new Date().toISOString().slice(0, 10),
+        trainingActiveSessionId: null,
+        trainingSavedSessions: [],
+        trainingHistoryScope: 'week', // 'week' | 'month' | 'all'
+        trainingAttendance: {},
+        trainingPlayerNotes: [],
         trainingActive: null,
         launchPickerOpen: false,
         showLaunchPickerPref: true,
@@ -555,6 +571,37 @@ export class SidelineStore {
       this.state.ui.trainingSessionIds = savedTrainingSession.filter((id) =>
         TRAINING_DRILLS.some((d) => d.id === id)
       );
+    }
+
+    const savedTrainingVoice = await this.storage.getMeta?.('trainingVoiceEnabled');
+    if (typeof savedTrainingVoice === 'boolean') {
+      this.state.ui.trainingVoiceEnabled = savedTrainingVoice;
+    }
+
+    const savedTrainingSessions = await this.storage.getMeta?.('trainingSavedSessions');
+    if (Array.isArray(savedTrainingSessions)) {
+      this.state.ui.trainingSavedSessions = savedTrainingSessions.filter((s) => s && s.id);
+    }
+
+    const savedActiveSessionId = await this.storage.getMeta?.('trainingActiveSessionId');
+    if (savedActiveSessionId && this.state.ui.trainingSavedSessions.some((s) => s.id === savedActiveSessionId)) {
+      const activeSess = this.state.ui.trainingSavedSessions.find((s) => s.id === savedActiveSessionId);
+      this.state.ui.trainingActiveSessionId = activeSess.id;
+      this.state.ui.trainingSessionName = activeSess.name || '';
+      this.state.ui.trainingSessionDate = activeSess.date || this.state.ui.trainingSessionDate;
+      if (activeSess.attendance && typeof activeSess.attendance === 'object') {
+        this.state.ui.trainingAttendance = { ...activeSess.attendance };
+      }
+    }
+
+    const savedAttendance = await this.storage.getMeta?.('trainingAttendance');
+    if (savedAttendance && typeof savedAttendance === 'object' && !Object.keys(this.state.ui.trainingAttendance || {}).length) {
+      this.state.ui.trainingAttendance = { ...savedAttendance };
+    }
+
+    const savedTrainingNotes = await this.storage.getMeta?.('trainingPlayerNotes');
+    if (Array.isArray(savedTrainingNotes)) {
+      this.state.ui.trainingPlayerNotes = savedTrainingNotes.filter((n) => n && n.id && n.text);
     }
 
     const savedShowLaunchPicker = await this.storage.getMeta?.('showLaunchPickerPref');
@@ -4568,7 +4615,7 @@ export class SidelineStore {
     return added;
   }
 
-  startTrainingDrillOnPitch(drillId = null, { autoStart = true } = {}) {
+  startTrainingDrillOnPitch(drillId = null, { autoStart = false } = {}) {
     const drill = getTrainingDrillById(drillId || this.state.ui.trainingSelectedId);
     if (!drill) return null;
     if (this.state.mode === 'config') {
@@ -4756,6 +4803,249 @@ export class SidelineStore {
     this.storage.setMeta?.('trainingSessionIds', [...ids]).catch?.(() => {});
     this.notify('training', false);
     return ids;
+  }
+
+  setTrainingPlannerTab(tab = 'drills') {
+    const valid = ['drills', 'planner', 'attendance'];
+    this.state.ui.trainingPlannerTab = valid.includes(tab) ? tab : 'drills';
+    this.notify('training', false);
+  }
+
+  setTrainingFilters({ query, maxPlayers, material } = {}) {
+    if (query !== undefined) this.state.ui.trainingSearchQuery = String(query);
+    if (maxPlayers !== undefined) this.state.ui.trainingMaxPlayers = String(maxPlayers || 'all');
+    if (material !== undefined) this.state.ui.trainingMaterialFilter = String(material || 'all');
+    this.notify('trainingFilter', false);
+  }
+
+  setTrainingVoiceEnabled(enabled) {
+    const val = Boolean(enabled);
+    this.state.ui.trainingVoiceEnabled = val;
+    this.storage.setMeta?.('trainingVoiceEnabled', val).catch?.(() => {});
+    this.notify('training', false);
+    return val;
+  }
+
+  toggleTrainingVoiceEnabled() {
+    return this.setTrainingVoiceEnabled(!this.state.ui.trainingVoiceEnabled);
+  }
+
+  shouldSpeakTraining() {
+    return Boolean(this.state.ui.trainingVoiceEnabled);
+  }
+
+  setTrainingSessionMeta({ name, date } = {}) {
+    if (name !== undefined) this.state.ui.trainingSessionName = String(name).slice(0, 80);
+    if (date !== undefined && /^\d{4}-\d{2}-\d{2}$/.test(String(date))) {
+      this.state.ui.trainingSessionDate = String(date);
+    }
+    this.notify('trainingMeta', false);
+  }
+
+  setTrainingHistoryScope(scope = 'week') {
+    this.state.ui.trainingHistoryScope = ['week', 'month', 'all'].includes(scope) ? scope : 'week';
+    this.notify('training', false);
+  }
+
+  getCurrentTrainingSessionSnapshot() {
+    const date = this.state.ui.trainingSessionDate || new Date().toISOString().slice(0, 10);
+    const name = String(this.state.ui.trainingSessionName || '').trim() || `Entreno ${formatShortDateEs(date)}`;
+    return createTrainingSessionRecord({
+      id: this.state.ui.trainingActiveSessionId || null,
+      name,
+      date,
+      drillIds: [...(this.state.ui.trainingSessionIds || [])],
+      attendance: { ...(this.state.ui.trainingAttendance || {}) },
+    });
+  }
+
+  _persistSavedTrainingSessions() {
+    const list = Array.isArray(this.state.ui.trainingSavedSessions) ? this.state.ui.trainingSavedSessions : [];
+    this.storage.setMeta?.('trainingSavedSessions', deepClone(list)).catch?.(() => {});
+    this.storage.setMeta?.('trainingActiveSessionId', this.state.ui.trainingActiveSessionId || null).catch?.(() => {});
+  }
+
+  saveCurrentTrainingSession({ asNew = false, name = null, date = null } = {}) {
+    if (name !== null && name !== undefined) this.state.ui.trainingSessionName = String(name).slice(0, 80);
+    if (date && /^\d{4}-\d{2}-\d{2}$/.test(String(date))) this.state.ui.trainingSessionDate = String(date);
+    if (!Array.isArray(this.state.ui.trainingSavedSessions)) {
+      this.state.ui.trainingSavedSessions = [];
+    }
+
+    const existingId = !asNew ? this.state.ui.trainingActiveSessionId : null;
+    const existing = existingId ? this.state.ui.trainingSavedSessions.find((s) => s.id === existingId) : null;
+
+    const record = createTrainingSessionRecord({
+      id: existing?.id || null,
+      name: this.state.ui.trainingSessionName || existing?.name || '',
+      date: this.state.ui.trainingSessionDate || existing?.date || '',
+      drillIds: [...(this.state.ui.trainingSessionIds || [])],
+      attendance: { ...(this.state.ui.trainingAttendance || {}) },
+      completed: Boolean(existing?.completed),
+    });
+
+    if (existing) {
+      const idx = this.state.ui.trainingSavedSessions.findIndex((s) => s.id === existing.id);
+      this.state.ui.trainingSavedSessions[idx] = record;
+    } else {
+      this.state.ui.trainingSavedSessions.unshift(record);
+    }
+
+    this.state.ui.trainingActiveSessionId = record.id;
+    this.state.ui.trainingSessionName = record.name;
+    this.state.ui.trainingSessionDate = record.date;
+    this._persistSavedTrainingSessions();
+    this.notify('training', false);
+    return record;
+  }
+
+  loadSavedTrainingSession(sessionId) {
+    const sess = (this.state.ui.trainingSavedSessions || []).find((s) => s.id === sessionId);
+    if (!sess) return null;
+    this.state.ui.trainingActiveSessionId = sess.id;
+    this.state.ui.trainingSessionName = sess.name || '';
+    this.state.ui.trainingSessionDate = sess.date || new Date().toISOString().slice(0, 10);
+    this.state.ui.trainingSessionIds = [...(sess.drillIds || [])];
+    this.state.ui.trainingAttendance = { ...(sess.attendance || {}) };
+    this.state.ui.trainingCategory = 'SESSION';
+    if (sess.drillIds?.[0]) {
+      this.selectTrainingDrill(sess.drillIds[0], { silent: true });
+    }
+    this.storage.setMeta?.('trainingSessionIds', [...this.state.ui.trainingSessionIds]).catch?.(() => {});
+    this.storage.setMeta?.('trainingAttendance', { ...this.state.ui.trainingAttendance }).catch?.(() => {});
+    this.storage.setMeta?.('trainingActiveSessionId', sess.id).catch?.(() => {});
+    this.notify('training', false);
+    return sess;
+  }
+
+  duplicateSavedTrainingSession(sessionId) {
+    const orig = (this.state.ui.trainingSavedSessions || []).find((s) => s.id === sessionId);
+    if (!orig) return null;
+    const copy = createTrainingSessionRecord({
+      id: null,
+      name: `${orig.name} (copia)`,
+      date: orig.date,
+      drillIds: [...(orig.drillIds || [])],
+      attendance: { ...(orig.attendance || {}) },
+      completed: false,
+    });
+    this.state.ui.trainingSavedSessions.unshift(copy);
+    this._persistSavedTrainingSessions();
+    this.notify('training', false);
+    return copy;
+  }
+
+  deleteSavedTrainingSession(sessionId) {
+    if (!Array.isArray(this.state.ui.trainingSavedSessions)) return false;
+    const before = this.state.ui.trainingSavedSessions.length;
+    this.state.ui.trainingSavedSessions = this.state.ui.trainingSavedSessions.filter((s) => s.id !== sessionId);
+    if (this.state.ui.trainingSavedSessions.length === before) return false;
+    if (this.state.ui.trainingActiveSessionId === sessionId) {
+      this.state.ui.trainingActiveSessionId = null;
+    }
+    this._persistSavedTrainingSessions();
+    this.notify('training', false);
+    return true;
+  }
+
+  toggleSavedTrainingSessionCompleted(sessionId) {
+    const sess = (this.state.ui.trainingSavedSessions || []).find((s) => s.id === sessionId);
+    if (!sess) return null;
+    sess.completed = !sess.completed;
+    sess.updatedAt = nowIso();
+    this._persistSavedTrainingSessions();
+    this.notify('training', false);
+    return sess.completed;
+  }
+
+  toggleTrainingAttendance(playerId) {
+    if (!playerId) return null;
+    if (!this.state.ui.trainingAttendance || typeof this.state.ui.trainingAttendance !== 'object') {
+      this.state.ui.trainingAttendance = {};
+    }
+    const cur = this.state.ui.trainingAttendance[playerId] !== false;
+    this.state.ui.trainingAttendance[playerId] = !cur;
+    this.storage.setMeta?.('trainingAttendance', { ...this.state.ui.trainingAttendance }).catch?.(() => {});
+    if (this.state.ui.trainingActiveSessionId) {
+      const sess = (this.state.ui.trainingSavedSessions || []).find((s) => s.id === this.state.ui.trainingActiveSessionId);
+      if (sess) {
+        sess.attendance = { ...this.state.ui.trainingAttendance };
+        sess.updatedAt = nowIso();
+        this._persistSavedTrainingSessions();
+      }
+    }
+    this.notify('training', false);
+    return this.state.ui.trainingAttendance[playerId];
+  }
+
+  setAllTrainingAttendance(present = true) {
+    const map = {};
+    (this.state.match.players || []).forEach((p) => {
+      map[p.id] = Boolean(present);
+    });
+    this.state.ui.trainingAttendance = map;
+    this.storage.setMeta?.('trainingAttendance', { ...map }).catch?.(() => {});
+    if (this.state.ui.trainingActiveSessionId) {
+      const sess = (this.state.ui.trainingSavedSessions || []).find((s) => s.id === this.state.ui.trainingActiveSessionId);
+      if (sess) {
+        sess.attendance = { ...map };
+        sess.updatedAt = nowIso();
+        this._persistSavedTrainingSessions();
+      }
+    }
+    this.notify('training', false);
+    return map;
+  }
+
+  addTrainingPlayerNote({ playerId, drillId = null, text = '' } = {}) {
+    const clean = String(text || '').trim();
+    if (!playerId || !clean) return null;
+    const player = this.getPlayerById(playerId);
+    if (!player) return null;
+    const drill = drillId ? getTrainingDrillById(drillId) : null;
+    const date = this.state.ui.trainingSessionDate || new Date().toISOString().slice(0, 10);
+    const note = {
+      id: `trnote_${uuidv4().slice(0, 8)}`,
+      playerId: player.id,
+      playerName: player.name,
+      drillId: drill?.id || null,
+      drillCode: drill?.code || null,
+      drillTitle: drill?.title || null,
+      sessionId: this.state.ui.trainingActiveSessionId || null,
+      sessionName: String(this.state.ui.trainingSessionName || '').trim() || `Entreno ${formatShortDateEs(date)}`,
+      date,
+      text: clean.slice(0, 220),
+      createdAt: nowIso(),
+    };
+    if (!Array.isArray(this.state.ui.trainingPlayerNotes)) {
+      this.state.ui.trainingPlayerNotes = [];
+    }
+    this.state.ui.trainingPlayerNotes.unshift(note);
+    this.storage.setMeta?.('trainingPlayerNotes', deepClone(this.state.ui.trainingPlayerNotes)).catch?.(() => {});
+    this.notify('training', false);
+    return note;
+  }
+
+  deleteTrainingPlayerNote(noteId) {
+    if (!Array.isArray(this.state.ui.trainingPlayerNotes)) return false;
+    const before = this.state.ui.trainingPlayerNotes.length;
+    this.state.ui.trainingPlayerNotes = this.state.ui.trainingPlayerNotes.filter((n) => n.id !== noteId);
+    if (this.state.ui.trainingPlayerNotes.length === before) return false;
+    this.storage.setMeta?.('trainingPlayerNotes', deepClone(this.state.ui.trainingPlayerNotes)).catch?.(() => {});
+    this.notify('training', false);
+    return true;
+  }
+
+  getTrainingNotesForPlayer(playerId) {
+    if (!playerId) return [];
+    const notes = Array.isArray(this.state.ui.trainingPlayerNotes) ? this.state.ui.trainingPlayerNotes : [];
+    return notes.filter((n) => n.playerId === playerId);
+  }
+
+  setRivalNotes(text = '') {
+    if (!this.state.match.rival) return;
+    this.state.match.rival.notes = String(text || '').slice(0, 400);
+    this.notify('rival', true);
   }
 
   openLaunchPicker() {

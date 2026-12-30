@@ -117,6 +117,16 @@ export function renderTopBar(container, store) {
             ${icon('reset', 'hud-ico-xs')}
           </button>
         </div>
+
+        <button
+          type="button"
+          class="topbar-training-btn ${state.ui.trainingOpen || state.ui.trainingActive ? 'is-active' : ''}"
+          data-action="training:open"
+          title="Abrir planificador de entrenamientos (46 ejercicios · 75 min)"
+          aria-label="Abrir Modo Entrenamiento"
+        >
+          ${icon('cone', 'hud-ico-xs')}<span>Entreno</span>
+        </button>
       </div>
 
       <div class="topbar-right">

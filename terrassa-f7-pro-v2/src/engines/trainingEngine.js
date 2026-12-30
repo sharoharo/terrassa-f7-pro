@@ -2616,3 +2616,850 @@ export function formatTrainingClock(sec) {
   const s = Math.max(0, Math.ceil(Number(sec) || 0));
   return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
 }
+
+// ======================== v3.1: DIFICULTAD Y VARIANTES (46 ejercicios) ========================
+export const DRILL_ADAPTATIONS = {
+  drill_ron_4v2: {
+    difficulty: 'Fácil',
+    easierVariant: 'Amplía el cuadrado 3 metros y permite 3 toques libres para ganar confianza en el pase.',
+    harderVariant: 'Reduce el espacio a 10×10 metros, máximo 2 toques y el apoyo interior juega a 1 toque.',
+  },
+  drill_cal_panuelo: {
+    difficulty: 'Fácil',
+    easierVariant: 'Coloca la portería más cerca y permite conducir sin oposición los primeros 3 metros.',
+    harderVariant: 'Llama dos dorsales a la vez para jugar 2 vs 2 y obliga a definir raso en menos de 6 segundos.',
+  },
+  drill_cal_cazadores: {
+    difficulty: 'Fácil',
+    easierVariant: 'Juega con solo 1 cazador sin balón y un cuadrado amplio para practicar giros cómodos.',
+    harderVariant: 'Mete 3 cazadores a la vez y pide conducir únicamente con la pierna menos hábil.',
+  },
+  drill_cal_relevos: {
+    difficulty: 'Fácil',
+    easierVariant: 'Aumenta la distancia entre conos para controlar en 2 toques antes de devolver la pared.',
+    harderVariant: 'Obliga a jugar la pared a 1 toque y cronometra qué fila completa antes 8 rondas sin fallos.',
+  },
+  drill_sal_4v3: {
+    difficulty: 'Medio',
+    easierVariant: 'Empieza con solo 2 presionantes para que Akon y los centrales encuentren siempre al hombre libre.',
+    harderVariant: 'Sube a 4 presionantes en el último minuto y limita a 2 toques en zona de iniciación.',
+  },
+  drill_pos_4v4: {
+    difficulty: 'Medio',
+    easierVariant: 'Los comodines exteriores son intocables y tienen toques libres para asegurar continuidad.',
+    harderVariant: 'Los comodines juegan a 1 toque y cada cambio de lado completo suma 2 puntos.',
+  },
+  drill_pos_3zonas: {
+    difficulty: 'Medio',
+    easierVariant: 'Permite cruzar al carril siguiente en conducción si el defensor no cierra el pasillo.',
+    harderVariant: 'Exige un tercer hombre obligatorio (pase atrás y ruptura) para poder pasar al último carril.',
+  },
+  drill_pos_porterias: {
+    difficulty: 'Medio',
+    easierVariant: 'Haz las 4 miniporterías de 3 metros de ancho y sin límite de toques para facilitar goles.',
+    harderVariant: 'Para validar el gol en una miniportería hay que haber dado al menos 4 pases previos.',
+  },
+  drill_ban_2x1: {
+    difficulty: 'Medio',
+    easierVariant: 'El defensa de banda solo puede defender dentro del pasillo exterior sin entrar al área.',
+    harderVariant: 'Añade un segundo defensa que entra a los 3 segundos para obligar a resolver el 2×1 rápido.',
+  },
+  drill_fin_1v1: {
+    difficulty: 'Fácil',
+    easierVariant: 'El atacante sale con 2 metros de ventaja para practicar el tiro raso cruzado ante Akon.',
+    harderVariant: 'El defensa sale a la par desde atrás y solo valen goles con tiro raso pegado al palo.',
+  },
+  drill_ata_pared: {
+    difficulty: 'Medio',
+    easierVariant: 'Haz primero la pared contra un defensa pasivo que solo estorba la línea de pase.',
+    harderVariant: 'Pon un defensa real siguiendo el desmarque y obliga a definir a 1 toque tras la devolución.',
+  },
+  drill_ata_centros: {
+    difficulty: 'Medio',
+    easierVariant: 'Los centros van rasos y sin oposición defensiva para clavar el timing al primer y segundo palo.',
+    harderVariant: 'Añade 2 defensas marcando en el área y alterna centros rasos y bombeados sin avisar.',
+  },
+  drill_ole_3v2: {
+    difficulty: 'Medio',
+    easierVariant: 'Da 12 segundos para finalizar y deja que los 2 defensas esperen en frontal del área.',
+    harderVariant: 'Limita la oleada a 7 segundos y exige que los atacantes replieguen al sprint tras el tiro.',
+  },
+  drill_pre_5s: {
+    difficulty: 'Difícil',
+    easierVariant: 'Da 7 segundos para robar y permite que el equipo que roba sume punto solo con dar 2 pases.',
+    harderVariant: 'Reduce la ventana a 4 segundos y exige finalizar a portería para que cuente el robo.',
+  },
+  drill_tra_partido: {
+    difficulty: 'Medio',
+    easierVariant: 'Juega a toques libres en campo completo con goles normales y cambios cada 2 minutos.',
+    harderVariant: 'El gol tras robo en campo rival o con tiro raso vale doble; si no repliegan todos, gol rival doble.',
+  },
+  drill_abp_cor: {
+    difficulty: 'Medio',
+    easierVariant: 'Ensaya primero los desmarques al 1.º y 2.º palo con defensa sombra (sin contacto).',
+    harderVariant: 'Defensa real al 100 % y si despejan tienen 6 segundos para montar contraataque a miniportería.',
+  },
+  drill_abp_falta: {
+    difficulty: 'Medio',
+    easierVariant: 'Coloca el balón más cerca de la frontal y practica el centro con golpeo suave sin barrera.',
+    harderVariant: 'Mete barrera de 2 jugadores, marcas pegadas y exige ataque sincronizado al 2.º palo.',
+  },
+  drill_abp_saque: {
+    difficulty: 'Fácil',
+    easierVariant: 'Sin presión en el receptor inicial para mecanizar la devolución al sacador y cambio de banda.',
+    harderVariant: 'El rival presiona al instante del saque y hay que cambiar de orientación en menos de 4 segundos.',
+  },
+  trs_vel_reaccion: {
+    difficulty: 'Fácil',
+    easierVariant: 'Usa solo 2 colores (verde y rojo) con salidas cortas de 5 metros y más tiempo de agua.',
+    harderVariant: 'Añade un 4.º color sorpresa con giro de 180 grados y salida con balón controlado.',
+  },
+  trs_hab_malabares: {
+    difficulty: 'Fácil',
+    easierVariant: 'Permite un bote en el suelo entre toque y toque para que todos superen su récord.',
+    harderVariant: 'Alterna pie derecho e izquierdo sin bote y termina con control dormido en la planta.',
+  },
+  trs_fue_equilibrio: {
+    difficulty: 'Fácil',
+    easierVariant: 'Reduce planchas a 10 segundos y saltos a pies juntos suaves priorizando buena postura.',
+    harderVariant: 'Añade apoyo a una pierna con pase suave de balón entre parejas manteniendo el equilibrio.',
+  },
+  trs_vel_zigzag: {
+    difficulty: 'Fácil',
+    easierVariant: 'Separa los conos 2 metros para slalom amplio sin balón antes de hidratar.',
+    harderVariant: 'Haz el slalom conduciendo con el interior-exterior de un solo pie y sprint final de 6 metros.',
+  },
+  trs_hab_pared: {
+    difficulty: 'Fácil',
+    easierVariant: 'A 2 toques (control + pase) con separación corta de 4 metros usando el interior.',
+    harderVariant: 'A 1 toque alternando derecha e izquierda sin que el balón salga del pasillo de conos.',
+  },
+  trs_fue_duelo: {
+    difficulty: 'Medio',
+    easierVariant: 'Duelo de protección de solo 8 segundos y sin empujones, enfocando el brazo de distancia.',
+    harderVariant: 'Si el poseedor aguanta 15 segundos y gira hacia el cono libre, suma punto extra.',
+  },
+  drill_por_1v1: {
+    difficulty: 'Medio',
+    easierVariant: 'El delantero sale desde más lejos y solo puede conducir en línea recta hacia Akon.',
+    harderVariant: 'El delantero elige perfil izquierdo o derecho al último momento y puede amagar antes de definir.',
+  },
+  drill_por_blocajes: {
+    difficulty: 'Fácil',
+    easierVariant: 'Lanzamientos con la mano a media velocidad para clavar manos en triángulo y caída lateral.',
+    harderVariant: 'Añade un rebote inmediato con segundo tirador si Akon no bloca limpio al primer intento.',
+  },
+  drill_por_pies: {
+    difficulty: 'Medio',
+    easierVariant: 'El rival solo puede presionar hasta el borde del área para dar tiempo al control de Akon.',
+    harderVariant: 'Presión real hasta el área pequeña y Akon debe cambiar de banda en máximo 2 toques.',
+  },
+  drill_por_aereo: {
+    difficulty: 'Medio',
+    easierVariant: 'Envíos bombeados suaves con la mano y sin delanteros molestando en el área pequeña.',
+    harderVariant: 'Centros con el pie desde banda con 2 atacantes entrando y Akon eligiendo entre blocar o puños.',
+  },
+  drill_por_colocacion: {
+    difficulty: 'Medio',
+    easierVariant: 'Un pase pausado entre estaciones para que Akon llegue siempre quieto a la bisectriz.',
+    harderVariant: 'Disparos a 1 toque tras el cambio de lado para entrenar desplazamiento rápido y frenada.',
+  },
+  drill_def_1v1: {
+    difficulty: 'Medio',
+    easierVariant: 'Estrecha el carril 2 metros para ayudar al defensa a orientar hacia la línea exterior.',
+    harderVariant: 'Ensancha el carril y permite que el atacante elija cualquiera de dos puertas de conos.',
+  },
+  drill_def_repliegue: {
+    difficulty: 'Medio',
+    easierVariant: 'El rival da un pase obligatorio hacia atrás al robar para dar 2 segundos extra al repliegue.',
+    harderVariant: 'El rival ataca vertical al primer toque sin esperar, obligando a un sprint inmediato por dentro.',
+  },
+  drill_def_bloque: {
+    difficulty: 'Difícil',
+    easierVariant: 'Defensa de 5+P contra 4 atacantes para facilitar las coberturas y el acordeón.',
+    harderVariant: 'Igualdad 4+P vs 4 con tiros permitidos desde frontal si la línea se hunde demasiado.',
+  },
+  drill_def_2v1: {
+    difficulty: 'Difícil',
+    easierVariant: 'El compañero de ayuda entra al primer segundo desde más cerca para reducir el 1 vs 2.',
+    harderVariant: 'Retrasa la entrada de la ayuda a 4 segundos y premia con 2 puntos si evita el tiro.',
+  },
+  drill_def_banda: {
+    difficulty: 'Medio',
+    easierVariant: 'El extremo tiene que controlar antes de centrar para dar tiempo a tapar y cerrar palos.',
+    harderVariant: 'Permite pared previa en banda y llegada de un tercer rematador desde segunda línea.',
+  },
+  drill_seg_rechace: {
+    difficulty: 'Medio',
+    easierVariant: 'El primer disparo va siempre suave y centrado para trabajar la carrera al rechace sin caos.',
+    harderVariant: 'Solo valen los goles de rechace si el remate es raso y antes de 2 segundos tras la parada.',
+  },
+  drill_seg_despeje: {
+    difficulty: 'Medio',
+    easierVariant: 'Envío bombeado con la mano al centro para controlar bien las distancias de cobertura.',
+    harderVariant: 'Saque largo real con el pie y obligación de finalizar en 6 segundos tras ganar la caída.',
+  },
+  drill_seg_divididos: {
+    difficulty: 'Medio',
+    easierVariant: 'Balón dividido raso en el círculo central para practicar anticipación y cuerpo firme.',
+    harderVariant: 'Balón dividido a media altura y los comodines juegan a 1 toque para acelerar el ritmo.',
+  },
+  drill_pre_n5: {
+    difficulty: 'Difícil',
+    easierVariant: 'El míster anuncia el disparador («¡YA!») cuando recibe el nº 5 para saltar todos a la vez.',
+    harderVariant: 'Sin señal del míster: el equipo lee solo el pase atrás o al pivote y roba en menos de 5 segundos.',
+  },
+  drill_pre_banda: {
+    difficulty: 'Medio',
+    easierVariant: 'Marca con conos la línea de carrera curva del delantero para cerrar el pase interior.',
+    harderVariant: 'Si el rival logra cambiar al lado contrario, cambia el bloque entero antes de que progrese.',
+  },
+  drill_pre_alta: {
+    difficulty: 'Difícil',
+    easierVariant: 'Superioridad 5 vs 3 en campo rival para garantizar robos frecuentes y confianza.',
+    harderVariant: 'Igualdad 5 vs 5 con portería de conos atrás para castigar si no subimos juntos en bloque.',
+  },
+  drill_abd_corner: {
+    difficulty: 'Medio',
+    easierVariant: 'Coloca conos en cada marca/zona y ensaya 3 lanzamientos con el rival al 70 % de intensidad.',
+    harderVariant: 'Córners seguidos desde ambos lados con rechace en la frontal y salida obligatoria tras despeje.',
+  },
+  drill_abd_falta: {
+    difficulty: 'Medio',
+    easierVariant: 'Ensaya primero la colocación rápida de la barrera y la línea perfilada antes de que golpeen.',
+    harderVariant: 'El rival puede elegir entre centro al 2.º palo o pase raso a la frontal sin avisar.',
+  },
+  drill_abd_barrera: {
+    difficulty: 'Fácil',
+    easierVariant: 'Practica con tiros colocados suaves para perder el miedo en la barrera y reaccionar al rebote.',
+    harderVariant: 'El árbitro pita rápido: solo 4 segundos para montar la barrera y cerrar todos los rechaces.',
+  },
+  drill_dec_3v2: {
+    difficulty: 'Medio',
+    easierVariant: 'Sin límite de tiempo y con los defensas esperando en la frontal para leer bien el 3 vs 2.',
+    harderVariant: 'Máximo 6 segundos para decidir y el gol con disparo raso cruzado vale doble.',
+  },
+  drill_dec_4v3: {
+    difficulty: 'Difícil',
+    easierVariant: 'El pasillo interior está marcado con conos anchos y solo puede entrar 1 defensa ahí.',
+    harderVariant: 'Obliga a tocar al menos una banda antes de filtrar por dentro y finalizar en menos de 10 segundos.',
+  },
+  drill_dec_aereo: {
+    difficulty: 'Fácil',
+    easierVariant: 'Lanzamiento suave con la mano sin oposición para dominar el control con pecho y muslo.',
+    harderVariant: 'Duelo real 1 vs 1 por la posición con pase picado y obligación de conectar a 2 toques.',
+  },
+};
+
+export function getDrillAdaptation(drillOrId) {
+  const id = typeof drillOrId === 'string' ? drillOrId : drillOrId?.id;
+  return (
+    DRILL_ADAPTATIONS[id] || {
+      difficulty: 'Medio',
+      easierVariant: 'Amplía el espacio 3 metros y da toques libres para ganar confianza.',
+      harderVariant: 'Reduce el espacio y limita a máximo 2 toques para subir el ritmo.',
+    }
+  );
+}
+
+// ======================== v3.1: BUSCADOR Y FILTROS INMEDIATOS ========================
+function normSearch(text = '') {
+  return String(text || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim();
+}
+
+export function parseDrillMinPlayers(playersNeeded = '') {
+  const m = String(playersNeeded || '').match(/(\d+)/);
+  return m ? Number(m[1]) : 6;
+}
+
+const SEARCH_SYNONYMS = [
+  ['tiro bajo', ['tiro raso', 'raso', 'palos', 'portero alto', 'estiradas rasas']],
+  ['tiros bajos', ['tiro raso', 'raso', 'palos', 'estiradas rasas']],
+  ['segundas jugadas', ['segunda jugada', 'segundo balon', 'rechace', 'divididos']],
+  ['segunda jugada', ['segundas jugadas', 'segundo balon', 'rechace', 'divididos']],
+  ['portero', ['akon', 'blocaje', 'estirada', 'achique', 'bajo palos']],
+  ['balon parado', ['corner', 'falta', 'barrera', 'abp', 'saque']],
+];
+
+export function searchTrainingDrills(drills = TRAINING_DRILLS, { query = '', maxPlayers = 'all', material = 'all' } = {}) {
+  const q = normSearch(query);
+  const maxPl = maxPlayers && maxPlayers !== 'all' ? Number(maxPlayers) : null;
+  const mat = normSearch(material);
+
+  return (drills || []).filter((d) => {
+    if (maxPl && Number.isFinite(maxPl)) {
+      if (parseDrillMinPlayers(d.playersNeeded) > maxPl) return false;
+    }
+
+    if (mat && mat !== 'all') {
+      const mNorm = normSearch(d.material);
+      if (mat === 'conos' && !mNorm.includes('cono')) return false;
+      if (mat === 'petos' && !mNorm.includes('peto')) return false;
+      if (mat === 'porteria' && !mNorm.includes('porteria')) return false;
+      if (mat === 'sin_porteria' && mNorm.includes('porteria')) return false;
+    }
+
+    if (!q) return true;
+
+    const adapt = getDrillAdaptation(d);
+    const haystack = normSearch(
+      [
+        d.code,
+        d.title,
+        d.objective,
+        d.material,
+        d.category,
+        d.transitionFocus,
+        d.spokenIntro,
+        ...(d.coachingPoints || []),
+        adapt.difficulty,
+        adapt.easierVariant,
+        adapt.harderVariant,
+      ]
+        .filter(Boolean)
+        .join(' ')
+    );
+
+    if (haystack.includes(q)) return true;
+
+    // Check synonym expansion for common coach terms ("tiro bajo", "segundas jugadas", etc.)
+    for (const [phrase, alts] of SEARCH_SYNONYMS) {
+      if (q.includes(phrase) || phrase.includes(q)) {
+        if (alts.some((alt) => haystack.includes(alt))) return true;
+      }
+    }
+
+    // Multi-word AND match
+    const tokens = q.split(/\s+/).filter((t) => t.length >= 2);
+    if (tokens.length > 1 && tokens.every((tok) => haystack.includes(tok))) return true;
+
+    return false;
+  });
+}
+
+// ======================== v3.1: RECOMENDADOR SEGÚN DATOS REALES DEL RIVAL ========================
+export function computeRivalTrainingRecommendations({ rival = null, assistantSuggestions = [] } = {}) {
+  const rivalName = String(rival?.name || '').trim();
+  const isNamedRival = rivalName && rivalName.toUpperCase() !== 'RIVAL';
+  const labelPrefix = isNamedRival ? `Recomendado vs ${rivalName}` : 'Recomendado vs Rival';
+
+  const scores = new Map();
+  const addRec = (drillId, weight, reason) => {
+    const cur = scores.get(drillId) || { score: 0, reasons: [] };
+    cur.score += weight;
+    if (reason && !cur.reasons.includes(reason)) cur.reasons.push(reason);
+    scores.set(drillId, cur);
+  };
+
+  const style = rival?.style || {};
+  const formation = String(rival?.formation || '').trim();
+  const threats = Array.isArray(rival?.threats) ? rival.threats : [];
+  const allThreatTags = new Set();
+  threats.forEach((th) => {
+    (th?.tags || []).forEach((t) => allThreatTags.add(String(t)));
+  });
+
+  // 1. Estilo guardado del rival (solo si existe)
+  if (style.block === 'high') {
+    addRec('drill_sal_4v3', 3, 'Rival presiona en bloque alto');
+    addRec('drill_por_pies', 3, 'Rival presiona en bloque alto (salida con Akon)');
+    addRec('drill_dec_4v3', 2, 'Superar presión alta por dentro/fuera');
+  } else if (style.block === 'low') {
+    addRec('drill_ban_2x1', 3, 'Abrir bloque bajo rival por banda');
+    addRec('drill_ata_pared', 3, 'Romper bloque bajo con pared frontal');
+    addRec('drill_dec_3v2', 2, 'Decidir ante defensa cerrada');
+  }
+
+  if (style.buildUp === 'short') {
+    addRec('drill_pre_n5', 3, 'Rival sale en corto desde atrás');
+    addRec('drill_pre_banda', 2, 'Orientar salida rival hacia banda');
+    addRec('drill_pre_alta', 2, 'Robo alto cerca de portería rival');
+  } else if (style.buildUp === 'direct') {
+    addRec('drill_seg_despeje', 3, 'Rival juega directo (segundas jugadas)');
+    addRec('drill_dec_aereo', 3, 'Duelos aéreos ante juego directo rival');
+    addRec('drill_por_aereo', 2, 'Salidas por alto de Akon');
+  } else if (style.buildUp === 'wide') {
+    addRec('drill_def_banda', 3, 'Rival ataca por bandas');
+    addRec('drill_pre_banda', 2, 'Cerrar trampa en banda');
+  }
+
+  if (style.transitions === 'fast') {
+    addRec('drill_def_repliegue', 3, 'Rival hace transiciones rápidas');
+    addRec('drill_pre_5s', 2, 'Frenar contra rival en 5 segundos');
+    addRec('drill_def_2v1', 2, 'Temporizar inferioridad en contra rival');
+  }
+
+  // 2. Formación guardada del rival
+  if (formation === '2-3-1' || formation === '1-2-3-1') {
+    addRec('drill_pre_n5', 2, `Rival en ${formation}: cerrar salida del pivote`);
+    addRec('drill_seg_rechace', 2, `Rival en ${formation}: segundas jugadas`);
+  } else if (formation === '3-2-1' || formation === '3-1-2') {
+    addRec('drill_ban_2x1', 2, `Rival en ${formation}: superioridad por fuera`);
+  }
+
+  // 3. Etiquetas de peligro guardadas en rival.threats
+  if (allThreatTags.has('ABP')) {
+    addRec('drill_abd_corner', 4, 'Rival peligroso en ABP');
+    addRec('drill_abd_falta', 3, 'Rival peligroso en faltas laterales');
+    addRec('drill_por_aereo', 2, 'Seguridad aérea de Akon en ABP');
+  }
+  if (allThreatTags.has('Velocidad')) {
+    addRec('drill_def_repliegue', 4, 'Rival con peligro de Velocidad');
+    addRec('drill_def_bloque', 3, 'Proteger espalda ante rival rápido');
+    addRec('drill_def_2v1', 2, 'Temporizar ante rival rápido');
+  }
+  if (allThreatTags.has('1v1')) {
+    addRec('drill_def_1v1', 4, 'Rival con peligro de 1v1');
+    addRec('drill_por_1v1', 3, 'Achique 1v1 de Akon');
+    addRec('drill_def_2v1', 2, 'Ayudas defensivas ante 1v1');
+  }
+  if (allThreatTags.has('Gol')) {
+    addRec('drill_por_blocajes', 3, 'Rival con peligro de Gol');
+    addRec('drill_seg_rechace', 3, 'Evitar rechaces ante goleador rival');
+    addRec('drill_def_bloque', 2, 'Cerrar tiros frontales');
+  }
+  if (allThreatTags.has('Peligro')) {
+    addRec('drill_def_bloque', 2, 'Rival con jugador marcado Peligro');
+    addRec('drill_pre_n5', 2, 'Cortar suministro al jugador Peligro');
+  }
+
+  // 4. Notas reales guardadas del rival y alertas activas del asistente táctico (sin inventar)
+  const rawContext = normSearch(
+    [
+      rival?.notes || '',
+      ...(assistantSuggestions || []).map((s) => `${s?.title || ''} ${s?.detail || ''} ${s?.message || ''}`),
+    ].join(' ')
+  );
+
+  if (rawContext) {
+    if (/(segunda|rechace|dividid|rebote)/.test(rawContext)) {
+      addRec('drill_seg_rechace', 5, 'Nota/alerta rival: segundas jugadas');
+      addRec('drill_seg_despeje', 4, 'Nota/alerta rival: segundo balón');
+      addRec('drill_seg_divididos', 3, 'Nota/alerta rival: balones divididos');
+    }
+    if (/(tiro bajo|tiros bajos|raso|portero alto|portero grande)/.test(rawContext)) {
+      addRec('drill_seg_rechace', 5, 'Nota rival: portero alto / tiros bajos');
+      addRec('drill_dec_3v2', 5, 'Nota rival: definición rasa en 3v2');
+      addRec('drill_fin_1v1', 4, 'Nota rival: tiros rasos en 1v1');
+    }
+    if (/(nº\s*5|numero 5|pivote|sale por|presion alta|presiona alto)/.test(rawContext)) {
+      addRec('drill_pre_n5', 5, 'Nota rival: presión sobre su pivote/salida');
+      addRec('drill_sal_4v3', 4, 'Nota rival: superar presión alta');
+      addRec('drill_por_pies', 3, 'Nota rival: salida con Akon');
+    }
+    if (/(corner|falta|balon parado|abp)/.test(rawContext)) {
+      addRec('drill_abd_corner', 4, 'Nota/alerta rival: balón parado defensivo');
+      addRec('drill_abd_falta', 3, 'Nota/alerta rival: faltas laterales');
+    }
+    if (/(banda|extremo|centro)/.test(rawContext)) {
+      addRec('drill_def_banda', 4, 'Nota/alerta rival: defender banda');
+      addRec('drill_ban_2x1', 3, 'Nota/alerta rival: atacar banda');
+    }
+  }
+
+  // Solo emitir recomendaciones si hay señales reales (evita inventar sobre un rival vacío por defecto)
+  const hasRealSignals =
+    Boolean(rival?.notes && String(rival.notes).trim()) ||
+    threats.length > 0 ||
+    isNamedRival ||
+    style.block !== 'mid' ||
+    style.buildUp !== 'short' ||
+    style.transitions !== 'fast' ||
+    (assistantSuggestions || []).length > 0;
+
+  const byDrillId = {};
+  const orderedIds = [];
+
+  if (hasRealSignals) {
+    const entries = [...scores.entries()]
+      .filter(([, v]) => v.score >= 2)
+      .sort((a, b) => b[1].score - a[1].score);
+    for (const [drillId, info] of entries) {
+      byDrillId[drillId] = {
+        score: info.score,
+        badge: labelPrefix,
+        reasons: info.reasons,
+      };
+      orderedIds.push(drillId);
+    }
+  }
+
+  return {
+    rivalName: rivalName || 'Rival',
+    badge: labelPrefix,
+    hasRecommendations: orderedIds.length > 0,
+    orderedIds,
+    byDrillId,
+  };
+}
+
+// ======================== v3.1: PLANIFICADOR SEMANAL Y DE MES ========================
+export function getIsoWeekKey(dateStr = '') {
+  const clean = String(dateStr || '').slice(0, 10);
+  const parts = clean.split('-').map(Number);
+  const d = parts.length === 3 && parts.every(Number.isFinite)
+    ? new Date(Date.UTC(parts[0], parts[1] - 1, parts[2]))
+    : new Date();
+  const dayNum = d.getUTCDay() || 7;
+  d.setUTCDate(d.getUTCDate() + 4 - dayNum);
+  const yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
+  const weekNo = Math.ceil((((d - yearStart) / 86400000) + 1) / 7);
+  return `${d.getUTCFullYear()}-W${String(weekNo).padStart(2, '0')}`;
+}
+
+export function formatShortDateEs(dateStr = '') {
+  const clean = String(dateStr || '').slice(0, 10);
+  const m = clean.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return clean || 'Sin fecha';
+  const months = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+  const days = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
+  const dt = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
+  return `${days[dt.getUTCDay()]} ${Number(m[3])} ${months[Number(m[2]) - 1]}`;
+}
+
+export function createTrainingSessionRecord({
+  id = null,
+  name = '',
+  date = '',
+  drillIds = [],
+  attendance = {},
+  completed = false,
+} = {}) {
+  const today = new Date().toISOString().slice(0, 10);
+  const cleanDate = /^\d{4}-\d{2}-\d{2}$/.test(String(date || '')) ? String(date) : today;
+  const cleanDrills = (Array.isArray(drillIds) ? drillIds : []).filter((did) =>
+    TRAINING_DRILLS.some((d) => d.id === did)
+  );
+  return {
+    id: id || `trsess_${uuidv4().slice(0, 8)}`,
+    name: String(name || '').trim() || `Entreno ${formatShortDateEs(cleanDate)}`,
+    date: cleanDate,
+    weekKey: getIsoWeekKey(cleanDate),
+    monthKey: cleanDate.slice(0, 7),
+    drillIds: cleanDrills.length ? cleanDrills : [...DEFAULT_TRAINING_SESSION_IDS],
+    attendance: attendance && typeof attendance === 'object' ? { ...attendance } : {},
+    completed: Boolean(completed),
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+export function groupSessionsByPeriod(sessions = [], scope = 'week', refDateStr = '') {
+  const list = Array.isArray(sessions) ? [...sessions] : [];
+  const today = /^\d{4}-\d{2}-\d{2}$/.test(String(refDateStr || ''))
+    ? String(refDateStr)
+    : new Date().toISOString().slice(0, 10);
+  const refWeek = getIsoWeekKey(today);
+  const refMonth = today.slice(0, 7);
+
+  const filtered = list.filter((s) => {
+    if (!s?.date) return scope === 'all';
+    if (scope === 'week') return getIsoWeekKey(s.date) === refWeek;
+    if (scope === 'month') return s.date.slice(0, 7) === refMonth;
+    return true;
+  });
+
+  return filtered.sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
+}
+
+export function buildWeeklyTrainingHistory(sessions = [], refDateStr = '') {
+  const list = Array.isArray(sessions) ? sessions : [];
+  const today = /^\d{4}-\d{2}-\d{2}$/.test(String(refDateStr || ''))
+    ? String(refDateStr)
+    : new Date().toISOString().slice(0, 10);
+  const currentWeek = getIsoWeekKey(today);
+  const weekMap = new Map();
+
+  for (const s of list) {
+    if (!s?.date) continue;
+    const wk = getIsoWeekKey(s.date);
+    if (!weekMap.has(wk)) {
+      weekMap.set(wk, {
+        weekKey: wk,
+        isCurrentWeek: wk === currentWeek,
+        sessions: [],
+        drillIds: [],
+        drillCounts: {},
+      });
+    }
+    const bucket = weekMap.get(wk);
+    bucket.sessions.push(s);
+    for (const did of s.drillIds || []) {
+      const drill = TRAINING_DRILLS.find((d) => d.id === did);
+      if (!drill || drill.isTransition) continue;
+      if (!bucket.drillIds.includes(did)) bucket.drillIds.push(did);
+      bucket.drillCounts[did] = (bucket.drillCounts[did] || 0) + 1;
+    }
+  }
+
+  const weeks = [...weekMap.values()].sort((a, b) => b.weekKey.localeCompare(a.weekKey));
+  const recentDrillIds = new Set(weekMap.get(currentWeek)?.drillIds || []);
+  return { currentWeek, weeks, recentDrillIds };
+}
+
+// ======================== v3.1: EXPORTACIÓN DE FICHA DE SESIÓN (TEXTO + PNG + IMPRIMIR) ========================
+export function formatTrainingSessionText(session, players = [], notes = []) {
+  const drills = (session?.drillIds || [])
+    .map((id) => TRAINING_DRILLS.find((d) => d.id === id))
+    .filter(Boolean);
+  const totalMin = estimateSessionDurationMin(session?.drillIds || []);
+  const dateLabel = formatShortDateEs(session?.date || new Date().toISOString().slice(0, 10));
+  const title = session?.name || `Sesión ${dateLabel}`;
+
+  const attendance = session?.attendance || {};
+  const presentPlayers = (players || []).filter((p) => attendance[p.id] !== false);
+  const absentPlayers = (players || []).filter((p) => attendance[p.id] === false);
+
+  const lines = [
+    `TERRASSA FC S12C — FICHA DE ENTRENAMIENTO`,
+    `Sesión: ${title}`,
+    `Fecha: ${session?.date || ''} (${dateLabel}) · Duración total: ${totalMin} min`,
+  ];
+
+  if (players?.length) {
+    lines.push(
+      `Asistencia: ${presentPlayers.length}/${players.length} presentes${absentPlayers.length ? ` (Ausentes: ${absentPlayers.map((p) => p.name).join(', ')})` : ''}`
+    );
+  }
+
+  lines.push('', 'ESTRUCTURA DE LA SESIÓN:');
+  let blockNum = 0;
+  let trsNum = 0;
+  const materialSet = new Set();
+
+  for (const d of drills) {
+    const dur = getDrillDurationMin(d);
+    if (d.material) {
+      d.material.split('·').forEach((m) => {
+        const clean = m.trim();
+        if (clean) materialSet.add(clean);
+      });
+    }
+    if (d.isTransition) {
+      trsNum += 1;
+      lines.push(`  [Transición ${trsNum} · ${dur} min] ${d.code} — ${d.title}`);
+      lines.push(`    Material: ${d.material}`);
+    } else {
+      blockNum += 1;
+      const adapt = getDrillAdaptation(d);
+      lines.push(`  ${blockNum}. [${d.code} · ${dur} min · ${adapt.difficulty}] ${d.title}`);
+      lines.push(`     Series: ${d.series}×${formatTrainingClock(d.workSec)} (descanso ${d.restSec}s) · ${d.playersNeeded}`);
+      lines.push(`     Material: ${d.material}`);
+    }
+  }
+
+  if (materialSet.size) {
+    lines.push('', `MATERIAL TOTAL: ${[...materialSet].join(' · ')}`);
+  }
+
+  const sessionNotes = (notes || []).filter(
+    (n) => !session?.id || n.sessionId === session.id || n.date === session.date
+  );
+  if (sessionNotes.length) {
+    lines.push('', 'NOTAS POR JUGADOR:');
+    for (const n of sessionNotes.slice(0, 12)) {
+      const pl = (players || []).find((p) => p.id === n.playerId);
+      const who = pl ? `#${pl.dorsal ?? pl.number} ${pl.name}` : 'Jugador';
+      lines.push(`  - ${who}${n.drillCode ? ` [${n.drillCode}]` : ''}: ${n.text}`);
+    }
+  }
+
+  return lines.join('\n');
+}
+
+export function buildTrainingSessionPrintHtml(session, players = [], notes = []) {
+  const esc = (s) =>
+    String(s || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;');
+  const drills = (session?.drillIds || [])
+    .map((id) => TRAINING_DRILLS.find((d) => d.id === id))
+    .filter(Boolean);
+  const totalMin = estimateSessionDurationMin(session?.drillIds || []);
+  const dateLabel = formatShortDateEs(session?.date || '');
+  const attendance = session?.attendance || {};
+  const presentCount = (players || []).filter((p) => attendance[p.id] !== false).length;
+
+  let blockNum = 0;
+  const rowsHtml = drills
+    .map((d) => {
+      const dur = getDrillDurationMin(d);
+      const adapt = getDrillAdaptation(d);
+      if (d.isTransition) {
+        return `<tr class="trs"><td>5m TRANSICIÓN</td><td><strong>${esc(d.code)}</strong> — ${esc(d.title)}</td><td>${dur} min</td><td>${esc(d.material)}</td></tr>`;
+      }
+      blockNum += 1;
+      return `<tr><td>Bloque ${blockNum}</td><td><strong>${esc(d.code)}</strong> — ${esc(d.title)}<div class="sub">${esc(d.objective)} · <em>${esc(adapt.difficulty)}</em></div></td><td>${dur} min<div class="sub">${d.series}×${formatTrainingClock(d.workSec)}</div></td><td>${esc(d.material)}</td></tr>`;
+    })
+    .join('');
+
+  const sessionNotes = (notes || []).filter(
+    (n) => !session?.id || n.sessionId === session.id || n.date === session.date
+  );
+  const notesHtml = sessionNotes.length
+    ? `<h2>Notas de jugadores</h2><ul>${sessionNotes
+        .map((n) => {
+          const pl = (players || []).find((p) => p.id === n.playerId);
+          return `<li><strong>${esc(pl ? pl.name : 'Jugador')}</strong>${n.drillCode ? ` (${esc(n.drillCode)})` : ''}: ${esc(n.text)}</li>`;
+        })
+        .join('')}</ul>`
+    : '';
+
+  return `<!doctype html><html lang="es"><head><meta charset="utf-8"/><title>${esc(session?.name || 'Sesión de entrenamiento')}</title>
+<style>
+  body { font-family: system-ui, -apple-system, sans-serif; color: #0f172a; margin: 22px; }
+  h1 { margin: 0 0 4px; font-size: 22px; }
+  .meta { color: #334155; font-size: 13px; margin-bottom: 16px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { border: 1px solid #cbd5e1; padding: 8px 10px; text-align: left; vertical-align: top; }
+  th { background: #0f172a; color: #fff; }
+  tr.trs td { background: #ecfeff; color: #0f766e; font-weight: 600; }
+  .sub { font-size: 11px; color: #475569; margin-top: 2px; }
+  h2 { font-size: 15px; margin-top: 18px; }
+  @media print { body { margin: 10px; } }
+</style></head><body>
+  <h1>Terrassa FC S12C · ${esc(session?.name || 'Sesión de Entrenamiento')}</h1>
+  <div class="meta">Fecha: <strong>${esc(session?.date || '')} (${esc(dateLabel)})</strong> · Tiempo total: <strong>${totalMin} min</strong>${players?.length ? ` · Asistencia: <strong>${presentCount}/${players.length}</strong>` : ''}</div>
+  <table><thead><tr><th>Orden</th><th>Ejercicio</th><th>Duración</th><th>Material</th></tr></thead><tbody>${rowsHtml}</tbody></table>
+  ${notesHtml}
+</body></html>`;
+}
+
+export async function exportTrainingSessionToPNG(session, players = [], notes = []) {
+  if (typeof document === 'undefined') return { ok: false, filename: '' };
+  const drills = (session?.drillIds || [])
+    .map((id) => TRAINING_DRILLS.find((d) => d.id === id))
+    .filter(Boolean);
+  const totalMin = estimateSessionDurationMin(session?.drillIds || []);
+  const dateStr = session?.date || new Date().toISOString().slice(0, 10);
+  const dateLabel = formatShortDateEs(dateStr);
+  const title = session?.name || `Sesión ${dateLabel}`;
+
+  const W = 1080;
+  const pad = 34;
+  const headerH = 128;
+  const rowH = 88;
+  const trsH = 58;
+  const contentH = drills.reduce((acc, d) => acc + (d.isTransition ? trsH : rowH) + 10, 0);
+  const footerH = 86;
+  const H = Math.max(520, headerH + contentH + footerH + pad * 2);
+
+  const canvas = document.createElement('canvas');
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return { ok: false, filename: '' };
+
+  // Fondo oscuro limpio de alta legibilidad
+  ctx.fillStyle = '#0b1220';
+  ctx.fillRect(0, 0, W, H);
+
+  // Cabecera
+  ctx.fillStyle = '#111c33';
+  ctx.fillRect(pad, pad, W - pad * 2, headerH - 12);
+  ctx.strokeStyle = 'rgba(56, 189, 248, 0.45)';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(pad, pad, W - pad * 2, headerH - 12);
+
+  ctx.fillStyle = '#38bdf8';
+  ctx.font = '800 15px sans-serif';
+  ctx.fillText('FUNDACIÓ TERRASSA FC 1906 C · S12 F7 · FICHA DE ENTRENAMIENTO', pad + 20, pad + 32);
+
+  ctx.fillStyle = '#f8fafc';
+  ctx.font = '800 28px sans-serif';
+  ctx.fillText(title, pad + 20, pad + 68, W - pad * 2 - 220);
+
+  const attendance = session?.attendance || {};
+  const presentCount = (players || []).filter((p) => attendance[p.id] !== false).length;
+  ctx.fillStyle = '#cbd5e1';
+  ctx.font = '600 16px sans-serif';
+  ctx.fillText(
+    `Fecha: ${dateStr} (${dateLabel})${players?.length ? `  ·  Asistencia: ${presentCount}/${players.length}` : ''}`,
+    pad + 20,
+    pad + 98
+  );
+
+  // Pastilla de duración total
+  ctx.fillStyle = '#16a34a';
+  ctx.fillRect(W - pad - 170, pad + 28, 150, 56);
+  ctx.fillStyle = '#ffffff';
+  ctx.font = '800 24px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText(`${totalMin} MIN`, W - pad - 95, pad + 64);
+  ctx.textAlign = 'left';
+
+  // Bloques
+  let y = pad + headerH + 6;
+  let blockNum = 0;
+  for (const d of drills) {
+    const dur = getDrillDurationMin(d);
+    const h = d.isTransition ? trsH : rowH;
+    const catMeta = getTrainingCategoryMeta(d.category);
+    ctx.fillStyle = d.isTransition ? 'rgba(20, 184, 166, 0.16)' : '#132038';
+    ctx.fillRect(pad, y, W - pad * 2, h);
+    ctx.fillStyle = catMeta?.color || '#38bdf8';
+    ctx.fillRect(pad, y, 7, h);
+
+    if (d.isTransition) {
+      ctx.fillStyle = '#5eead4';
+      ctx.font = '800 15px sans-serif';
+      ctx.fillText(`5M TRANSICIÓN · ${d.code} · ${d.title}`, pad + 22, y + 24, W - pad * 2 - 140);
+      ctx.fillStyle = '#cbd5e1';
+      ctx.font = '600 13px sans-serif';
+      ctx.fillText(`Material: ${d.material}`, pad + 22, y + 45, W - pad * 2 - 140);
+    } else {
+      blockNum += 1;
+      const adapt = getDrillAdaptation(d);
+      ctx.fillStyle = catMeta?.color || '#93c5fd';
+      ctx.font = '800 14px sans-serif';
+      ctx.fillText(`BLOQUE ${blockNum} · ${d.code} · ${adapt.difficulty.toUpperCase()} · ${d.series}×${formatTrainingClock(d.workSec)} (desc. ${d.restSec}s)`, pad + 22, y + 24);
+      ctx.fillStyle = '#f8fafc';
+      ctx.font = '800 20px sans-serif';
+      ctx.fillText(d.title, pad + 22, y + 51, W - pad * 2 - 140);
+      ctx.fillStyle = '#94a3b8';
+      ctx.font = '600 13.5px sans-serif';
+      ctx.fillText(`Material: ${d.material}  ·  ${d.playersNeeded}`, pad + 22, y + 74, W - pad * 2 - 140);
+    }
+
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = '800 18px sans-serif';
+    ctx.textAlign = 'right';
+    ctx.fillText(`${dur} min`, W - pad - 20, y + h / 2 + 6);
+    ctx.textAlign = 'left';
+
+    y += h + 10;
+  }
+
+  // Pie
+  ctx.fillStyle = '#94a3b8';
+  ctx.font = '600 13px sans-serif';
+  const sessionNotesCount = (notes || []).filter(
+    (n) => !session?.id || n.sessionId === session.id || n.date === session.date
+  ).length;
+  ctx.fillText(
+    `Terrassa F7 Pro v3.1 · 100% offline${sessionNotesCount ? ` · ${sessionNotesCount} nota(s) registradas` : ''}`,
+    pad,
+    H - pad - 14
+  );
+
+  const safeSlug = normSearch(title).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 36) || 'sesion';
+  const filename = `terrassa-entreno-${dateStr}-${safeSlug}.png`;
+
+  const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+  if (!blob) return { ok: false, filename };
+
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+  return { ok: true, blob, filename };
+}
+

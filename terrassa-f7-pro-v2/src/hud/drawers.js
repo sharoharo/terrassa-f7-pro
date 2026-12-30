@@ -481,6 +481,29 @@ function buildPlayersDrawer(store) {
         `
         : '';
 
+      const trainNotes = store.getTrainingNotesForPlayer ? store.getTrainingNotesForPlayer(p.id) : [];
+      const trainNotesHtml = trainNotes.length
+        ? `
+          <div class="pi-train-notes" data-player-training-notes="${p.id}">
+            <span class="pi-tn-head">Notas de entreno (${trainNotes.length})</span>
+            <ul class="pi-tn-list">
+              ${trainNotes
+                .slice(0, isEditing ? 10 : 3)
+                .map(
+                  (n) => `
+                  <li>
+                    <span class="pi-tn-meta">${escapeHtml(n.date || '')}${n.drillCode ? ` · <strong>${escapeHtml(n.drillCode)}</strong>` : ''}</span>
+                    <span class="pi-tn-txt">${escapeHtml(n.text)}</span>
+                    <button type="button" class="pi-tn-del" data-action="training:deleteNote:${n.id}" title="Borrar nota" aria-label="Borrar nota">×</button>
+                  </li>
+                `
+                )
+                .join('')}
+            </ul>
+          </div>
+        `
+        : '';
+
       return `
         <article class="player-info-card ${!stats.meetsMin && p.available !== false && p.status === 'available' ? 'is-under-min' : ''}" data-player-card-id="${p.id}">
           <div class="pi-top-row">
@@ -511,6 +534,7 @@ function buildPlayersDrawer(store) {
               </select>
             </div>
           </div>
+          ${trainNotesHtml}
           ${editorHtml}
         </article>
       `;
@@ -1004,6 +1028,16 @@ function buildRivalStyleDrawer(store) {
         ${chip('transitions', 'fast', 'Rápidas')}
         ${chip('transitions', 'controlled', 'Pausadas')}
       </div>
+    </div>
+    <div class="style-group">
+      <span class="pill-tag">DEBILIDADES / NOTAS DEL RIVAL (conecta con Entrenamiento)</span>
+      <textarea
+        class="rival-notes-input"
+        data-rival-notes
+        rows="2"
+        maxlength="400"
+        placeholder="Ej.: Presiona alto, sale por el nº 5, fuerte en segundas jugadas, portero alto vulnerable a tiros bajos"
+      >${escapeHtml(rival.notes || '')}</textarea>
     </div>
     <div class="style-group">
       <span class="pill-tag">LISTA RÁPIDA DE RIVALES (TAGS PELIGRO)</span>

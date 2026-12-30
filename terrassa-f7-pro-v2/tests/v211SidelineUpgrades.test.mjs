@@ -274,5 +274,5 @@ test('3) Asistente de descanso: auto-apertura entre partes, cuenta atrás 2m/3m/
   const swText = fs.readFileSync(path.join(__dirname, '../public/sw.js'), 'utf8');
   assert.ok(swText.includes("'../src/layers/benchDrag.js'"), 'sw.js cachea benchDrag.js');
   assert.ok(swText.includes("'../src/hud/breakBanner.js'"), 'sw.js cachea breakBanner.js');
-  assert.match(swText, /terrassa-f7-pro-v2\.(1[1-9]|[2-9]\d)-shell-v\d+/, 'sw.js actualiza CACHE_NAME');
+  assert.match(swText, /terrassa-f7-pro-(?:v2\.(1[1-9]|[2-9]\d)|v[3-9]\.\d+)-shell-v\d+/, 'sw.js actualiza CACHE_NAME');
 });

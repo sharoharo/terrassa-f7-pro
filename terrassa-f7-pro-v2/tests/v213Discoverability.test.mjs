@@ -140,7 +140,7 @@ test('v2.13: modo Icono + texto en paneles laterales persiste en uxPrefs y apare
   // Service worker precachea gestureGuideModal.js con caché v2.13+
   const swText = fs.readFileSync(path.join(__dirname, '../public/sw.js'), 'utf8');
   assert.ok(swText.includes("'../src/modes/gestureGuideModal.js'"), 'sw.js cachea gestureGuideModal.js');
-  assert.match(swText, /terrassa-f7-pro-v2\.(1[3-9]|[2-9]\d)-shell-v\d+/, 'sw.js actualiza CACHE_NAME a v2.13+');
+  assert.match(swText, /terrassa-f7-pro-(?:v2\.(1[3-9]|[2-9]\d)|v[3-9]\.\d+)-shell-v\d+/, 'sw.js actualiza CACHE_NAME a v2.13+');
 
   if (store.persistTimer) clearTimeout(store.persistTimer);
   if (store2.persistTimer) clearTimeout(store2.persistTimer);

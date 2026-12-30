@@ -48,7 +48,12 @@ import { renderPartsOverviewModal } from './modes/partsOverviewModal.js';
 import { buildLockerBriefingData, renderLockerBriefingModal } from './modes/lockerBriefingModal.js';
 import { renderTrainingModal } from './modes/trainingModal.js';
 import { renderLaunchPickerModal } from './modes/launchPickerModal.js';
-import { getTrainingDrillById } from './engines/trainingEngine.js';
+import {
+  buildTrainingSessionPrintHtml,
+  exportTrainingSessionToPNG,
+  formatTrainingSessionText,
+  getTrainingDrillById,
+} from './engines/trainingEngine.js';
 import { exportBoardToPNG } from './utils/exportPng.js';
 import {
   buildPartsOverviewData,
@@ -724,7 +729,25 @@ function render(reason = 'update') {
     renderConfigView(dom.config, store);
     renderPartsQuickPopover(dom.partsQuick, store);
     renderLockerBriefingModal(dom.lockerBriefing, store);
+    const activeEl = document.activeElement;
+    const preserveAttr =
+      activeEl?.matches?.('[data-training-search]')
+        ? '[data-training-search]'
+        : activeEl?.matches?.('[data-training-session-name]')
+          ? '[data-training-session-name]'
+          : null;
+    const selStart = preserveAttr ? activeEl.selectionStart : null;
+    const selEnd = preserveAttr ? activeEl.selectionEnd : null;
     renderTrainingModal(dom.trainingModal, store);
+    if (preserveAttr && dom.trainingModal) {
+      const nextInput = dom.trainingModal.querySelector(preserveAttr);
+      if (nextInput) {
+        nextInput.focus();
+        if (typeof selStart === 'number' && typeof nextInput.setSelectionRange === 'function') {
+          try { nextInput.setSelectionRange(selStart, selEnd ?? selStart); } catch {}
+        }
+      }
+    }
     renderLaunchPickerModal(dom.launchPicker, store);
     renderPartsOverviewModal(dom.partsOverview, store);
     renderMatchSetupWizard(dom.setupWizard, store);
@@ -2163,26 +2186,152 @@ document.addEventListener('click', async (e) => {
     }
     return;
   }
+  if (act.startsWith('training:tab:')) {
+    store.setTrainingPlannerTab(act.slice(13));
+    return;
+  }
+  if (act === 'training:clearFilters') {
+    store.setTrainingFilters({ query: '', maxPlayers: 'all', material: 'all' });
+    return;
+  }
+  if (act === 'training:toggleVoice') {
+    const on = store.toggleTrainingVoiceEnabled();
+    toast(on ? 'Indicaciones por voz: activadas' : 'Indicaciones por voz: silenciadas', { durationMs: 1800 });
+    return;
+  }
+  if (act === 'training:saveSession' || act === 'training:saveSessionNew') {
+    const saved = store.saveCurrentTrainingSession({ asNew: act === 'training:saveSessionNew' });
+    toast(`Sesión guardada: ${saved.name} (${saved.date})`, { durationMs: 2400 });
+    return;
+  }
+  if (act.startsWith('training:loadSession:')) {
+    const sess = store.loadSavedTrainingSession(act.slice(21));
+    if (sess) {
+      store.setTrainingPlannerTab('drills');
+      toast(`Sesión cargada: ${sess.name}`, { durationMs: 2200 });
+    }
+    return;
+  }
+  if (act.startsWith('training:dupSession:')) {
+    const copy = store.duplicateSavedTrainingSession(act.slice(20));
+    if (copy) toast(`Sesión duplicada: ${copy.name}`, { durationMs: 2200 });
+    return;
+  }
+  if (act.startsWith('training:delSession:')) {
+    if (store.deleteSavedTrainingSession(act.slice(20))) {
+      toast('Sesión eliminada', { durationMs: 1800 });
+    }
+    return;
+  }
+  if (act.startsWith('training:completeSession:')) {
+    const done = store.toggleSavedTrainingSessionCompleted(act.slice(25));
+    if (done !== null) toast(done ? 'Sesión marcada como entrenada' : 'Sesión marcada como pendiente', { durationMs: 1800 });
+    return;
+  }
+  if (act.startsWith('training:scope:')) {
+    store.setTrainingHistoryScope(act.slice(15));
+    return;
+  }
+  if (act.startsWith('training:toggleAttend:')) {
+    store.toggleTrainingAttendance(act.slice(22));
+    return;
+  }
+  if (act.startsWith('training:attendAll:')) {
+    const present = act.slice(19) === '1';
+    store.setAllTrainingAttendance(present);
+    toast(present ? 'Todos marcados presentes' : 'Asistencia reiniciada', { durationMs: 1600 });
+    return;
+  }
+  if (act.startsWith('training:deleteNote:')) {
+    if (store.deleteTrainingPlayerNote(act.slice(20))) {
+      toast('Nota borrada', { durationMs: 1600 });
+    }
+    return;
+  }
+  if (act === 'training:exportPng') {
+    try {
+      const snap = store.getCurrentTrainingSessionSnapshot();
+      const res = await exportTrainingSessionToPNG(snap, store.state.match.players, store.state.ui.trainingPlayerNotes);
+      toast(res?.ok ? `Ficha PNG descargada: ${res.filename}` : 'No se pudo generar el PNG de la sesión', { durationMs: 2600 });
+    } catch {
+      toast('Error al exportar la ficha PNG', { durationMs: 2200 });
+    }
+    return;
+  }
+  if (act === 'training:exportText') {
+    try {
+      const snap = store.getCurrentTrainingSessionSnapshot();
+      const text = formatTrainingSessionText(snap, store.state.match.players, store.state.ui.trainingPlayerNotes);
+      if (navigator.share) {
+        await navigator.share({ title: snap.name, text });
+        toast('Ficha compartida', { durationMs: 2000 });
+      } else if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+        toast('Ficha de sesión copiada al portapapeles', { durationMs: 2400 });
+      } else {
+        toast('Portapapeles no disponible en este navegador', { durationMs: 2200 });
+      }
+    } catch {
+      try {
+        const snap = store.getCurrentTrainingSessionSnapshot();
+        const text = formatTrainingSessionText(snap, store.state.match.players, store.state.ui.trainingPlayerNotes);
+        if (navigator.clipboard?.writeText) {
+          await navigator.clipboard.writeText(text);
+          toast('Ficha copiada al portapapeles', { durationMs: 2200 });
+        }
+      } catch {
+        toast('No se pudo compartir la ficha', { durationMs: 2000 });
+      }
+    }
+    return;
+  }
+  if (act === 'training:printSession') {
+    try {
+      const snap = store.getCurrentTrainingSessionSnapshot();
+      const html = buildTrainingSessionPrintHtml(snap, store.state.match.players, store.state.ui.trainingPlayerNotes);
+      const win = window.open('', '_blank', 'width=920,height=720');
+      if (win) {
+        win.document.open();
+        win.document.write(html);
+        win.document.close();
+        win.focus();
+        window.setTimeout(() => { try { win.print(); } catch {} }, 180);
+      } else {
+        toast('Permite ventanas emergentes para imprimir la ficha', { durationMs: 2600 });
+      }
+    } catch {
+      toast('No se pudo abrir la vista de impresión', { durationMs: 2200 });
+    }
+    return;
+  }
   if (act.startsWith('training:start:')) {
     stopPlayAnim();
-    const active = store.startTrainingDrillOnPitch(act.slice(15), { autoStart: true });
+    // v3.1: NUNCA arranca solo — queda listo en pizarra hasta pulsar «Empezar serie»
+    const active = store.startTrainingDrillOnPitch(act.slice(15), { autoStart: false });
     if (active) {
-      toast(`Entreno cargado: ${active.drillTitle}`, { durationMs: 2800 });
-      if (store.state.voice?.mode !== 'off') {
-        voiceCoach.say(`Empieza la serie uno de ${active.timer.totalSeries}.`, { priority: 'high', key: `tr_start_${Date.now()}` });
-      }
+      toast(`Entreno cargado: ${active.drillTitle}. Pulsa «Empezar serie».`, { durationMs: 2800 });
     }
     return;
   }
   if (act === 'training:timerToggle') {
     const res = store.toggleTrainingTimer();
-    if (res) toast(res.running ? 'Cronómetro de serie en marcha' : 'Serie en pausa', { durationMs: 1400 });
+    if (res) {
+      toast(res.running ? 'Serie en marcha' : 'Serie en pausa', { durationMs: 1400 });
+      const active = store.state.ui.trainingActive;
+      if (res.running && active?.timer && store.shouldSpeakTraining?.()) {
+        const t = active.timer;
+        const msg = t.phase === 'rest'
+          ? `Descanso de ${Math.ceil(t.remainingSec)} segundos.`
+          : `Empieza la serie ${t.currentSeries} de ${t.totalSeries}.`;
+        voiceCoach.say(msg, { priority: 'high', force: true, key: `tr_go_${Date.now()}` });
+      }
+    }
     return;
   }
   if (act === 'training:timerSkip') {
     const cue = store.skipTrainingTimerPhase();
-    if (cue?.speech && store.state.voice?.mode !== 'off') {
-      voiceCoach.say(cue.speech, { priority: 'high', key: `tr_skip_${Date.now()}` });
+    if (cue?.speech && store.shouldSpeakTraining?.()) {
+      voiceCoach.say(cue.speech, { priority: 'high', force: true, key: `tr_skip_${Date.now()}` });
     }
     return;
   }
@@ -2193,7 +2342,7 @@ document.addEventListener('click', async (e) => {
   }
   if (act === 'training:nextDrill') {
     const next = store.nextTrainingSessionDrill();
-    if (next) toast(`Siguiente ejercicio: ${next.drillTitle}`, { durationMs: 2400 });
+    if (next) toast(`Siguiente ejercicio listo: ${next.drillTitle}. Pulsa «Empezar serie».`, { durationMs: 2600 });
     return;
   }
   if (act === 'training:exit') {
@@ -2313,6 +2462,14 @@ document.addEventListener('click', async (e) => {
 
 // ---- Input / Change / Submit Listeners ----
 document.addEventListener('input', (e) => {
+  if (e.target?.matches?.('[data-training-search]')) {
+    store.setTrainingFilters({ query: e.target.value });
+    return;
+  }
+  if (e.target?.matches?.('[data-training-session-name]')) {
+    store.setTrainingSessionMeta({ name: e.target.value });
+    return;
+  }
   if (e.target?.dataset?.playbookSearch === 'true') {
     store.setPlaybookSearch(e.target.value);
     return;
@@ -2368,6 +2525,28 @@ document.addEventListener('input', (e) => {
 });
 
 document.addEventListener('change', async (e) => {
+  if (e.target.matches('[data-training-voice-toggle]')) {
+    const on = store.setTrainingVoiceEnabled(e.target.checked);
+    toast(on ? 'Indicaciones por voz: activadas' : 'Indicaciones por voz: silenciadas', { durationMs: 1800 });
+    return;
+  }
+  if (e.target.matches('[data-training-max-players]')) {
+    store.setTrainingFilters({ maxPlayers: e.target.value });
+    return;
+  }
+  if (e.target.matches('[data-training-material]')) {
+    store.setTrainingFilters({ material: e.target.value });
+    return;
+  }
+  if (e.target.matches('[data-training-session-date]')) {
+    store.setTrainingSessionMeta({ date: e.target.value });
+    return;
+  }
+  if (e.target.matches('[data-rival-notes]')) {
+    store.setRivalNotes(e.target.value);
+    toast('Debilidades del rival guardadas (entreno actualizado)', { durationMs: 2000 });
+    return;
+  }
   if (e.target.dataset.pskillId) {
     store.updatePlayerSkill(e.target.dataset.pskillId, e.target.dataset.pskillKey, e.target.value);
     return;
@@ -2548,6 +2727,22 @@ document.addEventListener('change', async (e) => {
 });
 
 document.addEventListener('submit', (e) => {
+  if (e.target?.matches?.('[data-training-note-form]')) {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    const playerId = String(fd.get('playerId') || '').trim();
+    const drillId = String(e.target.dataset.drillId || fd.get('drillId') || '').trim() || null;
+    const text = String(fd.get('text') || '').trim();
+    if (!playerId || !text) {
+      toast('Escribe una nota rápida para guardar');
+      return;
+    }
+    const saved = store.addTrainingPlayerNote({ playerId, drillId, text });
+    if (saved) {
+      toast(`Nota guardada para ${saved.playerName}`, { durationMs: 2200 });
+    }
+    return;
+  }
   if (e.target.dataset.playMetaForm) {
     e.preventDefault();
     const pid = e.target.dataset.playMetaForm;
@@ -3217,8 +3412,8 @@ function handleTrainingTimerTick() {
   updateTrainingTimerPillOnly(store);
   if (res?.cue?.speech) {
     toast(res.cue.speech, { durationMs: 2600 });
-    if (store.state.voice?.mode !== 'off') {
-      voiceCoach.say(res.cue.speech, { priority: 'high', key: `tr_${res.cue.kind}_${Date.now()}` });
+    if (store.shouldSpeakTraining?.()) {
+      voiceCoach.say(res.cue.speech, { priority: 'high', force: true, key: `tr_${res.cue.kind}_${Date.now()}` });
     }
   }
 }

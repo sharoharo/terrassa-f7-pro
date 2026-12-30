@@ -188,9 +188,9 @@ test('v2.23: renderPartsOverviewModal, accesos desde Partes/Ajustes, versión v2
   assert.equal(ovEl.hidden, true);
 
   // Versión y caché PWA
-  assert.match(APP_VERSION, /^v2\.(2[3-9]|[3-9]\d)$/);
+  assert.match(APP_VERSION, /^(?:v2\.(2[3-9]|[3-9]\d)|v[3-9]\.\d+)$/);
   const swText = fs.readFileSync(path.resolve(process.cwd(), 'public/sw.js'), 'utf8');
-  assert.match(swText, /CACHE_NAME\s*=\s*'terrassa-f7-pro-v2\.(2[3-9]|[3-9]\d)-/);
+  assert.match(swText, /CACHE_NAME\s*=\s*'terrassa-f7-pro-(?:v2\.(2[3-9]|[3-9]\d)|v[3-9]\.\d+)-/);
   assert.ok(swText.includes("'../src/utils/partsOverview.js'"));
   assert.ok(swText.includes("'../src/modes/partsOverviewModal.js'"));
 

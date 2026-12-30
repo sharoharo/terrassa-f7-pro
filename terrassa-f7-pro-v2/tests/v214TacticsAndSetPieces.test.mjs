@@ -242,9 +242,9 @@ test('v2.14: escenarios rápidos ABP (6 plantillas) se muestran en Playbook, col
 });
 
 test('v2.14: versión v2.14+, Service Worker actualizado y resetAll limpia estado de reproducción/espejo', async () => {
-  assert.match(APP_VERSION, /^v2\.(1[4-9]|[2-9]\d)$/);
+  assert.match(APP_VERSION, /^(?:v2\.(1[4-9]|[2-9]\d)|v[3-9]\.\d+)$/);
   const swText = fs.readFileSync(path.resolve(process.cwd(), 'public/sw.js'), 'utf8');
-  assert.match(swText, /CACHE_NAME\s*=\s*'terrassa-f7-pro-v2\.(1[4-9]|[2-9]\d)-/);
+  assert.match(swText, /CACHE_NAME\s*=\s*'terrassa-f7-pro-(?:v2\.(1[4-9]|[2-9]\d)|v[3-9]\.\d+)-/);
 
   const store = new SidelineStore(createMemoryStorage());
   await store.hydrate();

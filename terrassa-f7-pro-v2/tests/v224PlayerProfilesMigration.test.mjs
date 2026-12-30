@@ -222,10 +222,10 @@ test('v2.24: guardar y cerrar editor de jugador actualiza cabecera (RIT/GOL/DEF/
   assert.ok(drawerEl.innerHTML.includes('ABP:5'));
 
   // Versión y caché sw.js
-  assert.match(APP_VERSION, /^v2\.(2[4-9]|[3-9]\d)$/);
+  assert.match(APP_VERSION, /^(?:v2\.(2[4-9]|[3-9]\d)|v[3-9]\.\d+)$/);
   assert.equal(OFFICIAL_SQUAD_VERSION, 'terrassa-s12c-official-2026-v2.24');
   const swText = fs.readFileSync(path.resolve(process.cwd(), 'public/sw.js'), 'utf8');
-  assert.match(swText, /CACHE_NAME\s*=\s*'terrassa-f7-pro-v2\.(2[4-9]|[3-9]\d)-/);
+  assert.match(swText, /CACHE_NAME\s*=\s*'terrassa-f7-pro-(?:v2\.(2[4-9]|[3-9]\d)|v[3-9]\.\d+)-/);
 
   if (store.persistTimer) clearTimeout(store.persistTimer);
 });

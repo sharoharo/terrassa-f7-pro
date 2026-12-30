@@ -235,12 +235,197 @@ test('v2.30: selector inicial Modo Partido / Entrenamiento, preferencia persiste
   assert.equal(store2.state.ui.showLaunchPickerPref, false);
   assert.equal(store2.maybeOpenLaunchPickerOnStartup(), false);
 
-  // Versión v2.30 y sw.js con launchPickerModal.js
-  assert.equal(APP_VERSION, 'v2.30');
+  // Versión v3.1 y sw.js con launchPickerModal.js
+  assert.equal(APP_VERSION, 'v3.1');
   const swText = fs.readFileSync(path.resolve(process.cwd(), 'public/sw.js'), 'utf8');
-  assert.match(swText, /CACHE_NAME\s*=\s*'terrassa-f7-pro-v2\.30-/);
+  assert.match(swText, /CACHE_NAME\s*=\s*'terrassa-f7-pro-v3\.1-/);
   assert.ok(swText.includes("'../src/modes/launchPickerModal.js'"));
 
   if (store.persistTimer) clearTimeout(store.persistTimer);
   if (store2.persistTimer) clearTimeout(store2.persistTimer);
 });
+
+test('v3.1 (1, 4, 5, 9): botón directo Entreno en barra superior, cronómetro en pausa con Empezar/Pausar serie y ENTRENO, voz persistente y dificultad/variantes en los 46 ejercicios', async () => {
+  const { renderTopBar } = await import('../src/hud/topBar.js');
+  const { DRILL_ADAPTATIONS, getDrillAdaptation } = await import('../src/engines/trainingEngine.js');
+
+  const storage = createMemoryStorage();
+  const store = new SidelineStore(storage);
+  await store.hydrate();
+
+  // 1) Botón directo Entreno siempre visible en topBar junto al marcador/reloj
+  const topEl = fakeContainer();
+  renderTopBar(topEl, store);
+  assert.ok(topEl.innerHTML.includes('data-action="training:open"'));
+  assert.ok(topEl.innerHTML.includes('topbar-training-btn'));
+  assert.ok(topEl.innerHTML.includes('Entreno'));
+
+  // 4) Cargar ejercicio en campo NO arranca solo; botón dice «Empezar serie» / «Pausar serie» (nunca «Iniciar») y badge dice «ENTRENO»
+  const active = store.startTrainingDrillOnPitch('drill_pre_n5');
+  assert.equal(active.timer.running, false, 'El temporizador NO debe arrancar solo al cargar ejercicio');
+
+  const pillPaused = fakeContainer();
+  renderTrainingTimerPill(pillPaused, store);
+  assert.ok(pillPaused.innerHTML.includes('ENTRENO'));
+  assert.ok(pillPaused.innerHTML.includes('Empezar serie'));
+  assert.equal(pillPaused.innerHTML.includes('>Iniciar<'), false);
+  assert.equal(pillPaused.innerHTML.includes('aria-label="Iniciar"'), false);
+
+  store.toggleTrainingTimer();
+  const pillRunning = fakeContainer();
+  renderTrainingTimerPill(pillRunning, store);
+  assert.ok(pillRunning.innerHTML.includes('Pausar serie'));
+
+  // También en transiciones de 5 min la píldora dice siempre ENTRENO
+  store.startTrainingDrillOnPitch('trs_vel_reaccion');
+  const pillTrs = fakeContainer();
+  renderTrainingTimerPill(pillTrs, store);
+  assert.ok(pillTrs.innerHTML.includes('ENTRENO · 5M TRANSICIÓN'));
+
+  // 5) Interruptor «Indicaciones por voz» siempre visible en planificador y detalle, persiste en IndexedDB sin tocar voice.mode del partido
+  store.openTrainingModal('drill_pre_n5');
+  const modalEl = fakeContainer();
+  renderTrainingModal(modalEl, store);
+  const voiceTogglesCount = (modalEl.innerHTML.match(/data-training-voice-toggle/g) || []).length;
+  assert.ok(voiceTogglesCount >= 2, 'Interruptor de indicaciones por voz debe estar visible en planificador y en detalle del ejercicio');
+
+  const prevMatchVoiceMode = store.state.voice.mode;
+  store.setTrainingVoiceEnabled(false);
+  assert.equal(storage.db.meta.trainingVoiceEnabled, false);
+  assert.equal(store.state.voice.mode, prevMatchVoiceMode, 'No cambia el modo de voz del partido');
+
+  const storeReloaded = new SidelineStore(storage);
+  await storeReloaded.hydrate();
+  assert.equal(storeReloaded.state.ui.trainingVoiceEnabled, false);
+  assert.equal(storeReloaded.shouldSpeakTraining(), false);
+
+  // 9) Todos los 46 ejercicios tienen nivel (Fácil / Medio / Difícil) y variante más fácil y más difícil
+  for (const d of TRAINING_DRILLS) {
+    assert.ok(DRILL_ADAPTATIONS[d.id], `Falta adaptación para ${d.code}`);
+    const ad = getDrillAdaptation(d);
+    assert.ok(['Fácil', 'Medio', 'Difícil'].includes(ad.difficulty), `Dificultad inválida en ${d.code}`);
+    assert.ok(ad.easierVariant.length >= 15, `Variante fácil corta en ${d.code}`);
+    assert.ok(ad.harderVariant.length >= 15, `Variante difícil corta en ${d.code}`);
+  }
+  assert.ok(modalEl.innerHTML.includes('Más fácil:'));
+  assert.ok(modalEl.innerHTML.includes('Más difícil:'));
+
+  if (store.persistTimer) clearTimeout(store.persistTimer);
+  if (storeReloaded.persistTimer) clearTimeout(storeReloaded.persistTimer);
+});
+
+test('v3.1 (2, 3, 6, 7, 8): planificador semanal/mes, exportar ficha, asistencia + notas en ficha jugador, buscador y recomendador por rival', async () => {
+  const {
+    buildTrainingSessionPrintHtml,
+    buildWeeklyTrainingHistory,
+    computeRivalTrainingRecommendations,
+    formatTrainingSessionText,
+    groupSessionsByPeriod,
+    searchTrainingDrills,
+  } = await import('../src/engines/trainingEngine.js');
+  const { renderDrawer } = await import('../src/hud/drawers.js');
+
+  const storage = createMemoryStorage();
+  const store = new SidelineStore(storage);
+  await store.hydrate();
+
+  // 2) Planificador semanal: crear sesiones con fecha y nombre, guardar en IndexedDB, duplicar e historial anti-repetición
+  store.applyTrainingSessionTemplate('tpl_antidoto_mirasol');
+  const s1 = store.saveCurrentTrainingSession({
+    asNew: true,
+    name: 'Jueves 7 ene - Plan Mirasol',
+    date: '2027-01-07',
+  });
+  assert.equal(s1.name, 'Jueves 7 ene - Plan Mirasol');
+  assert.equal(s1.date, '2027-01-07');
+
+  store.applyTrainingSessionTemplate('tpl_muralla_defensa');
+  const s2 = store.saveCurrentTrainingSession({
+    asNew: true,
+    name: 'Viernes 8 ene - Finalización + ABP',
+    date: '2027-01-08',
+  });
+  assert.equal(store.state.ui.trainingSavedSessions.length, 2);
+
+  const dup = store.duplicateSavedTrainingSession(s1.id);
+  assert.ok(dup && dup.name.includes('(copia)'));
+  assert.equal(store.state.ui.trainingSavedSessions.length, 3);
+
+  const weekList = groupSessionsByPeriod(store.state.ui.trainingSavedSessions, 'week', '2027-01-07');
+  assert.equal(weekList.length, 3);
+  const hist = buildWeeklyTrainingHistory(store.state.ui.trainingSavedSessions, '2027-01-07');
+  assert.ok(hist.recentDrillIds.has('drill_pre_n5'), 'El historial semanal debe recordar ejercicios ya entrenados');
+
+  // Persistencia tras re-hydrate
+  const store2 = new SidelineStore(storage);
+  await store2.hydrate();
+  assert.equal(store2.state.ui.trainingSavedSessions.length, 3);
+
+  // 6) Asistencia (10 jugadores) y notas por jugador/ejercicio visibles en ficha del jugador
+  const enzo = store.state.match.players.find((p) => p.name.toLowerCase().includes('enzo'));
+  const akon = store.state.match.players.find((p) => p.name.toLowerCase().includes('akon'));
+  assert.ok(enzo && akon);
+  assert.equal(store.toggleTrainingAttendance(enzo.id), false);
+  const note1 = store.addTrainingPlayerNote({ playerId: enzo.id, drillId: 'drill_def_1v1', text: 'Enzo flojo en el 1 vs 1' });
+  const note2 = store.addTrainingPlayerNote({ playerId: akon.id, drillId: 'drill_por_aereo', text: 'Akon muy bien por alto' });
+  assert.ok(note1 && note2);
+
+  store.setDrawer('players');
+  const playersDrawerEl = fakeContainer();
+  renderDrawer(playersDrawerEl, store);
+  assert.ok(playersDrawerEl.innerHTML.includes('Enzo flojo en el 1 vs 1'));
+  assert.ok(playersDrawerEl.innerHTML.includes('Akon muy bien por alto'));
+  store.setDrawer(null);
+
+  // 3) Ficha exportable (texto + HTML imprimir) con fecha, nombre, códigos, material, transiciones 5m y total 75 min
+  store.loadSavedTrainingSession(s1.id);
+  const snap = store.getCurrentTrainingSessionSnapshot();
+  const txt = formatTrainingSessionText(snap, store.state.match.players, store.state.ui.trainingPlayerNotes);
+  assert.ok(txt.includes('Jueves 7 ene - Plan Mirasol'));
+  assert.ok(txt.includes('2027-01-07'));
+  assert.ok(txt.includes('75 min'));
+  assert.ok(txt.includes('PRE-01'));
+  assert.ok(txt.includes('Transición 1'));
+  assert.ok(txt.includes('Material:'));
+
+  const printHtml = buildTrainingSessionPrintHtml(snap, store.state.match.players, store.state.ui.trainingPlayerNotes);
+  assert.ok(printHtml.includes('Jueves 7 ene - Plan Mirasol'));
+  assert.ok(printHtml.includes('75 min'));
+  assert.ok(printHtml.includes('5m TRANSICIÓN'));
+
+  // 7) Buscador inmediato por palabra («tiro bajo», «segundas jugadas», «conos») + filtros jugadores y material
+  const resTiroBajo = searchTrainingDrills(TRAINING_DRILLS, { query: 'tiro bajo' });
+  assert.ok(resTiroBajo.length >= 3, 'Buscar «tiro bajo» debe encontrar ejercicios de tiros rasos/bajos');
+  const resSeg = searchTrainingDrills(TRAINING_DRILLS, { query: 'segundas jugadas' });
+  assert.ok(resSeg.some((d) => d.code === 'SEG-01'), 'Buscar «segundas jugadas» debe encontrar SEG-01');
+  const resConos = searchTrainingDrills(TRAINING_DRILLS, { query: 'conos', maxPlayers: '7', material: 'porteria' });
+  assert.ok(resConos.length >= 1);
+  assert.ok(resConos.every((d) => d.material.toLowerCase().includes('porter')));
+
+  // 8) Recomendador por rival: sin inventar debilidades (rival vacío por defecto => 0 recs)
+  const emptyRecs = computeRivalTrainingRecommendations({
+    rival: { name: 'RIVAL', formation: '3-3', style: { block: 'mid', buildUp: 'short', transitions: 'fast' }, threats: [], notes: '' },
+  });
+  assert.equal(emptyRecs.hasRecommendations, false);
+
+  // Con datos reales guardados del Mirasol-Baco => prioriza y etiqueta «Recomendado vs Mirasol-Baco»
+  store.state.match.rival.name = 'Mirasol-Baco';
+  store.state.match.rival.formation = '2-3-1';
+  store.state.match.rival.style.block = 'high';
+  store.setRivalNotes('Sale por su nº 5, fuerte en segundas jugadas, portero alto vulnerable a tiros bajos');
+  const miraRecs = computeRivalTrainingRecommendations({ rival: store.state.match.rival });
+  assert.equal(miraRecs.hasRecommendations, true);
+  assert.equal(miraRecs.badge, 'Recomendado vs Mirasol-Baco');
+  assert.ok(miraRecs.byDrillId.drill_seg_rechace, 'Debe recomendar SEG-01 por segundas jugadas / tiros bajos');
+  assert.ok(miraRecs.byDrillId.drill_pre_n5, 'Debe recomendar PRE-01 por presión al nº 5');
+
+  store.openTrainingModal();
+  store.setTrainingCategory('ALL');
+  const modalEl = fakeContainer();
+  renderTrainingModal(modalEl, store);
+  assert.ok(modalEl.innerHTML.includes('Recomendado vs Mirasol-Baco'));
+
+  if (store.persistTimer) clearTimeout(store.persistTimer);
+  if (store2.persistTimer) clearTimeout(store2.persistTimer);
+});
+

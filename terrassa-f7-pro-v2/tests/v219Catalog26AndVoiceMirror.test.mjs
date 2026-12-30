@@ -211,7 +211,7 @@ test('v2.19: selector de jugadas marca roles clave ausentes/sancionados y mantie
 });
 
 test('v2.19: versión v2.19+ y caché sw.js actualizados', () => {
-  assert.match(APP_VERSION, /^v2\.(19|[2-9]\d)$/);
+  assert.match(APP_VERSION, /^(?:v2\.(19|[2-9]\d)|v[3-9]\.\d+)$/);
   const swText = fs.readFileSync(path.resolve(process.cwd(), 'public/sw.js'), 'utf8');
-  assert.match(swText, /CACHE_NAME\s*=\s*'terrassa-f7-pro-v2\.(19|[2-9]\d)-/);
+  assert.match(swText, /CACHE_NAME\s*=\s*'terrassa-f7-pro-(?:v2\.(19|[2-9]\d)|v[3-9]\.\d+)-/);
 });

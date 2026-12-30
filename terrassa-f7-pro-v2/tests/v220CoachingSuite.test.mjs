@@ -313,7 +313,7 @@ test('v2.20 Feature 4: Previsualización inteligente de cambio evalúa matchupSc
 });
 
 test('v2.20: versión APP_VERSION v2.20+ y caché sw.js actualizados', () => {
-  assert.match(APP_VERSION, /^v2\.(2\d|[3-9]\d)$/);
+  assert.match(APP_VERSION, /^(?:v2\.(2\d|[3-9]\d)|v[3-9]\.\d+)$/);
   const swText = fs.readFileSync(path.resolve(process.cwd(), 'public/sw.js'), 'utf8');
-  assert.match(swText, /CACHE_NAME\s*=\s*'terrassa-f7-pro-v2\.(2\d|[3-9]\d)-/);
+  assert.match(swText, /CACHE_NAME\s*=\s*'terrassa-f7-pro-(?:v2\.(2\d|[3-9]\d)|v[3-9]\.\d+)-/);
 });

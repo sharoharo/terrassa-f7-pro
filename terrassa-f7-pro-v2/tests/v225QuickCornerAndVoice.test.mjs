@@ -117,9 +117,9 @@ test('v2.25: toggle rápido de Volumen/Voz junto al micrófono muestra Activo / 
   assert.ok(bottomEl.innerHTML.includes('aria-pressed="false"'));
 
   // Versión y caché PWA
-  assert.match(APP_VERSION, /^v2\.(2[5-9]|[3-9]\d)$/);
+  assert.match(APP_VERSION, /^(?:v2\.(2[5-9]|[3-9]\d)|v[3-9]\.\d+)$/);
   const swText = fs.readFileSync(path.resolve(process.cwd(), 'public/sw.js'), 'utf8');
-  assert.match(swText, /CACHE_NAME\s*=\s*'terrassa-f7-pro-v2\.(2[5-9]|[3-9]\d)-/);
+  assert.match(swText, /CACHE_NAME\s*=\s*'terrassa-f7-pro-(?:v2\.(2[5-9]|[3-9]\d)|v[3-9]\.\d+)-/);
   assert.ok(swText.includes("'../src/hud/pitchCornerActions.js'"));
 
   if (store.persistTimer) clearTimeout(store.persistTimer);

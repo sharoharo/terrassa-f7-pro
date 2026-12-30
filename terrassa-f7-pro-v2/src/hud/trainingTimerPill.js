@@ -41,18 +41,21 @@ export function renderTrainingTimerPill(container, store) {
   const phaseCls = isDone ? 'is-done' : isWork ? (isTransition ? 'is-transition' : 'is-work') : 'is-rest';
   const sessionIds = Array.isArray(state.ui.trainingSessionIds) ? state.ui.trainingSessionIds : [];
   const hasNextInSession = sessionIds.length > 1 && sessionIds.includes(active.drillId);
+  const voiceOn = state.ui.trainingVoiceEnabled !== false;
+  const mainBtnLabel = isDone ? 'Repetir serie' : t.running ? 'Pausar serie' : 'Empezar serie';
+  const badgePrefix = isTransition ? 'ENTRENO · 5M TRANSICIÓN' : 'ENTRENO';
 
   container.hidden = false;
   container.innerHTML = `
     <div class="tr-pill ${phaseCls} ${isUrgent ? 'is-urgent' : ''}" role="region" aria-label="Cronómetro de entrenamiento">
       <div class="tr-pill-top">
-        <span class="tr-pill-badge">${isTransition ? '5M TRANSICIÓN' : 'ENTRENO'} · S${t.currentSeries}/${t.totalSeries} · ${phaseLabel}</span>
+        <span class="tr-pill-badge">${badgePrefix} · S${t.currentSeries}/${t.totalSeries} · ${phaseLabel}</span>
         <strong id="training-clock-readout" class="tr-pill-time">${formatTrainingClock(t.remainingSec)}</strong>
       </div>
       <div class="tr-pill-sub">${escapeHtml(active.drillTitle)}</div>
       <div class="tr-pill-actions">
-        <button type="button" class="tr-pbtn is-main ${t.running ? 'is-running' : ''}" data-action="training:timerToggle" title="${t.running ? 'Pausar serie' : 'Iniciar serie'}" aria-label="${t.running ? 'Pausar' : 'Iniciar'}">
-          ${icon(t.running ? 'pause' : 'play', 'hud-ico-xs')}<span>${isDone ? 'Repetir' : t.running ? 'Pausa' : 'Iniciar'}</span>
+        <button type="button" class="tr-pbtn is-main ${t.running ? 'is-running' : ''}" data-action="training:timerToggle" title="${mainBtnLabel}" aria-label="${mainBtnLabel}">
+          ${icon(t.running ? 'pause' : 'play', 'hud-ico-xs')}<span>${mainBtnLabel}</span>
         </button>
         <button type="button" class="tr-pbtn" data-action="training:timerSkip" ${isDone ? 'disabled' : ''} title="Saltar a la siguiente fase (trabajo/descanso)">
           ${icon('next', 'hud-ico-xs')}
@@ -60,12 +63,15 @@ export function renderTrainingTimerPill(container, store) {
         <button type="button" class="tr-pbtn" data-action="training:timerReset" title="Reiniciar series de este ejercicio">
           ${icon('reset', 'hud-ico-xs')}
         </button>
+        <button type="button" class="tr-pbtn ${voiceOn ? 'is-voice-on' : 'is-voice-off'}" data-action="training:toggleVoice" title="${voiceOn ? 'Indicaciones por voz activadas (toca para silenciar)' : 'Indicaciones por voz silenciadas (toca para activar)'}" aria-pressed="${voiceOn}">
+          ${icon(voiceOn ? 'volume' : 'volumeMute', 'hud-ico-xs')}<span>${voiceOn ? 'Voz' : 'Sin voz'}</span>
+        </button>
         ${
           hasNextInSession
             ? `<button type="button" class="tr-pbtn is-next" data-action="training:nextDrill" title="Cargar siguiente ejercicio de tu sesión"><span>Sig. ej.</span></button>`
             : ''
         }
-        <button type="button" class="tr-pbtn" data-action="training:open" title="Cambiar ejercicio de entrenamiento">
+        <button type="button" class="tr-pbtn" data-action="training:open" title="Abrir planificador de entrenamiento">
           ${icon('cone', 'hud-ico-xs')}
         </button>
         <button type="button" class="tr-pbtn is-exit" data-action="training:exit" title="Salir del entrenamiento y restaurar tu partido intacto">

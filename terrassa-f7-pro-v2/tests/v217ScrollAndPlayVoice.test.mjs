@@ -195,7 +195,7 @@ test('v2.17: balón en banda derecha se desplaza hacia el interior del campo y s
   assert.equal(offRight.tucked, true);
   assert.ok(offRight.dx < 0, `esperaba desplazamiento hacia el interior (dx < 0), obtuve ${offRight.dx}`);
 
-  assert.match(APP_VERSION, /^v2\.(1[7-9]|[2-9]\d)$/);
+  assert.match(APP_VERSION, /^(?:v2\.(1[7-9]|[2-9]\d)|v[3-9]\.\d+)$/);
   const swText = fs.readFileSync(path.resolve(process.cwd(), 'public/sw.js'), 'utf8');
-  assert.match(swText, /CACHE_NAME\s*=\s*'terrassa-f7-pro-v2\.(1[7-9]|[2-9]\d)-/);
+  assert.match(swText, /CACHE_NAME\s*=\s*'terrassa-f7-pro-(?:v2\.(1[7-9]|[2-9]\d)|v[3-9]\.\d+)-/);
 });

@@ -185,9 +185,9 @@ test('v2.29: sesión del día, comandos de voz de entrenamiento, accesos UI y ca
   assert.ok(popEl.innerHTML.includes('data-action="training:open"'));
 
   // Versión v2.29 y caché sw.js con los 3 nuevos módulos
-  assert.match(APP_VERSION, /^v2\.(29|[3-9]\d)$/);
+  assert.match(APP_VERSION, /^(?:v2\.(29|[3-9]\d)|v[3-9]\.\d+)$/);
   const swText = fs.readFileSync(path.resolve(process.cwd(), 'public/sw.js'), 'utf8');
-  assert.match(swText, /CACHE_NAME\s*=\s*'terrassa-f7-pro-v2\.(29|[3-9]\d)-/);
+  assert.match(swText, /CACHE_NAME\s*=\s*'terrassa-f7-pro-(?:v2\.(29|[3-9]\d)|v[3-9]\.\d+)-/);
   assert.ok(swText.includes("'../src/engines/trainingEngine.js'"));
   assert.ok(swText.includes("'../src/hud/trainingTimerPill.js'"));
   assert.ok(swText.includes("'../src/modes/trainingModal.js'"));

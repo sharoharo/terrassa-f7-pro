@@ -153,8 +153,8 @@ test('v2.27: renderLockerBriefingModal navega por las 3 pantallas, anima pasos y
 });
 
 test('v2.27: versión APP_VERSION y caché offline en sw.js actualizadas', () => {
-  assert.match(APP_VERSION, /^v2\.(2[7-9]|[3-9]\d)$/);
+  assert.match(APP_VERSION, /^(?:v2\.(2[7-9]|[3-9]\d)|v[3-9]\.\d+)$/);
   const swText = fs.readFileSync(path.resolve(process.cwd(), 'public/sw.js'), 'utf8');
-  assert.match(swText, /CACHE_NAME\s*=\s*'terrassa-f7-pro-v2\.(2[7-9]|[3-9]\d)-/);
+  assert.match(swText, /CACHE_NAME\s*=\s*'terrassa-f7-pro-(?:v2\.(2[7-9]|[3-9]\d)|v[3-9]\.\d+)-/);
   assert.ok(swText.includes("'../src/modes/lockerBriefingModal.js'"));
 });
