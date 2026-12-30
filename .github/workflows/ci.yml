@@ -21,4 +21,5 @@ jobs:
             node --input-type=module --check < "$f"
           done
       - name: Run unit tests
-        run: node --test terrassa-f7-pro-v2/tests/*.test.mjs
+        working-directory: terrassa-f7-pro-v2
+        run: node --test tests/*.test.mjs

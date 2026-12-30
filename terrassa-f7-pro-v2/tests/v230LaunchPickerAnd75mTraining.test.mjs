@@ -237,7 +237,7 @@ test('v2.30: selector inicial Modo Partido / Entrenamiento, preferencia persiste
 
   // Versión v3.1 y sw.js con launchPickerModal.js
   assert.equal(APP_VERSION, 'v3.1');
-  const swText = fs.readFileSync(path.resolve(process.cwd(), 'public/sw.js'), 'utf8');
+  const swText = fs.readFileSync(new URL('../public/sw.js', import.meta.url), 'utf8');
   assert.match(swText, /CACHE_NAME\s*=\s*'terrassa-f7-pro-v3\.1-/);
   assert.ok(swText.includes("'../src/modes/launchPickerModal.js'"));
 
