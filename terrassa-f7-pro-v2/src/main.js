@@ -44,6 +44,7 @@ import { renderMatchSetupWizard } from './modes/matchSetupWizard.js';
 import { renderGestureGuideModal } from './modes/gestureGuideModal.js';
 import { LineupVideoModal } from './modes/lineupVideoModal.js';
 import { renderPartsOverviewModal } from './modes/partsOverviewModal.js';
+import { buildLockerBriefingData, renderLockerBriefingModal } from './modes/lockerBriefingModal.js';
 import { exportBoardToPNG } from './utils/exportPng.js';
 import {
   buildPartsOverviewData,
@@ -80,6 +81,7 @@ const dom = {
   drawer: document.getElementById('drawer-layer'),
   config: document.getElementById('config-layer'),
   partsQuick: document.getElementById('parts-quick-layer'),
+  lockerBriefing: document.getElementById('locker-briefing-layer'),
   partsOverview: document.getElementById('parts-overview-layer'),
   setupWizard: document.getElementById('setup-wizard-layer'),
   gestureGuide: document.getElementById('gesture-guide-layer'),
@@ -95,6 +97,7 @@ let drawPreview = null;
 let zonePreview = null;
 let micSwipeState = null;
 let playAnimTimer = null;
+let lockerAnimTimer = null;
 let activeTransition = null;
 let lastBoardSnapshot = null;
 let activeDraggingTokenId = null;
@@ -624,7 +627,7 @@ function render(reason = 'update') {
   dom.app.dataset.explain = String(explainMode);
   dom.app.dataset.locked = String(screenLocked);
   dom.app.dataset.railLabels = String(Boolean(store.state.ui.showRailLabels));
-  const modalBlocked = explainMode || store.state.mode === 'config' || Boolean(store.state.ui.activeDrawer) || Boolean(store.state.ui.setupWizard) || Boolean(store.state.ui.gestureGuideOpen) || Boolean(store.state.ui.partsOverviewOpen) || Boolean(store.state.ui.partsQuickOpen);
+  const modalBlocked = explainMode || store.state.mode === 'config' || Boolean(store.state.ui.activeDrawer) || Boolean(store.state.ui.setupWizard) || Boolean(store.state.ui.gestureGuideOpen) || Boolean(store.state.ui.partsOverviewOpen) || Boolean(store.state.ui.partsQuickOpen) || Boolean(store.state.ui.lockerBriefingOpen);
   const leftOpen = Boolean(store.state.ui.leftRailOpen) && !modalBlocked;
   const rightOpen = Boolean(store.state.ui.rightRailOpen) && !modalBlocked;
   dom.app.dataset.leftOpen = String(leftOpen);
@@ -670,7 +673,7 @@ function render(reason = 'update') {
           : 980;
     launchBoardTransition(getLiveBoardSnapshotForMotion(board), board, { durationMs });
   } else {
-    if (!['playEditor', 'clock', 'bench', 'drawer', 'guide', 'wizard', 'overview', 'partsQuick'].includes(reason)) {
+    if (!['playEditor', 'clock', 'bench', 'drawer', 'guide', 'wizard', 'overview', 'partsQuick', 'locker'].includes(reason)) {
       cancelBoardTransition();
     }
     if (!activeTransition) {
@@ -712,6 +715,7 @@ function render(reason = 'update') {
     }
     renderConfigView(dom.config, store);
     renderPartsQuickPopover(dom.partsQuick, store);
+    renderLockerBriefingModal(dom.lockerBriefing, store);
     renderPartsOverviewModal(dom.partsOverview, store);
     renderMatchSetupWizard(dom.setupWizard, store);
     renderGestureGuideModal(dom.gestureGuide, store);
@@ -734,7 +738,7 @@ document.addEventListener('pointerdown', (e) => {
     return;
   }
 
-  // Block edge-swipe when modals/drawers/explain/config/wizard/guide/overview/partsQuick are active
+  // Block edge-swipe when modals/drawers/explain/config/wizard/guide/overview/partsQuick/locker are active
   if (
     store.state.ui.explainMode ||
     store.state.mode === 'config' ||
@@ -743,6 +747,7 @@ document.addEventListener('pointerdown', (e) => {
     store.state.ui.gestureGuideOpen ||
     store.state.ui.partsOverviewOpen ||
     store.state.ui.partsQuickOpen ||
+    store.state.ui.lockerBriefingOpen ||
     lineupVideoModal?.isOpen
   ) {
     return;
@@ -1872,7 +1877,190 @@ document.addEventListener('click', async (e) => {
     return;
   }
 
-  // Export / Import / Reset / Lineup Video / Parts Quick & Overview
+  const stopLockerAnim = () => {
+    if (lockerAnimTimer) {
+      window.clearInterval(lockerAnimTimer);
+      lockerAnimTimer = null;
+    }
+    if (store.state.ui.lockerPlayPlaying) {
+      store.setLockerPlayPlaying(false);
+    }
+  };
+
+  // Export / Import / Reset / Lineup Video / Locker Briefing / Parts Quick & Overview
+  if (act === 'locker:open' || act.startsWith('locker:open:')) {
+    stopLockerAnim();
+    const slideArg = act.startsWith('locker:open:') ? Number(act.slice(12)) : 0;
+    store.openLockerBriefing(slideArg);
+    return;
+  }
+  if (act === 'locker:close') {
+    stopLockerAnim();
+    voiceCoach.stopAll?.();
+    store.closeLockerBriefing();
+    return;
+  }
+  if (act.startsWith('locker:slide:')) {
+    stopLockerAnim();
+    store.setLockerBriefingSlide(Number(act.slice(13)));
+    return;
+  }
+  if (act === 'locker:prev') {
+    stopLockerAnim();
+    store.setLockerBriefingSlide((store.state.ui.lockerBriefingSlide || 0) - 1);
+    return;
+  }
+  if (act === 'locker:next') {
+    stopLockerAnim();
+    store.setLockerBriefingSlide((store.state.ui.lockerBriefingSlide || 0) + 1);
+    return;
+  }
+  if (act.startsWith('locker:play:')) {
+    stopLockerAnim();
+    store.setLockerPlayIndex(Number(act.slice(12)));
+    return;
+  }
+  if (act === 'locker:stepPrev' || act === 'locker:stepNext') {
+    stopLockerAnim();
+    const lb = buildLockerBriefingData(store);
+    const total = lb.screen2.activePlay?.stepsCount || 1;
+    const cur = store.state.ui.lockerStepIndex || 0;
+    const next = act === 'locker:stepNext' ? (cur + 1) % total : (cur - 1 + total) % total;
+    store.setLockerStepIndex(next);
+    return;
+  }
+  if (act === 'locker:toggleAutoAdvance') {
+    const on = store.toggleLockerAutoAdvance();
+    toast(on ? 'Auto-avance del plan activado' : 'Auto-avance desactivado', { durationMs: 1800 });
+    return;
+  }
+  if (act === 'locker:toggleAnim') {
+    if (lockerAnimTimer || store.state.ui.lockerPlayPlaying) {
+      stopLockerAnim();
+      return;
+    }
+    const lb = buildLockerBriefingData(store);
+    const total = lb.screen2.activePlay?.stepsCount || 1;
+    const playsCount = lb.screen2.plays?.length || 1;
+    if (total <= 1 && playsCount <= 1) return;
+    store.setLockerPlayPlaying(true);
+    lockerAnimTimer = window.setInterval(() => {
+      if (!store.state.ui.lockerBriefingOpen || store.state.ui.lockerBriefingSlide !== 1) {
+        stopLockerAnim();
+        return;
+      }
+      const curData = buildLockerBriefingData(store);
+      const stepsTotal = curData.screen2.activePlay?.stepsCount || 1;
+      const curStep = store.state.ui.lockerStepIndex || 0;
+      const pCount = curData.screen2.plays?.length || 1;
+      if (curStep + 1 < stepsTotal) {
+        store.setLockerStepIndex(curStep + 1);
+      } else if (store.state.ui.lockerAutoAdvance && pCount > 1) {
+        const nextPlay = ((store.state.ui.lockerPlayIndex || 0) + 1) % pCount;
+        store.state.ui.lockerPlayIndex = nextPlay;
+        store.state.ui.lockerStepIndex = 0;
+        store.notify('locker', false);
+      } else {
+        store.setLockerStepIndex(0);
+      }
+    }, 1850);
+    return;
+  }
+  if (act === 'locker:speak') {
+    const lb = buildLockerBriefingData(store);
+    const txt =
+      lb.slide === 0
+        ? lb.screen1.spokenScript
+        : lb.slide === 1
+          ? lb.screen2.activePlay?.stepSpeech || ''
+          : lb.screen3.spokenScript;
+    if (txt) {
+      if (!voiceCoach.supported) {
+        toast('Lectura por voz no disponible en este navegador', { durationMs: 2200 });
+      } else {
+        voiceCoach.say(txt, { priority: 'query', force: true, key: `locker_${lb.slide}_${Date.now()}` });
+        toast('Leyendo pantalla de vestuario', { durationMs: 2000 });
+      }
+    }
+    return;
+  }
+  if (act === 'locker:openVideo') {
+    stopLockerAnim();
+    store.closeLockerBriefing();
+    lineupVideoModal?.open();
+    return;
+  }
+  if (act === 'locker:openCallup') {
+    stopLockerAnim();
+    store.closeLockerBriefing();
+    store.setDrawer('callup');
+    return;
+  }
+  if (act.startsWith('locker:loadPlay:')) {
+    stopLockerAnim();
+    const playId = act.slice(16);
+    store.closeLockerBriefing();
+    store.applyPlayToActiveBoard(playId, 0);
+    toast('Jugada cargada en el campo');
+    return;
+  }
+  if (act === 'locker:kickoff') {
+    stopLockerAnim();
+    voiceCoach.stopAll?.();
+    store.closeLockerBriefing();
+    store.setModeByBadge('1');
+    toast('¡Listos en Parte 1!');
+    return;
+  }
+
+  // Convocatoria rápida pre-partido (v2.28)
+  if (act.startsWith('callup:set:')) {
+    const [, , pid, status] = act.split(':');
+    const res = store.setPlayerCallupStatus(pid, status);
+    if (res) {
+      const lbl = status === 'present' ? 'Convocado' : status === 'doubtful' ? 'Tocado' : status === 'late' ? 'Tarde (P2+)' : 'Baja';
+      toast(`${res.player.name}: ${lbl}`, { durationMs: 1600 });
+    }
+    return;
+  }
+  if (act === 'callup:resetAll') {
+    store.resetAllCallupPresent();
+    toast('Todos marcados como Convocados');
+    return;
+  }
+  if (act === 'callup:recalc') {
+    const { summary, warnings } = store.recalculateLineupsFromCallup();
+    const pc = store.getPeriodCount();
+    const range = pc === 1 ? 'P1' : `P1–P${pc}`;
+    toast(
+      warnings.length
+        ? `${range} recalculadas (${summary.availableForP1} en P1 · ${warnings.length} aviso${warnings.length > 1 ? 's' : ''})`
+        : `${range} recalculadas (${summary.availableMatch}/${summary.total} convocados)`,
+      { durationMs: 3200 }
+    );
+    return;
+  }
+
+  // Registro exprés de jugadas clave (v2.28)
+  if (act.startsWith('keyEvent:add:')) {
+    const evType = act.slice(13);
+    const ev = store.addKeyEvent(evType);
+    if (ev) {
+      toast(`${ev.label} (${ev.minute}' · P${ev.period})`, {
+        durationMs: 3400,
+        undoAction: () => {
+          store.removeKeyEvent(ev.id);
+          toast('Evento eliminado');
+        },
+      });
+    }
+    return;
+  }
+  if (act.startsWith('keyEvent:remove:')) {
+    const evId = act.slice(16);
+    if (store.removeKeyEvent(evId)) toast('Evento eliminado');
+    return;
+  }
   if (act === 'partsQuick:toggle') {
     store.togglePartsQuick();
     return;
@@ -2769,6 +2957,38 @@ dom.stage.addEventListener('pointerdown', (e) => {
   }
 });
 
+// Horizontal swipe gesture inside Charla de vestuario (v2.28)
+if (dom.lockerBriefing) {
+  let lbSwipe = null;
+  dom.lockerBriefing.addEventListener('pointerdown', (e) => {
+    if (!store.state.ui.lockerBriefingOpen) return;
+    if (e.target.closest('button, input, select, textarea, a')) return;
+    if (!e.target.closest('.lb-sheet')) return;
+    lbSwipe = { id: e.pointerId, x0: e.clientX, y0: e.clientY, t0: Date.now() };
+  });
+  const endLbSwipe = (e) => {
+    if (!lbSwipe || e.pointerId !== lbSwipe.id) return;
+    const dx = e.clientX - lbSwipe.x0;
+    const dy = e.clientY - lbSwipe.y0;
+    const dt = Date.now() - lbSwipe.t0;
+    lbSwipe = null;
+    if (!store.state.ui.lockerBriefingOpen) return;
+    if (dt < 750 && Math.abs(dx) >= 48 && Math.abs(dx) > Math.abs(dy) * 1.25) {
+      if (lockerAnimTimer) {
+        window.clearInterval(lockerAnimTimer);
+        lockerAnimTimer = null;
+      }
+      const cur = store.state.ui.lockerBriefingSlide || 0;
+      const next = dx < 0 ? Math.min(2, cur + 1) : Math.max(0, cur - 1);
+      if (next !== cur) {
+        store.setLockerBriefingSlide(next);
+      }
+    }
+  };
+  dom.lockerBriefing.addEventListener('pointerup', endLbSwipe);
+  dom.lockerBriefing.addEventListener('pointercancel', () => { lbSwipe = null; });
+}
+
 document.addEventListener('keydown', (e) => {
   if (['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return;
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
@@ -2782,6 +3002,15 @@ document.addEventListener('keydown', (e) => {
     }
     if (lineupVideoModal?.isOpen) {
       lineupVideoModal.close();
+      return;
+    }
+    if (store.state.ui.lockerBriefingOpen) {
+      if (lockerAnimTimer) {
+        window.clearInterval(lockerAnimTimer);
+        lockerAnimTimer = null;
+      }
+      voiceCoach.stopAll?.();
+      store.closeLockerBriefing();
       return;
     }
     if (store.state.ui.partsQuickOpen) {
@@ -2818,7 +3047,7 @@ document.addEventListener('keydown', (e) => {
 new ResizeObserver(() => render('resize')).observe(dom.stage);
 
 function syncRightHandleIfNeeded() {
-  if (store.state.ui.rightRailOpen || store.state.ui.explainMode || store.state.ui.activeDrawer || store.state.ui.partsOverviewOpen || store.state.ui.partsQuickOpen || store.state.mode === 'config') return;
+  if (store.state.ui.rightRailOpen || store.state.ui.explainMode || store.state.ui.activeDrawer || store.state.ui.partsOverviewOpen || store.state.ui.partsQuickOpen || store.state.ui.lockerBriefingOpen || store.state.mode === 'config') return;
   const s = store.getRightRailAlertSummary();
   const key = `${s.hasCritical ? 1 : 0}:${s.hasSuggestion ? 1 : 0}:${s.alertCount}`;
   if (key !== lastHandleCriticalKey) {

@@ -6,10 +6,12 @@
 
 import { DEFAULT_TEAM_ID, deepClone, nowIso, stampEntity, uuidv4, clamp01 } from '../utils/ids.js';
 import {
+  CALLUP_STATUS_META,
   COMPETITION_PROFILES,
   DEFAULT_LINEUP_WEIGHTS,
   F7_POSITIONS,
   FORMATIONS,
+  KEY_EVENT_META,
   MATCH_FORMAT_PRESETS,
   OFFICIAL_SQUAD_VERSION,
   applyOfficialProfilesPreservingDorsals,
@@ -213,6 +215,7 @@ export function createInitialMatchDoc(teamId = DEFAULT_TEAM_ID, customPlayers = 
       players,
       matrix,
       matchPlanPlayIds: [],
+      keyEvents: [],
 
       tacticBoard: {
         formationId: '3-3',
@@ -339,6 +342,12 @@ export class SidelineStore {
         gestureGuideStep: 0,
         partsOverviewOpen: false,
         partsQuickOpen: false,
+        lockerBriefingOpen: false,
+        lockerBriefingSlide: 0,
+        lockerPlayIndex: 0,
+        lockerStepIndex: 0,
+        lockerPlayPlaying: false,
+        lockerAutoAdvance: false,
       },
     };
   }
@@ -347,6 +356,9 @@ export class SidelineStore {
     if (!match) return;
     if (!Array.isArray(match.matchPlanPlayIds)) {
       match.matchPlanPlayIds = [];
+    }
+    if (!Array.isArray(match.keyEvents)) {
+      match.keyEvents = [];
     }
     if (!match.competitionRules || typeof match.competitionRules !== 'object') {
       match.competitionRules = deepClone(MATCH_FORMAT_PRESETS[0]);
@@ -3494,6 +3506,8 @@ export class SidelineStore {
     this.state.ui.activeDrawer = null;
     this.state.ui.partsOverviewOpen = false;
     this.state.ui.partsQuickOpen = false;
+    this.state.ui.lockerBriefingOpen = false;
+    this.state.ui.lockerPlayPlaying = false;
     this.state.ui.leftRailOpen = false;
     this.state.ui.rightRailOpen = false;
     this.state.ui.editingPlayerId = null;
@@ -4225,12 +4239,228 @@ export class SidelineStore {
     return this.state.ui.partsQuickOpen ? this.closePartsQuick() : this.openPartsQuick();
   }
 
+  openLockerBriefing(slide = 0) {
+    const clamped = Math.max(0, Math.min(2, Math.round(Number(slide) || 0)));
+    if (this.state.mode === 'config') {
+      this.state.mode = PART_IDS.includes(this.state.previousMode) ? this.state.previousMode : this.getDefaultPartMode();
+    }
+    this.state.ui.activeDrawer = null;
+    this.state.ui.partsQuickOpen = false;
+    this.state.ui.partsOverviewOpen = false;
+    this.state.ui.leftRailOpen = false;
+    this.state.ui.rightRailOpen = false;
+    this.state.ui.setupWizard = null;
+    this.state.ui.gestureGuideOpen = false;
+    this.state.ui.lockerBriefingOpen = true;
+    this.state.ui.lockerBriefingSlide = clamped;
+    this.state.ui.lockerPlayIndex = 0;
+    this.state.ui.lockerStepIndex = 0;
+    this.state.ui.lockerPlayPlaying = false;
+    this.notify('locker', false);
+    return clamped;
+  }
+
+  closeLockerBriefing() {
+    if (!this.state.ui.lockerBriefingOpen) return false;
+    this.state.ui.lockerBriefingOpen = false;
+    this.state.ui.lockerPlayPlaying = false;
+    this.notify('locker', false);
+    return true;
+  }
+
+  setLockerBriefingSlide(slide) {
+    const clamped = Math.max(0, Math.min(2, Math.round(Number(slide) || 0)));
+    this.state.ui.lockerBriefingSlide = clamped;
+    this.state.ui.lockerPlayPlaying = false;
+    this.notify('locker', false);
+    return clamped;
+  }
+
+  setLockerPlayIndex(idx) {
+    this.state.ui.lockerPlayIndex = Math.max(0, Math.round(Number(idx) || 0));
+    this.state.ui.lockerStepIndex = 0;
+    this.state.ui.lockerPlayPlaying = false;
+    this.notify('locker', false);
+  }
+
+  setLockerStepIndex(idx) {
+    this.state.ui.lockerStepIndex = Math.max(0, Math.round(Number(idx) || 0));
+    this.notify('locker', false);
+  }
+
+  setLockerPlayPlaying(flag) {
+    this.state.ui.lockerPlayPlaying = Boolean(flag);
+    this.notify('locker', false);
+  }
+
+  toggleLockerAutoAdvance(forceValue = null) {
+    const next = forceValue === null ? !this.state.ui.lockerAutoAdvance : Boolean(forceValue);
+    this.state.ui.lockerAutoAdvance = next;
+    this.notify('locker', false);
+    return next;
+  }
+
+  // ---- Convocatoria rápida pre-partido (v2.28) ----
+  setPlayerCallupStatus(playerId, callupStatus = 'present') {
+    const valid = CALLUP_STATUS_META[callupStatus] ? callupStatus : 'present';
+    const p = this.getPlayerById(playerId);
+    if (!p) return null;
+    p.callupStatus = valid;
+    p.available = valid !== 'absent';
+    if (valid !== 'absent' && p.status === 'injured') {
+      p.status = 'available';
+    }
+    p.updated_at = nowIso();
+    this.notify('roster', true);
+    return { player: p, callupStatus: valid };
+  }
+
+  resetAllCallupPresent() {
+    const now = nowIso();
+    (this.state.match.players || []).forEach((p) => {
+      p.callupStatus = 'present';
+      p.available = true;
+      if (p.status === 'injured') p.status = 'available';
+      p.updated_at = now;
+    });
+    this.notify('roster', true);
+    return this.getCallupSummary();
+  }
+
+  getCallupSummary() {
+    const players = Array.isArray(this.state.match.players) ? this.state.match.players : [];
+    const periodCount = this.getPeriodCount();
+    let present = 0;
+    let doubtful = 0;
+    let late = 0;
+    let absent = 0;
+    let hasNaturalGkPresent = false;
+    let hasNaturalGkLate = false;
+
+    const list = players.map((p) => {
+      const rawStatus =
+        p.available === false
+          ? 'absent'
+          : CALLUP_STATUS_META[p.callupStatus]
+            ? p.callupStatus
+            : p.status === 'injured' || p.status === 'red_card'
+              ? 'absent'
+              : 'present';
+      if (rawStatus === 'present') present += 1;
+      else if (rawStatus === 'doubtful') doubtful += 1;
+      else if (rawStatus === 'late') late += 1;
+      else absent += 1;
+
+      const isGk = Boolean(p.isGK || (p.primaryPos || p.primarySlot) === 'P');
+      if (isGk && (rawStatus === 'present' || rawStatus === 'doubtful')) hasNaturalGkPresent = true;
+      if (isGk && rawStatus === 'late') hasNaturalGkLate = true;
+
+      return {
+        playerId: p.id,
+        dorsal: p.dorsal ?? p.number,
+        name: p.name,
+        primaryPos: p.primaryPos || p.primarySlot || 'C',
+        isGK: isGk,
+        callupStatus: rawStatus,
+        meta: CALLUP_STATUS_META[rawStatus] || CALLUP_STATUS_META.present,
+      };
+    });
+
+    const availableForP1 = periodCount >= 2 ? present + doubtful : present + doubtful + late;
+    const availableMatch = present + doubtful + late;
+    return {
+      total: players.length,
+      present,
+      doubtful,
+      late,
+      absent,
+      availableForP1,
+      availableMatch,
+      gkMissing: !hasNaturalGkPresent && !hasNaturalGkLate,
+      gkLate: !hasNaturalGkPresent && hasNaturalGkLate && periodCount >= 2,
+      underSevenP1: availableForP1 < 7,
+      underSevenMatch: availableMatch < 7,
+      players: list,
+    };
+  }
+
+  recalculateLineupsFromCallup() {
+    const res = this.autoGenerateAllParts();
+    return {
+      summary: this.getCallupSummary(),
+      warnings: res.warnings || [],
+    };
+  }
+
+  // ---- Registro exprés de jugadas clave (v2.28) ----
+  addKeyEvent(type, { note = '', playerId = null } = {}) {
+    const meta = KEY_EVENT_META[type];
+    if (!meta) return null;
+    if (!Array.isArray(this.state.match.keyEvents)) {
+      this.state.match.keyEvents = [];
+    }
+    const part = this.getCurrentPart();
+    const period = part?.number || Math.max(1, Number(this.state.match.clock?.period) || 1);
+    const partId = part?.id || `part${period}`;
+    const elapsedSec = this.getLiveElapsedSec ? this.getLiveElapsedSec() : (this.state.match.clock?.elapsedSec || 0);
+    const minute = Math.max(1, Math.floor(elapsedSec / 60) + 1);
+    const player = playerId ? this.getPlayerById(playerId) : null;
+    const ev = {
+      id: uuidv4(),
+      type: meta.id,
+      label: meta.label,
+      short: meta.short,
+      team: meta.team,
+      color: meta.color,
+      partId,
+      period,
+      minute,
+      elapsedSec: Math.round(elapsedSec),
+      playerId: player?.id || null,
+      playerName: player?.name || null,
+      note: String(note || '').trim(),
+      createdAt: nowIso(),
+    };
+    this.state.match.keyEvents.push(ev);
+    this.notify('keyEvents', true);
+    return ev;
+  }
+
+  removeKeyEvent(eventId) {
+    if (!eventId || !Array.isArray(this.state.match.keyEvents)) return false;
+    const before = this.state.match.keyEvents.length;
+    this.state.match.keyEvents = this.state.match.keyEvents.filter((e) => e.id !== eventId);
+    if (this.state.match.keyEvents.length === before) return false;
+    this.notify('keyEvents', true);
+    return true;
+  }
+
+  getKeyEventsSummary(period = null) {
+    const all = Array.isArray(this.state.match.keyEvents) ? this.state.match.keyEvents : [];
+    const list = period != null ? all.filter((e) => Number(e.period) === Number(period)) : all;
+    const counts = {
+      chance_home: 0,
+      save_gk: 0,
+      corner_home: 0,
+      abp_danger: 0,
+      total: list.length,
+    };
+    list.forEach((e) => {
+      if (Object.prototype.hasOwnProperty.call(counts, e.type)) {
+        counts[e.type] += 1;
+      }
+    });
+    return { counts, events: [...list].reverse() };
+  }
+
   openPartsOverview() {
     if (this.state.mode === 'config') {
       this.state.mode = PART_IDS.includes(this.state.previousMode) ? this.state.previousMode : this.getDefaultPartMode();
     }
     this.state.ui.activeDrawer = null;
     this.state.ui.partsQuickOpen = false;
+    this.state.ui.lockerBriefingOpen = false;
+    this.state.ui.lockerPlayPlaying = false;
     this.state.ui.leftRailOpen = false;
     this.state.ui.rightRailOpen = false;
     this.state.ui.setupWizard = null;
@@ -4285,6 +4515,11 @@ export class SidelineStore {
     this.state.ui.gestureGuideSeen = false;
     this.state.ui.partsOverviewOpen = false;
     this.state.ui.partsQuickOpen = false;
+    this.state.ui.lockerBriefingOpen = false;
+    this.state.ui.lockerBriefingSlide = 0;
+    this.state.ui.lockerPlayIndex = 0;
+    this.state.ui.lockerStepIndex = 0;
+    this.state.ui.lockerPlayPlaying = false;
     this.state.ui.showRailLabels = false;
     this.state.ui.activePlayMirrored = false;
     this.state.ui.activePlayRolesCardOpen = false;

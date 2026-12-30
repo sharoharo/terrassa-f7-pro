@@ -115,9 +115,13 @@ export function isNaturalGK(player) {
   return Boolean(player && (player.isGK || (player.primaryPos || player.primarySlot) === 'P'));
 }
 
-export function isPlayerSelectable(player, rules) {
+export function isPlayerSelectable(player, rules, { periodIndex = null } = {}) {
   if (!player) return false;
   if (player.available === false) return false;
+  if (player.callupStatus === 'absent') return false;
+  if (player.callupStatus === 'late' && periodIndex === 0 && getRulesPeriodCount(rules) >= 2) {
+    return false;
+  }
   if (player.status === 'injured' || player.status === 'red_card') return false;
   if (player.status === 'blue_card' && doesBlueCardLockRest(rules)) return false;
   return true;
@@ -206,12 +210,15 @@ export function generateLineup({
 }) {
   const formObj = typeof formation === 'string' ? FORMATIONS[formation] || FORMATIONS['3-3'] : formation;
   const slots = formObj.positions.map((p) => p.slot);
-  const eligible = (players || []).filter((p) => isPlayerSelectable(p, rules));
+  const eligible = (players || []).filter((p) => isPlayerSelectable(p, rules, { periodIndex }));
   const warnings = [];
   const rationale = [];
 
   if (eligible.length < slots.length) {
     warnings.push(`Solo hay ${eligible.length} jugadores disponibles para ${slots.length} puestos.`);
+  }
+  if (slots.includes('P') && !eligible.some((p) => isNaturalGK(p))) {
+    warnings.push(`P${periodIndex + 1}: sin portero natural disponible (se asigna jugador de campo en portería).`);
   }
 
   const playedCounts = history.playedCounts || {};
@@ -237,6 +244,7 @@ export function generateLineup({
         const played = Number(playedCounts[p.id] || 0);
         const need = Math.max(0, minReq - played);
         const gk = isNaturalGK(p);
+        const doubtful = p.callupStatus === 'doubtful';
         // Priority #1: min periods (strictly dominates outfield position bonuses when player is falling behind)
         const minTier = need >= remainingPeriods ? 3 : need > 0 ? 2 : 0;
         const score = scorePlayerForSlot({
@@ -252,6 +260,7 @@ export function generateLineup({
           need,
           minTier,
           gk,
+          doubtful,
           score,
         };
       })
@@ -270,6 +279,8 @@ export function generateLineup({
         }
         // 3) Habilidad clave de la posición (1..5)
         if (b.score.keySkill !== a.score.keySkill) return b.score.keySkill - a.score.keySkill;
+        // 3b) Dosificar ligeramente a jugadores marcados como Tocado en igualdad de condiciones
+        if (a.doubtful !== b.doubtful) return a.doubtful ? 1 : -1;
         // 4) Tiebreak por equidad / aptitud
         return b.score.total - a.score.total;
       });
@@ -402,8 +413,10 @@ export function evaluateMatchWarnings({ parts, players, rules }) {
           if (part.blueCardOriginPart !== pid) {
             warnings.push(`P${idx + 1}: ${p.name} tiene tarjeta azul y está bloqueado.`);
           }
-        } else if (p.available === false) {
+        } else if (p.available === false || p.callupStatus === 'absent') {
           warnings.push(`P${idx + 1}: ${p.name} no está convocado/disponible.`);
+        } else if (p.callupStatus === 'late' && idx === 0 && totalPeriods >= 2) {
+          warnings.push(`P1: ${p.name} llega tarde (convocado desde P2).`);
         }
         seen.add(p.id);
       }
@@ -416,7 +429,7 @@ export function evaluateMatchWarnings({ parts, players, rules }) {
 
   if (strictNormative && minReq > 0) {
     (players || []).forEach((p) => {
-      if (p.available === false || p.status === 'injured' || p.status === 'red_card') return;
+      if (p.available === false || p.callupStatus === 'absent' || p.status === 'injured' || p.status === 'red_card') return;
       if (p.status === 'blue_card' && blueLocks) return;
       if ((counts[p.id] || 0) < minReq) {
         warnings.push(`${p.name}: ${counts[p.id] || 0}/${minReq} ${minReq === 1 ? 'parte planificada' : 'partes planificadas'} (bajo mínimo).`);

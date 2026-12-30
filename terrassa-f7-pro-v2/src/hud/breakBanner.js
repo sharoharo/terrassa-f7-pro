@@ -67,6 +67,19 @@ export function renderBreakBanner(container, store) {
          </div>`
       : '';
 
+    const evSum = briefing.eventSummary || {};
+    const evBadges = [];
+    if (evSum.chance_home) evBadges.push(`Ocasiones: ${evSum.chance_home}`);
+    if (evSum.save_gk) evBadges.push(`Paradas: ${evSum.save_gk}`);
+    if (evSum.corner_home) evBadges.push(`Córners: ${evSum.corner_home}`);
+    if (evSum.abp_danger) evBadges.push(`Faltas rival: ${evSum.abp_danger}`);
+    const eventsHtml = (briefing.eventInsights?.length || evBadges.length)
+      ? `<div class="ht-row ht-events">
+           ${evBadges.length ? `<div class="ht-ev-badges">${evBadges.map((b) => `<span class="ht-chip is-ev">${escapeHtml(b)}</span>`).join('')}</div>` : ''}
+           ${briefing.eventInsights?.[0] ? `<div class="ht-ev-insight"><strong>P${bt.fromPeriod}:</strong> ${escapeHtml(briefing.eventInsights[0])}</div>` : ''}
+         </div>`
+      : '';
+
     briefingHtml = `
       <div class="break-briefing-card" role="region" aria-label="Charla de descanso de 60 segundos">
         <div class="ht-head">
@@ -78,6 +91,7 @@ export function renderBreakBanner(container, store) {
         <div class="ht-subs-row">${inChips}${outChips}</div>
         ${normHtml}
         ${cueHtml}
+        ${eventsHtml}
         ${playHtml}
       </div>
     `;

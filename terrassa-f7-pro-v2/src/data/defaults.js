@@ -7,7 +7,7 @@
 
 import { DEFAULT_TEAM_ID, stampEntity } from '../utils/ids.js';
 
-export const APP_VERSION = 'v2.26';
+export const APP_VERSION = 'v2.28';
 export const OFFICIAL_SQUAD_VERSION = 'terrassa-s12c-official-2026-v2.24';
 
 export const F7_POSITIONS = ['P', 'DD', 'DI', 'C', 'BD', 'BI', 'MC', 'ED', 'EI', 'DC'];
@@ -63,6 +63,20 @@ export const PLAYER_STATUS_META = {
   injured:   { label: 'Lesionado',    short: 'LES',  color: '#f97316' },
   blue_card: { label: 'Tarjeta azul', short: 'AZUL', color: '#38bdf8' },
   red_card:  { label: 'Tarjeta roja', short: 'ROJA', color: '#ef4444' },
+};
+
+export const CALLUP_STATUS_META = {
+  present:  { id: 'present',  label: 'Convocado',   short: 'OK',   color: '#10b981', desc: 'Listo desde Parte 1' },
+  doubtful: { id: 'doubtful', label: 'Tocado',      short: 'TOC',  color: '#f59e0b', desc: 'Disponible con precaución' },
+  late:     { id: 'late',     label: 'Tarde (P2+)', short: 'P2+',  color: '#38bdf8', desc: 'Llega tarde: entra desde Parte 2' },
+  absent:   { id: 'absent',   label: 'Baja',        short: 'BAJA', color: '#ef4444', desc: 'No convocado / baja' },
+};
+
+export const KEY_EVENT_META = {
+  chance_home: { id: 'chance_home', label: 'Ocasión clara',    short: 'Ocasión',     team: 'home', color: '#22c55e' },
+  save_gk:     { id: 'save_gk',     label: 'Parada portero',   short: 'Parada',      team: 'home', color: '#38bdf8' },
+  corner_home: { id: 'corner_home', label: 'Córner a favor',   short: 'Córner',      team: 'home', color: '#f59e0b' },
+  abp_danger:  { id: 'abp_danger',  label: 'Falta / ABP rival', short: 'Falta rival', team: 'away', color: '#ef4444' },
 };
 
 export const TRAIT_LABELS = {

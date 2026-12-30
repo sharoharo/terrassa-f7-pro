@@ -15,9 +15,11 @@
 
 import {
   APP_VERSION,
+  CALLUP_STATUS_META,
   DRAW_COLORS,
   F7_POSITIONS,
   F7_POSITION_LABELS,
+  KEY_EVENT_META,
   PLAYER_STATUS_META,
   RIVAL_FORMATION_IDS,
   RIVAL_THREAT_TAGS,
@@ -48,6 +50,7 @@ export function renderDrawer(container, store) {
   else if (drawer === 'score') body = buildScoreDrawer(store);
   else if (drawer === 'assistant') body = buildAssistantDrawer(store);
   else if (drawer === 'players') body = buildPlayersDrawer(store);
+  else if (drawer === 'callup') body = buildCallupDrawer(store);
   else if (drawer === 'lineup') body = buildLineupDrawer(store);
   else if (drawer === 'playbook') body = buildPlaybookDrawer(store);
   else if (drawer === 'rivalStyle') body = buildRivalStyleDrawer(store);
@@ -146,6 +149,33 @@ function buildScoreDrawer(store) {
   const { state } = store;
   const s = store.getScore();
   const events = [...(s.events || [])].reverse();
+  const keySummary = store.getKeyEventsSummary ? store.getKeyEventsSummary() : { counts: {}, events: [] };
+
+  const keyChipsHtml = Object.values(KEY_EVENT_META)
+    .map((m) => {
+      const cnt = keySummary.counts?.[m.id] || 0;
+      return `
+        <button type="button" class="ke-chip" style="--ke:${m.color}" data-action="keyEvent:add:${m.id}" title="Registrar ${escapeHtml(m.label)} con minuto y parte actuales">
+          <span class="ke-dot" style="background:${m.color}"></span>
+          <span class="ke-lbl">+ ${escapeHtml(m.short)}</span>
+          ${cnt > 0 ? `<strong class="ke-cnt">${cnt}</strong>` : ''}
+        </button>
+      `;
+    })
+    .join('');
+
+  const keyTimelineHtml = keySummary.events.length
+    ? keySummary.events
+        .slice(0, 10)
+        .map((ev) => `
+          <div class="score-event-row">
+            <span class="ev-dot" style="background:${ev.color || '#38bdf8'}"></span>
+            <span class="ev-main">${ev.minute}' · <strong>${escapeHtml(ev.label)}</strong> <small>(P${ev.period})</small></span>
+            <button type="button" class="icon-btn-xs is-danger" data-action="keyEvent:remove:${ev.id}" title="Eliminar evento">${icon('trash', 'hud-ico-xs')}</button>
+          </div>
+        `)
+        .join('')
+    : '<p class="muted-xs">Sin jugadas clave registradas todavía.</p>';
 
   const eventsHtml = events.length
     ? events
@@ -164,7 +194,7 @@ function buildScoreDrawer(store) {
 
   return `
     <header class="drawer-head">
-      <h3>Marcador y goles</h3>
+      <h3>Marcador y eventos</h3>
       <button type="button" class="icon-btn-sm" data-action="drawer:close">${icon('close', 'hud-ico-sm')}</button>
     </header>
     <div class="score-stepper-grid">
@@ -186,8 +216,16 @@ function buildScoreDrawer(store) {
       </div>
     </div>
     <div class="style-group" style="margin-top:10px;">
+      <span class="pill-tag">REGISTRO EXPRÉS (1 TOQUE · ALIMENTA CHARLA 60 s)</span>
+      <div class="ke-chip-grid">${keyChipsHtml}</div>
+    </div>
+    <div class="style-group" style="margin-top:8px;">
       <span class="pill-tag">HISTORIAL DE GOLES</span>
       <div class="score-events-list">${eventsHtml}</div>
+    </div>
+    <div class="style-group" style="margin-top:8px;">
+      <span class="pill-tag">JUGADAS CLAVE (${keySummary.counts?.total || 0})</span>
+      <div class="score-events-list">${keyTimelineHtml}</div>
     </div>
     <footer class="drawer-foot">
       <div class="form-row-2">
@@ -485,7 +523,8 @@ function buildPlayersDrawer(store) {
       <button type="button" class="icon-btn-sm" data-action="drawer:close">${icon('close', 'hud-ico-sm')}</button>
     </header>
     <div class="players-io-bar">
-      <button type="button" class="btn-primary sm-btn" data-action="players:applyOfficialProfiles" title="Sobrescribe posición 1.ª, secundarias en orden exacto y habilidades (1–5) sin modificar dorsales ni alias">${icon('sparkles', 'hud-ico-xs')}<span>Aplicar perfiles oficiales (mantener dorsales)</span></button>
+      <button type="button" class="btn-primary sm-btn" data-action="drawer:callup" title="Marcar asistencia rápida: Convocado / Tocado / Tarde P2+ / Baja">${icon('squad', 'hud-ico-xs')}<span>Convocatoria rápida</span></button>
+      <button type="button" class="btn-secondary sm-btn" data-action="players:applyOfficialProfiles" title="Sobrescribe posición 1.ª, secundarias en orden exacto y habilidades (1–5) sin modificar dorsales ni alias">${icon('sparkles', 'hud-ico-xs')}<span>Aplicar perfiles oficiales (mantener dorsales)</span></button>
       <button type="button" class="btn-secondary sm-btn" data-action="players:syncOfficial" title="Sincronizar plantilla oficial Terrassa FC S12C (web y acta)">${icon('refresh', 'hud-ico-xs')}<span>Sincronizar plantilla oficial</span></button>
       <button type="button" class="btn-secondary sm-btn" data-action="players:exportJson">${icon('download', 'hud-ico-xs')}<span>Exportar</span></button>
       <button type="button" class="btn-secondary sm-btn" data-action="players:copyJson">${icon('copy', 'hud-ico-xs')}<span>Copiar</span></button>
@@ -509,6 +548,85 @@ function buildPlayersDrawer(store) {
       <div class="form-row-2">
         <button type="button" class="btn-secondary" data-action="lineup:autoAll">${icon('sparkles', 'hud-ico-sm')}<span>${periodCount === 1 ? 'Alinear P1' : `Equilibrar 1–${periodCount}`}</span></button>
         <button type="button" class="btn-primary" data-action="mode:config">${icon('gear', 'hud-ico-sm')}<span>Matriz y Ajustes</span></button>
+      </div>
+    </footer>
+  `;
+}
+
+function buildCallupDrawer(store) {
+  const periodCount = store.getPeriodCount ? store.getPeriodCount() : 4;
+  const summary = store.getCallupSummary ? store.getCallupSummary() : { total: 0, present: 0, doubtful: 0, late: 0, absent: 0, availableForP1: 0, availableMatch: 0, players: [] };
+  const rangeLabel = periodCount === 1 ? 'P1' : `P1–P${periodCount}`;
+  const statuses = Object.values(CALLUP_STATUS_META);
+
+  const alerts = [];
+  if (summary.gkMissing) {
+    alerts.push('Sin portero natural convocado: se cubrirá portería con un jugador de campo.');
+  } else if (summary.gkLate) {
+    alerts.push('Portero natural marcado como Tarde (P2+): en Parte 1 cubrirá un jugador de campo.');
+  }
+  if (summary.underSevenP1) {
+    alerts.push(`Solo ${summary.availableForP1} jugadores disponibles para Parte 1 (faltan para completar 7).`);
+  }
+
+  const rowsHtml = summary.players
+    .map((pl) => {
+      const btns = statuses
+        .map((st) => {
+          const active = pl.callupStatus === st.id;
+          return `
+            <button
+              type="button"
+              class="callup-pill ${active ? 'is-active' : ''}"
+              style="--cs:${st.color}"
+              data-action="callup:set:${pl.playerId}:${st.id}"
+              title="${escapeHtml(st.label)}: ${escapeHtml(st.desc)}"
+              aria-pressed="${active}"
+            >${escapeHtml(st.short)}</button>
+          `;
+        })
+        .join('');
+      return `
+        <div class="callup-row is-${escapeHtml(pl.callupStatus)}" data-callup-player="${pl.playerId}">
+          <div class="callup-who">
+            <strong>#${pl.dorsal ?? '?'}</strong>
+            <span class="callup-name">${escapeHtml(pl.name)}</span>
+            <span class="callup-pos">${escapeHtml(pl.primaryPos)}</span>
+          </div>
+          <div class="callup-pills" role="group" aria-label="Asistencia de ${escapeHtml(pl.name)}">${btns}</div>
+        </div>
+      `;
+    })
+    .join('');
+
+  return `
+    <header class="drawer-head">
+      <h3>Convocatoria rápida (${summary.availableMatch}/${summary.total})</h3>
+      <button type="button" class="icon-btn-sm" data-action="drawer:close">${icon('close', 'hud-ico-sm')}</button>
+    </header>
+    <div class="callup-stats-bar" role="status" aria-live="polite">
+      <span class="callup-stat is-ok"><strong>${summary.availableForP1}</strong> listos P1</span>
+      ${summary.doubtful > 0 ? `<span class="callup-stat is-warn"><strong>${summary.doubtful}</strong> tocado${summary.doubtful > 1 ? 's' : ''}</span>` : ''}
+      ${summary.late > 0 ? `<span class="callup-stat is-late"><strong>${summary.late}</strong> tarde P2+</span>` : ''}
+      ${summary.absent > 0 ? `<span class="callup-stat is-out"><strong>${summary.absent}</strong> baja${summary.absent > 1 ? 's' : ''}</span>` : ''}
+    </div>
+    ${
+      alerts.length
+        ? `<div class="warn-box">${alerts.map((a) => `<div class="warn-title">${icon('alert', 'hud-ico-xs')}<span>${escapeHtml(a)}</span></div>`).join('')}</div>`
+        : `<div class="ok-box">Plantilla lista para ${rangeLabel}. Toca el estado de cada jugador y pulsa Recalcular.</div>`
+    }
+    <div class="callup-list">${rowsHtml}</div>
+    <footer class="drawer-foot drawer-foot-stack">
+      <button type="button" class="btn-primary full-w" data-action="callup:recalc">
+        ${icon('sparkles', 'hud-ico-sm')}<span>Recalcular ${rangeLabel} con convocados</span>
+      </button>
+      <div class="form-row-2">
+        <button type="button" class="btn-secondary" data-action="callup:resetAll">
+          ${icon('check', 'hud-ico-sm')}<span>Todos OK</span>
+        </button>
+        <button type="button" class="btn-secondary" data-action="locker:open">
+          ${icon('present', 'hud-ico-sm')}<span>Charla vestuario</span>
+        </button>
       </div>
     </footer>
   `;
@@ -546,7 +664,7 @@ function buildLineupDrawer(store) {
   const matrixRows = state.match.players
     .map((p) => {
       const stats = store.getPlayerMatchStats(p.id);
-      const blocked = p.available === false || p.status === 'injured' || p.status === 'red_card';
+      const blocked = p.available === false || p.callupStatus === 'absent' || p.status === 'injured' || p.status === 'red_card';
       const cells = periodNums
         .map((n) => {
           const on = stats.partsPlayed.includes(n);
@@ -589,15 +707,20 @@ function buildLineupDrawer(store) {
     </div>
     ${warnsHtml}
     <footer class="drawer-foot drawer-foot-stack">
-      <button type="button" class="btn-primary full-w" data-action="overview:open">
-        ${icon('plan', 'hud-ico-sm')}<span>${periodCount === 1 ? 'Extracto Parte 1 (1 pantalla)' : `Extracto P1–P${periodCount} (1 pantalla)`}</span>
-      </button>
       <div class="form-row-2">
+        <button type="button" class="btn-primary" data-action="locker:open">
+          ${icon('present', 'hud-ico-sm')}<span>Charla vestuario</span>
+        </button>
+        <button type="button" class="btn-secondary" data-action="drawer:callup">
+          ${icon('squad', 'hud-ico-sm')}<span>Convocatoria</span>
+        </button>
+      </div>
+      <div class="form-row-2">
+        <button type="button" class="btn-secondary" data-action="overview:open">
+          ${icon('plan', 'hud-ico-sm')}<span>${periodCount === 1 ? 'Extracto P1' : `Extracto P1–P${periodCount}`}</span>
+        </button>
         <button type="button" class="btn-secondary" data-action="lineup:autoAll">
           ${icon('sparkles', 'hud-ico-sm')}<span>${periodCount === 1 ? 'Autogenerar P1' : `Autogenerar P1–${periodCount}`}</span>
-        </button>
-        <button type="button" class="btn-secondary" data-action="video:open">
-          ${icon('film', 'hud-ico-sm')}<span>Vídeo P1</span>
         </button>
       </div>
     </footer>
@@ -793,6 +916,7 @@ function buildPlaybookDrawer(store) {
     <div class="play-filter-row">${filterChips}</div>
     <div class="play-list">${cards || '<p class="muted-xs">Sin jugadas para este filtro o búsqueda.</p>'}</div>
     <div class="play-foot-actions">
+      <button type="button" class="btn-primary sm-btn" data-action="locker:open:1">${icon('present', 'hud-ico-xs')}<span>Charla vestuario (Plan)</span></button>
       <button type="button" class="btn-secondary sm-btn" data-action="play:restoreSeeds">${icon('refresh', 'hud-ico-xs')}<span>Restaurar 26 ejemplos</span></button>
     </div>
     <div class="abp-scenes-box">
@@ -963,6 +1087,10 @@ function buildVoiceHelpDrawer(store) {
     {
       title: 'Consultas (prioridad alta)',
       cmds: ['qué hago', 'analiza el rival', 'resultado', 'léeme notas', 'quién falta', 'cambios listos', 'repite'],
+    },
+    {
+      title: 'Charla de vestuario y eventos exprés',
+      cmds: ['abrir charla de vestuario', 'siguiente pantalla', 'leer pantalla', 'ocasión clara', 'parada portero', 'córner a favor', 'falta peligrosa'],
     },
     {
       title: 'Acciones críticas (chip Deshacer 4 s)',

@@ -217,7 +217,13 @@ export function renderPartsQuickPopover(container, store) {
         <div class="pq-next-head">
           <strong>Chuleta P${cs.fromPeriod} → P${cs.nextPeriod}</strong>
           <div class="pq-next-links">
-            <button type="button" class="pq-link-btn" data-action="partsQuick:openOverview">
+            <button type="button" class="pq-link-btn" data-action="locker:open">
+              ${icon('present', 'hud-ico-2xs')}<span>Charla vestuario</span>
+            </button>
+            <button type="button" class="pq-link-btn is-secondary" data-action="drawer:callup">
+              ${icon('squad', 'hud-ico-2xs')}<span>Convocatoria</span>
+            </button>
+            <button type="button" class="pq-link-btn is-secondary" data-action="partsQuick:openOverview">
               ${icon('plan', 'hud-ico-2xs')}<span>Extracto P1–P${data.periodCount}</span>
             </button>
             <button type="button" class="pq-link-btn is-secondary" data-action="partsQuick:openLineup">
@@ -238,7 +244,13 @@ export function renderPartsQuickPopover(container, store) {
         <div class="pq-next-head">
           <strong>Última parte activa (P${data.activePeriod})</strong>
           <div class="pq-next-links">
-            <button type="button" class="pq-link-btn" data-action="partsQuick:openOverview">
+            <button type="button" class="pq-link-btn" data-action="locker:open">
+              ${icon('present', 'hud-ico-2xs')}<span>Charla vestuario</span>
+            </button>
+            <button type="button" class="pq-link-btn is-secondary" data-action="drawer:callup">
+              ${icon('squad', 'hud-ico-2xs')}<span>Convocatoria</span>
+            </button>
+            <button type="button" class="pq-link-btn is-secondary" data-action="partsQuick:openOverview">
               ${icon('plan', 'hud-ico-2xs')}<span>Extracto y cambios P${data.periodCount}</span>
             </button>
             <button type="button" class="pq-link-btn is-secondary" data-action="partsQuick:openLineup">

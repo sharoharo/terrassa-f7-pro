@@ -20,6 +20,7 @@ export function renderPitchCornerActions(container, store) {
     state.ui.gestureGuideOpen ||
     state.ui.partsOverviewOpen ||
     state.ui.partsQuickOpen ||
+    state.ui.lockerBriefingOpen ||
     state.ui.leftRailOpen ||
     state.ui.rightRailOpen
   );

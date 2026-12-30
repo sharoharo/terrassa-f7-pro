@@ -541,6 +541,36 @@ export function buildHalfTimeBriefing({
     }
   }
 
+  // Análisis de eventos clave registrados en la parte recién terminada (v2.28)
+  const allKeyEvents = Array.isArray(match.keyEvents) ? match.keyEvents : [];
+  const periodEvents = allKeyEvents.filter((e) => Number(e.period) === fromP);
+  const eventSummary = {
+    chance_home: 0,
+    save_gk: 0,
+    corner_home: 0,
+    abp_danger: 0,
+    total: periodEvents.length,
+  };
+  periodEvents.forEach((e) => {
+    if (Object.prototype.hasOwnProperty.call(eventSummary, e.type)) {
+      eventSummary[e.type] += 1;
+    }
+  });
+  const homeGoalsInPeriod = (fromPart?.goals || []).filter((g) => g.team === 'home').length;
+  const eventInsights = [];
+  if (eventSummary.corner_home >= 2 && homeGoalsInPeriod === 0) {
+    eventInsights.push(`${eventSummary.corner_home} córners a favor sin gol: ataca el segundo palo y el rechace.`);
+  }
+  if (eventSummary.save_gk >= 2) {
+    eventInsights.push(`${eventSummary.save_gk} paradas del portero: cierra más rápido la frontal del área.`);
+  }
+  if (eventSummary.abp_danger >= 2) {
+    eventInsights.push(`${eventSummary.abp_danger} faltas peligrosas concedidas: temporiza sin hacer falta cerca del área.`);
+  }
+  if (eventSummary.chance_home >= 3 && homeGoalsInPeriod === 0) {
+    eventInsights.push(`${eventSummary.chance_home} ocasiones claras creadas: calma y precisión en el último toque.`);
+  }
+
   // Guion hablado de 60 segundos sin abreviaturas
   const speechParts = [`Descanso antes de la parte ${nextP}.`];
   if (entering.length > 0) {
@@ -551,6 +581,9 @@ export function buildHalfTimeBriefing({
   }
   if (topGap?.shortReason) {
     speechParts.push(`Consigna clave: ${topGap.shortReason}.`);
+  }
+  if (eventInsights.length > 0) {
+    speechParts.push(`Dato de la parte ${fromP}: ${eventInsights[0]}`);
   }
   if (normativeAlerts.some((a) => a.urgent)) {
     const urg = normativeAlerts.filter((a) => a.urgent).map((a) => a.name).join(', ');
@@ -572,6 +605,8 @@ export function buildHalfTimeBriefing({
     normativeAlerts,
     topMatchupCue,
     recommendedPlay,
+    eventSummary,
+    eventInsights,
     spokenScript,
   };
 }

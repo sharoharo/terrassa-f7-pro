@@ -9,7 +9,8 @@
  *   (`voiceLatencyMs`, `sttConfidence`) y ofrece chip `Deshacer` de 4 s en mutaciones.
  */
 
-import { FORMATIONS } from '../data/defaults.js';
+import { FORMATIONS, KEY_EVENT_META } from '../data/defaults.js';
+import { buildLockerBriefingData } from '../modes/lockerBriefingModal.js';
 import { normalizeVoiceText } from './voiceNormalizer.js';
 import { speechTemplates } from './speechTemplates.js';
 
@@ -243,6 +244,64 @@ export class VoiceCommands {
       this.store.loadTestSimulation90();
       speakQuery(speechTemplates.testMode90());
       return finalize({ ok: true, intent: 'test_mode_90', priority: 'high' });
+    }
+
+    // --- Charla de vestuario pre-partido (v2.28) ---
+    if (/\b(abrir charla|charla de vestuario|charla vestuario|charla prepartido|modo vestuario)\b/.test(text)) {
+      this.store.openLockerBriefing(0);
+      speakQuery('Charla de vestuario abierta. Pantalla uno, siete inicial.');
+      return finalize({ ok: true, intent: 'locker_open', priority: 'high' });
+    }
+    if (this.store.state.ui?.lockerBriefingOpen) {
+      if (/\b(cerrar charla|salir charla|a jugar|empezar partido)\b/.test(text)) {
+        this.coach?.stopAll();
+        this.store.closeLockerBriefing();
+        this.store.setModeByBadge('1');
+        speakQuery('Listos en primera parte.');
+        return finalize({ ok: true, intent: 'locker_close', priority: 'high' });
+      }
+      if (/\b(siguiente pantalla|pantalla siguiente|avanza pantalla)\b/.test(text)) {
+        const cur = this.store.state.ui.lockerBriefingSlide || 0;
+        const next = this.store.setLockerBriefingSlide(cur + 1);
+        const titles = ['Siete inicial', 'Plan de jugadas', 'Claves del rival'];
+        speakQuery(`Pantalla ${next + 1}, ${titles[next] || ''}.`);
+        return finalize({ ok: true, intent: 'locker_next', slide: next });
+      }
+      if (/\b(pantalla anterior|anterior pantalla|vuelve atr[aá]s)\b/.test(text)) {
+        const cur = this.store.state.ui.lockerBriefingSlide || 0;
+        const prev = this.store.setLockerBriefingSlide(cur - 1);
+        const titles = ['Siete inicial', 'Plan de jugadas', 'Claves del rival'];
+        speakQuery(`Pantalla ${prev + 1}, ${titles[prev] || ''}.`);
+        return finalize({ ok: true, intent: 'locker_prev', slide: prev });
+      }
+      if (/\b(leer pantalla|leer charla|lee pantalla|lee charla)\b/.test(text)) {
+        const lb = buildLockerBriefingData(this.store);
+        const txt =
+          lb.slide === 0
+            ? lb.screen1.spokenScript
+            : lb.slide === 1
+              ? lb.screen2.activePlay?.stepSpeech || ''
+              : lb.screen3.spokenScript;
+        if (txt) speakQuery(txt);
+        return finalize({ ok: Boolean(txt), intent: 'locker_speak', slide: lb.slide });
+      }
+    }
+
+    // --- Registro exprés de jugadas clave (v2.28) ---
+    const expressEventMatchers = [
+      { type: 'chance_home', rx: /\b(registrar ocasi[oó]n|ocasi[oó]n clara|ocasi[oó]n nuestra|ocasi[oó]n de gol|ocasi[oó]n)\b/ },
+      { type: 'save_gk',     rx: /\b(parada de akon|parada del portero|parada portero|parad[oó]n|parada)\b/ },
+      { type: 'corner_home', rx: /\b(c[oó]rner a favor|registrar c[oó]rner|c[oó]rner nuestro|nuevo c[oó]rner)\b/ },
+      { type: 'abp_danger',  rx: /\b(falta peligrosa|falta rival|abp rival|c[oó]rner rival|falta en contra)\b/ },
+    ];
+    const hitEvent = expressEventMatchers.find((m) => m.rx.test(text));
+    if (hitEvent && !/\b(jugada|pon|carga|muestra|fase)\b/.test(text)) {
+      const ev = this.store.addKeyEvent?.(hitEvent.type);
+      if (ev) {
+        const label = KEY_EVENT_META[ev.type]?.label || ev.label;
+        speakQuery(`${label} registrada en minuto ${ev.minute}.`);
+        return finalize({ ok: true, intent: `key_event:${ev.type}`, eventId: ev.id });
+      }
     }
 
     // --- Nota rápida ("nota: [texto corto]") ---

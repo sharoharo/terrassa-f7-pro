@@ -604,7 +604,7 @@ function buildDataTab(store) {
           <button type="button" class="btn-secondary sm-btn" data-action="voice:test">${icon('volume', 'hud-ico-xs')}<span>Probar</span></button>
         </div>
         <button type="button" class="btn-secondary full-w" style="margin-top:6px;" data-action="drawer:voiceHelp">
-          ${icon('help', 'hud-ico-sm')}<span>Ver guía de comandos de voz</span>
+          ${icon('help', 'hud-ico-sm')}<span>Ayuda: Guía de gestos y comandos de voz</span>
         </button>
         <div class="chip-row" style="margin-top:6px;">
           <a class="btn-secondary sm-btn link-btn" href="./algoritmos.html" target="_blank" rel="noopener">${icon('cpu', 'hud-ico-xs')}<span>Algoritmos</span></a>
