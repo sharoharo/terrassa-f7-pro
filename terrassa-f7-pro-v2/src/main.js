@@ -33,6 +33,7 @@ import { renderPitchCornerActions } from './hud/pitchCornerActions.js';
 import { renderPartsQuickPopover } from './hud/partsQuickPopover.js';
 import { renderQuickUndoPill } from './hud/quickUndoPill.js';
 import { renderBreakBanner, updateBreakBannerOnly } from './hud/breakBanner.js';
+import { renderTrainingTimerPill, updateTrainingTimerPillOnly } from './hud/trainingTimerPill.js';
 import { renderTopBar, updateClockOnly } from './hud/topBar.js';
 import { updateMatchProgressOnly } from './hud/matchProgressBar.js';
 import { renderLeftRail, renderLeftEdgeHandle, renderRightRail, renderRightEdgeHandle, updateRightEdgeHandleOnly } from './hud/sideRails.js';
@@ -45,6 +46,8 @@ import { renderGestureGuideModal } from './modes/gestureGuideModal.js';
 import { LineupVideoModal } from './modes/lineupVideoModal.js';
 import { renderPartsOverviewModal } from './modes/partsOverviewModal.js';
 import { buildLockerBriefingData, renderLockerBriefingModal } from './modes/lockerBriefingModal.js';
+import { renderTrainingModal } from './modes/trainingModal.js';
+import { getTrainingDrillById } from './engines/trainingEngine.js';
 import { exportBoardToPNG } from './utils/exportPng.js';
 import {
   buildPartsOverviewData,
@@ -69,6 +72,7 @@ const dom = {
   quickUndo: document.getElementById('quick-undo-layer'),
   playEditor: document.getElementById('play-editor-bar'),
   breakBanner: document.getElementById('break-banner-layer'),
+  trainingTimer: document.getElementById('training-timer-layer'),
   hudTop: document.getElementById('hud-top'),
   railLeft: document.getElementById('rail-left'),
   railLeftHandle: document.getElementById('rail-left-handle'),
@@ -82,6 +86,7 @@ const dom = {
   config: document.getElementById('config-layer'),
   partsQuick: document.getElementById('parts-quick-layer'),
   lockerBriefing: document.getElementById('locker-briefing-layer'),
+  trainingModal: document.getElementById('training-modal-layer'),
   partsOverview: document.getElementById('parts-overview-layer'),
   setupWizard: document.getElementById('setup-wizard-layer'),
   gestureGuide: document.getElementById('gesture-guide-layer'),
@@ -695,10 +700,11 @@ function render(reason = 'update') {
   renderPlayEditorBar(dom.playEditor, store);
 
   if (!['tokenMove', 'vectorDrag'].includes(reason)) {
-    wakeLock.setActive(Boolean(store.state.match.clock?.running));
+    wakeLock.setActive(Boolean(store.state.match.clock?.running || store.state.ui.trainingActive?.timer?.running));
     renderPitchCornerActions(dom.pitchCornerActions, store);
     renderQuickUndoPill(dom.quickUndo, store);
     renderBreakBanner(dom.breakBanner, store);
+    renderTrainingTimerPill(dom.trainingTimer, store);
     renderTopBar(dom.hudTop, store);
     renderLeftRail(dom.railLeft, store);
     renderLeftEdgeHandle(dom.railLeftHandle, store);
@@ -716,6 +722,7 @@ function render(reason = 'update') {
     renderConfigView(dom.config, store);
     renderPartsQuickPopover(dom.partsQuick, store);
     renderLockerBriefingModal(dom.lockerBriefing, store);
+    renderTrainingModal(dom.trainingModal, store);
     renderPartsOverviewModal(dom.partsOverview, store);
     renderMatchSetupWizard(dom.setupWizard, store);
     renderGestureGuideModal(dom.gestureGuide, store);
@@ -738,7 +745,7 @@ document.addEventListener('pointerdown', (e) => {
     return;
   }
 
-  // Block edge-swipe when modals/drawers/explain/config/wizard/guide/overview/partsQuick/locker are active
+  // Block edge-swipe when modals/drawers/explain/config/wizard/guide/overview/partsQuick/locker/training are active
   if (
     store.state.ui.explainMode ||
     store.state.mode === 'config' ||
@@ -748,6 +755,7 @@ document.addEventListener('pointerdown', (e) => {
     store.state.ui.partsOverviewOpen ||
     store.state.ui.partsQuickOpen ||
     store.state.ui.lockerBriefingOpen ||
+    store.state.ui.trainingOpen ||
     lineupVideoModal?.isOpen
   ) {
     return;
@@ -765,7 +773,7 @@ document.addEventListener('pointerdown', (e) => {
   }
   if (leftOpen || rightOpen) return;
 
-  if (e.target.closest('header, footer, .ctx-pop, .play-editor-bar, .pitch-corner-btn, .quick-undo-pill, .break-card, [data-bench-player-id], .notes-card, .toast-item, .pitch-token, .vec-node')) {
+  if (e.target.closest('header, footer, .ctx-pop, .play-editor-bar, .pitch-corner-btn, .quick-undo-pill, .break-card, .tr-pill, [data-bench-player-id], .notes-card, .toast-item, .pitch-token, .vec-node')) {
     return;
   }
   if (e.clientX <= 32) {
@@ -2061,6 +2069,94 @@ document.addEventListener('click', async (e) => {
     if (store.removeKeyEvent(evId)) toast('Evento eliminado');
     return;
   }
+
+  // Modo Entrenamiento (Ejercicios F7 S12C + Cronómetro de series, v2.29)
+  if (act === 'training:open') {
+    stopPlayAnim();
+    store.openTrainingModal();
+    return;
+  }
+  if (act === 'training:close') {
+    voiceCoach.stopAll?.();
+    store.closeTrainingModal();
+    return;
+  }
+  if (act.startsWith('training:cat:')) {
+    store.setTrainingCategory(act.slice(13));
+    return;
+  }
+  if (act.startsWith('training:select:')) {
+    store.selectTrainingDrill(act.slice(16));
+    return;
+  }
+  if (act.startsWith('training:series:')) {
+    store.setTrainingConfig({ series: Number(act.slice(16)) });
+    return;
+  }
+  if (act.startsWith('training:work:')) {
+    store.setTrainingConfig({ workSec: Number(act.slice(14)) });
+    return;
+  }
+  if (act.startsWith('training:rest:')) {
+    store.setTrainingConfig({ restSec: Number(act.slice(14)) });
+    return;
+  }
+  if (act.startsWith('training:toggleSession:')) {
+    const added = store.toggleTrainingSessionDrill(act.slice(23));
+    toast(added ? 'Añadido a tu sesión de hoy' : 'Quitado de tu sesión de hoy', { durationMs: 1800 });
+    return;
+  }
+  if (act.startsWith('training:speak:')) {
+    const drill = getTrainingDrillById(act.slice(15));
+    if (drill?.spokenIntro) {
+      if (!voiceCoach.supported) {
+        toast('Lectura por voz no disponible en este navegador', { durationMs: 2200 });
+      } else {
+        voiceCoach.say(drill.spokenIntro, { priority: 'query', force: true, key: `train_${drill.id}_${Date.now()}` });
+        toast(`Leyendo: ${drill.code}`, { durationMs: 2000 });
+      }
+    }
+    return;
+  }
+  if (act.startsWith('training:start:')) {
+    stopPlayAnim();
+    const active = store.startTrainingDrillOnPitch(act.slice(15), { autoStart: true });
+    if (active) {
+      toast(`Entreno cargado: ${active.drillTitle}`, { durationMs: 2800 });
+      if (store.state.voice?.mode !== 'off') {
+        voiceCoach.say(`Empieza la serie uno de ${active.timer.totalSeries}.`, { priority: 'high', key: `tr_start_${Date.now()}` });
+      }
+    }
+    return;
+  }
+  if (act === 'training:timerToggle') {
+    const res = store.toggleTrainingTimer();
+    if (res) toast(res.running ? 'Cronómetro de serie en marcha' : 'Serie en pausa', { durationMs: 1400 });
+    return;
+  }
+  if (act === 'training:timerSkip') {
+    const cue = store.skipTrainingTimerPhase();
+    if (cue?.speech && store.state.voice?.mode !== 'off') {
+      voiceCoach.say(cue.speech, { priority: 'high', key: `tr_skip_${Date.now()}` });
+    }
+    return;
+  }
+  if (act === 'training:timerReset') {
+    store.resetTrainingTimer();
+    toast('Series reiniciadas', { durationMs: 1500 });
+    return;
+  }
+  if (act === 'training:nextDrill') {
+    const next = store.nextTrainingSessionDrill();
+    if (next) toast(`Siguiente ejercicio: ${next.drillTitle}`, { durationMs: 2400 });
+    return;
+  }
+  if (act === 'training:exit') {
+    voiceCoach.stopAll?.();
+    store.exitTrainingMode({ restoreBoard: true });
+    toast('Partido restaurado intacto', { durationMs: 2200 });
+    return;
+  }
   if (act === 'partsQuick:toggle') {
     store.togglePartsQuick();
     return;
@@ -3004,6 +3100,11 @@ document.addEventListener('keydown', (e) => {
       lineupVideoModal.close();
       return;
     }
+    if (store.state.ui.trainingOpen) {
+      voiceCoach.stopAll?.();
+      store.closeTrainingModal();
+      return;
+    }
     if (store.state.ui.lockerBriefingOpen) {
       if (lockerAnimTimer) {
         window.clearInterval(lockerAnimTimer);
@@ -3047,12 +3148,24 @@ document.addEventListener('keydown', (e) => {
 new ResizeObserver(() => render('resize')).observe(dom.stage);
 
 function syncRightHandleIfNeeded() {
-  if (store.state.ui.rightRailOpen || store.state.ui.explainMode || store.state.ui.activeDrawer || store.state.ui.partsOverviewOpen || store.state.ui.partsQuickOpen || store.state.ui.lockerBriefingOpen || store.state.mode === 'config') return;
+  if (store.state.ui.rightRailOpen || store.state.ui.explainMode || store.state.ui.activeDrawer || store.state.ui.partsOverviewOpen || store.state.ui.partsQuickOpen || store.state.ui.lockerBriefingOpen || store.state.ui.trainingOpen || store.state.mode === 'config') return;
   const s = store.getRightRailAlertSummary();
   const key = `${s.hasCritical ? 1 : 0}:${s.hasSuggestion ? 1 : 0}:${s.alertCount}`;
   if (key !== lastHandleCriticalKey) {
     lastHandleCriticalKey = key;
     updateRightEdgeHandleOnly(store);
+  }
+}
+
+function handleTrainingTimerTick() {
+  if (!store.state.ui.trainingActive?.timer?.running) return;
+  const res = store.tickTrainingTimerLive(Date.now());
+  updateTrainingTimerPillOnly(store);
+  if (res?.cue?.speech) {
+    toast(res.cue.speech, { durationMs: 2600 });
+    if (store.state.voice?.mode !== 'off') {
+      voiceCoach.say(res.cue.speech, { priority: 'high', key: `tr_${res.cue.kind}_${Date.now()}` });
+    }
   }
 }
 
@@ -3063,6 +3176,7 @@ document.addEventListener('visibilitychange', () => {
     updateMatchProgressOnly(store);
     handlePeriodEndCheck();
     handleBreakTimerTick();
+    handleTrainingTimerTick();
     syncRightHandleIfNeeded();
   }
 });
@@ -3076,6 +3190,9 @@ window.setInterval(() => {
   }
   if (store.state.ui.breakTimer) {
     handleBreakTimerTick();
+  }
+  if (store.state.ui.trainingActive?.timer?.running) {
+    handleTrainingTimerTick();
   }
 }, 250);
 

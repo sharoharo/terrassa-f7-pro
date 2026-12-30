@@ -300,6 +300,7 @@ export function renderRightEdgeHandle(container, store) {
     Boolean(state.ui.partsOverviewOpen) ||
     Boolean(state.ui.partsQuickOpen) ||
     Boolean(state.ui.lockerBriefingOpen) ||
+    Boolean(state.ui.trainingOpen) ||
     state.mode === 'config';
 
   if (hideHandle) {
@@ -355,6 +356,7 @@ export function renderLeftEdgeHandle(container, store) {
     Boolean(state.ui.partsOverviewOpen) ||
     Boolean(state.ui.partsQuickOpen) ||
     Boolean(state.ui.lockerBriefingOpen) ||
+    Boolean(state.ui.trainingOpen) ||
     state.mode === 'config';
 
   if (hideHandle) {

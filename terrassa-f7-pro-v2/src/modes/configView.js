@@ -603,6 +603,9 @@ function buildDataTab(store) {
           <button type="button" class="chip-btn sm-chip ${Math.abs((store.state.voice.voiceRate || 0.98) - 1.1) < 0.04 ? 'is-active' : ''}" data-action="voice:rate:1.10">Ágil</button>
           <button type="button" class="btn-secondary sm-btn" data-action="voice:test">${icon('volume', 'hud-ico-xs')}<span>Probar</span></button>
         </div>
+        <button type="button" class="btn-primary full-w" style="margin-top:6px;" data-action="training:open">
+          ${icon('cone', 'hud-ico-sm')}<span>Abrir Modo Entrenamiento (Ejercicios + Series)</span>
+        </button>
         <button type="button" class="btn-secondary full-w" style="margin-top:6px;" data-action="drawer:voiceHelp">
           ${icon('help', 'hud-ico-sm')}<span>Ayuda: Guía de gestos y comandos de voz</span>
         </button>

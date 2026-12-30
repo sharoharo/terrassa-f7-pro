@@ -3,12 +3,12 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-  <meta name="description" content="Terrassa F7 Pro (Sideline Tablet v2.28) — PWA offline F7 Terrassa FC S12C con Convocatoria rápida, Registro exprés de jugadas clave, Charla de vestuario con swipe y voz, vista rápida de partes y 26 jugadas.">
+  <meta name="description" content="Terrassa F7 Pro (Sideline Tablet v2.29) — PWA offline F7 Terrassa FC S12C con Modo Entrenamiento (ejercicios + cronómetro de series), Charla de vestuario, Convocatoria rápida y 26 jugadas.">
   <meta name="theme-color" content="#154720">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="Terrassa F7">
-  <title>Terrassa F7 Pro — Sideline Tablet v2.28</title>
+  <title>Terrassa F7 Pro — Sideline Tablet v2.29</title>
   <link rel="icon" type="image/svg+xml" href="./public/icon.svg">
   <link rel="manifest" href="./public/manifest.json">
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -44,8 +44,9 @@
       <div id="pitch-corner-actions-layer" class="pitch-corner-actions-layer" hidden aria-live="polite"></div>
       <!-- z-25: Floating 1-tap Quick Undo pill (visible only when canUndo) -->
       <div id="quick-undo-layer" class="quick-undo-layer" hidden aria-live="polite"></div>
-      <!-- z-26: Break Assistant floating banner (between periods) -->
+      <!-- z-26: Break Assistant floating banner (between periods) & Training Interval Timer -->
       <div id="break-banner-layer" class="break-banner-layer" hidden aria-live="polite"></div>
+      <div id="training-timer-layer" class="training-timer-layer" hidden aria-live="polite"></div>
       <!-- z-28: Floating multi-step play editor / zone options / active play bar -->
       <div id="play-editor-bar" class="play-editor-bar" hidden aria-live="polite"></div>
       <!-- z-32: Floating 180° rotated coach notes panel -->
@@ -71,8 +72,9 @@
     <!-- z-45: 1-tap Compact Quick Parts Popover -->
     <div id="parts-quick-layer" class="layer-parts-quick" hidden aria-live="polite"></div>
 
-    <!-- z-46/47: Locker Briefing, Parts Overview Extract, Lineup Intro Video Modal, Setup Wizard & 3-card Gesture Guide -->
+    <!-- z-46/47: Locker Briefing, Training Mode, Parts Overview Extract, Lineup Intro Video Modal, Setup Wizard & 3-card Gesture Guide -->
     <div id="locker-briefing-layer" class="layer-locker" hidden aria-live="polite"></div>
+    <div id="training-modal-layer" class="layer-training" hidden aria-live="polite"></div>
     <div id="parts-overview-layer" class="layer-overview" role="dialog" aria-modal="true" aria-label="Extracto de las 4 partes" hidden></div>
     <div id="lineup-video-layer" class="layer-video" role="dialog" aria-modal="true" aria-label="Vídeo de presentación de alineación" hidden></div>
     <div id="setup-wizard-layer" class="layer-wizard" hidden aria-live="polite"></div>

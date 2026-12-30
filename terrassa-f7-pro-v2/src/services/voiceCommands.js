@@ -287,6 +287,35 @@ export class VoiceCommands {
       }
     }
 
+    // --- Modo Entrenamiento (Ejercicios + Series, v2.29) ---
+    if (/\b(modo entrenamiento|abrir entrenamiento|ejercicios de entrenamiento|abrir entreno)\b/.test(text)) {
+      this.store.openTrainingModal();
+      speakQuery('Modo entrenamiento abierto.');
+      return finalize({ ok: true, intent: 'training_open', priority: 'high' });
+    }
+    if (this.store.state.ui?.trainingActive) {
+      if (/\b(salir entrenamiento|salir del entrenamiento|volver al partido|terminar entrenamiento)\b/.test(text)) {
+        this.store.exitTrainingMode({ restoreBoard: true });
+        speakQuery('Entrenamiento cerrado. Partido restaurado.');
+        return finalize({ ok: true, intent: 'training_exit', priority: 'high' });
+      }
+      if (/\b(iniciar serie|empezar serie|arranca serie|pausar serie|pausa serie|reanuda serie)\b/.test(text)) {
+        const res = this.store.toggleTrainingTimer();
+        speakQuery(res?.running ? 'Serie en marcha.' : 'Serie en pausa.');
+        return finalize({ ok: Boolean(res), intent: 'training_toggle' });
+      }
+      if (/\b(siguiente serie|saltar serie|siguiente fase|salta fase)\b/.test(text)) {
+        const cue = this.store.skipTrainingTimerPhase();
+        speakQuery(cue?.speech || 'Fase avanzada.');
+        return finalize({ ok: true, intent: 'training_skip' });
+      }
+      if (/\b(siguiente ejercicio|pr[oó]ximo ejercicio)\b/.test(text)) {
+        const next = this.store.nextTrainingSessionDrill();
+        if (next) speakQuery(`Siguiente ejercicio: ${next.drillTitle}.`);
+        return finalize({ ok: Boolean(next), intent: 'training_next_drill' });
+      }
+    }
+
     // --- Registro exprés de jugadas clave (v2.28) ---
     const expressEventMatchers = [
       { type: 'chance_home', rx: /\b(registrar ocasi[oó]n|ocasi[oó]n clara|ocasi[oó]n nuestra|ocasi[oó]n de gol|ocasi[oó]n)\b/ },

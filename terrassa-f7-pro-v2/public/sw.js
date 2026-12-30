@@ -3,7 +3,7 @@
  * Estrategia cache-first del app shell para funcionamiento 100% offline a pie de campo.
  */
 
-const CACHE_NAME = 'terrassa-f7-pro-v2.28-shell-v2';
+const CACHE_NAME = 'terrassa-f7-pro-v2.29-shell-v1';
 
 const APP_SHELL = [
   '../',
@@ -32,6 +32,7 @@ const APP_SHELL = [
   '../src/engines/strategyEngine.js',
   '../src/engines/playbookEngine.js',
   '../src/engines/playMotionEngine.js',
+  '../src/engines/trainingEngine.js',
   '../src/state/slices/clockSlice.js',
   '../src/state/slices/playersSlice.js',
   '../src/state/slices/telemetrySlice.js',
@@ -55,6 +56,7 @@ const APP_SHELL = [
   '../src/hud/partsQuickPopover.js',
   '../src/hud/quickUndoPill.js',
   '../src/hud/breakBanner.js',
+  '../src/hud/trainingTimerPill.js',
   '../src/hud/drawers.js',
   '../src/modes/partNotes.js',
   '../src/modes/configView.js',
@@ -63,6 +65,7 @@ const APP_SHELL = [
   '../src/modes/lineupVideoModal.js',
   '../src/modes/partsOverviewModal.js',
   '../src/modes/lockerBriefingModal.js',
+  '../src/modes/trainingModal.js',
 ];
 
 self.addEventListener('message', (event) => {
