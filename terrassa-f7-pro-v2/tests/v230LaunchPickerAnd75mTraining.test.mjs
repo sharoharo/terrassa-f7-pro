@@ -244,10 +244,10 @@ test('v2.30 / UI limpia: pantalla de inicio minimalista (TERRASSA FC S12C + 2 bo
   assert.equal(store2.state.ui.showLaunchPickerPref, false);
   assert.equal(store2.maybeOpenLaunchPickerOnStartup(), false);
 
-  // Versión v3.1 y sw.js con launchPickerModal.js
-  assert.equal(APP_VERSION, 'v3.1');
+  // Versión v3.2 y sw.js con launchPickerModal.js
+  assert.equal(APP_VERSION, 'v3.2');
   const swText = fs.readFileSync(new URL('../public/sw.js', import.meta.url), 'utf8');
-  assert.match(swText, /CACHE_NAME\s*=\s*'terrassa-f7-pro-v3\.1-/);
+  assert.match(swText, /CACHE_NAME\s*=\s*'terrassa-f7-pro-v3\.2-/);
   assert.ok(swText.includes("'../src/modes/launchPickerModal.js'"));
 
   if (store.persistTimer) clearTimeout(store.persistTimer);
@@ -455,4 +455,93 @@ test('v3.1 (2, 3, 6, 7, 8): planificador semanal/mes, exportar ficha, asistencia
   if (store.persistTimer) clearTimeout(store.persistTimer);
   if (store2.persistTimer) clearTimeout(store2.persistTimer);
 });
+
+test('v3.2 auditoría visual (11 puntos): píldoras amenaza fuera del campo, validación dorsales duplicados, textos sin código, Ajustes y mini-pizarra legible', async () => {
+  const { renderDrawer } = await import('../src/hud/drawers.js');
+  const { renderConfigView } = await import('../src/modes/configView.js');
+  const { renderPartsQuickPopover } = await import('../src/hud/partsQuickPopover.js');
+  const { createPitchMetrics } = await import('../src/pitch/renderer.js');
+
+  const storage = createMemoryStorage();
+  const store = new SidelineStore(storage);
+  await store.hydrate();
+
+  // 1) createPitchMetrics reserva banda superior para píldoras de peligro fuera de líneas blancas
+  const normalM = createPitchMetrics(500, 760, { hasThreatDock: false });
+  const threatM = createPitchMetrics(500, 760, { hasThreatDock: true });
+  assert.ok(threatM.originY >= 40, `originY con threatDock debe ser >= 40px (actual ${threatM.originY})`);
+  assert.ok(threatM.originY > normalM.originY, 'originY con threatDock debe desplazar el campo por debajo de la banda superior');
+
+  // 6) Plantilla sin identificadores de código crudos (players / primaryPos / secondaryPos[])
+  store.setDrawer('players');
+  const drawerEl = fakeContainer();
+  renderDrawer(drawerEl, store);
+  assert.ok(!drawerEl.innerHTML.includes('<code>players</code>'), 'No debe mostrar <code>players</code> en Plantilla');
+  assert.ok(!drawerEl.innerHTML.includes('primaryPos'), 'No debe mostrar primaryPos en texto visible');
+  assert.ok(!drawerEl.innerHTML.includes('secondaryPos[]'), 'No debe mostrar secondaryPos[] en texto visible');
+  assert.ok(drawerEl.innerHTML.includes('Se guarda siempre, no se borra al resetear el partido'));
+
+  // 7) Validación de dorsales duplicados + auto-corrección segura de Pepe QA #14 -> #3
+  assert.equal(store.getDuplicateDorsals().length, 0, 'Plantilla oficial sin dorsales duplicados');
+  const pepe = store.state.match.players.find(
+    (p) => p.name.toLowerCase().includes('pepe') || (p.aliases || []).map((a) => a.toLowerCase()).includes('pepe')
+  );
+  const luc = store.state.match.players.find((p) => p.name.toLowerCase().includes('luc'));
+  assert.ok(pepe && luc);
+  assert.equal(Number(pepe.dorsal), 3);
+  assert.equal(Number(luc.dorsal), 14);
+
+  // Forzamos duplicado #14 en memoria y comprobamos avisos en Plantilla y Vista rápida
+  store.updatePlayer(pepe.id, { name: 'Pepe QA', dorsal: 14 });
+  const dups = store.getDuplicateDorsals();
+  assert.equal(dups.length, 1);
+  assert.equal(dups[0].dorsal, 14);
+  renderDrawer(drawerEl, store);
+  assert.ok(drawerEl.innerHTML.includes('dorsales duplicados'), 'Drawer Jugadores debe avisar de dorsales duplicados');
+
+  store.state.ui.partsQuickOpen = true;
+  const pqEl = fakeContainer();
+  renderPartsQuickPopover(pqEl, store);
+  assert.ok(pqEl.innerHTML.includes('Dorsal duplicado: #14'), 'Vista rápida debe avisar de dorsal duplicado');
+
+  // Al re-hidratar con Pepe QA #14 y Luc #14 (y #3 libre), auto-corrige Pepe QA -> #3
+  await storage.savePlayers(store.state.match.players);
+  const storeRehydrated = new SidelineStore(storage);
+  await storeRehydrated.hydrate();
+  const healedPepe = storeRehydrated.state.match.players.find((p) => p.id === pepe.id);
+  assert.equal(Number(healedPepe.dorsal), 3, 'Hydrate debe corregir Pepe QA #14 duplicado a dorsal oficial #3');
+  assert.equal(storeRehydrated.getDuplicateDorsals().length, 0);
+
+  // 8) Ajustes: subtítulo espaciado («4×15 m») y telemetría en ítems atómicos
+  store.state.mode = 'config';
+  store.state.ui.configTab = 'data';
+  const cfgEl = fakeContainer();
+  renderConfigView(cfgEl, store);
+  assert.ok(cfgEl.innerHTML.includes('4×15 m'), 'Subtítulo de Ajustes debe mostrar «4×15 m» con espacio');
+  assert.ok(cfgEl.innerHTML.includes('class="telem-row"'));
+  assert.ok(cfgEl.innerHTML.includes('class="telem-item"'));
+  assert.ok(!cfgEl.innerHTML.includes('<code>players</code>'));
+
+  // 4 & 10) Entrenamiento: mini-pizarra 400×310 con fuentes >= 12px y vista previa de nombre completo en Asistencia
+  store.openTrainingModal();
+  store.setTrainingPlannerTab('drills');
+  const trEl = fakeContainer();
+  renderTrainingModal(trEl, store);
+  assert.ok(trEl.innerHTML.includes('viewBox="0 0 400 310"'), 'Mini-pizarra debe renderizar a 400×310');
+  assert.ok(trEl.innerHTML.includes('font-size="12.5"'), 'Etiquetas de nombres en mini-pizarra deben ser >= 12px');
+  assert.ok(trEl.innerHTML.includes('font-size="14"'), 'Dorsales en mini-pizarra deben ser >= 12px');
+
+  store.setTrainingPlannerTab('attendance');
+  renderTrainingModal(trEl, store);
+  assert.ok(trEl.innerHTML.includes('data-training-note-drill-preview'), 'Asistencia debe mostrar el nombre completo sin truncar');
+
+  // CSS verifica reglas clave de v3.2
+  const cssText = fs.readFileSync(new URL('../src/styles/sideline.css', import.meta.url), 'utf8');
+  assert.ok(cssText.includes('.threat-pills-dock'), 'CSS debe incluir banda .threat-pills-dock');
+  assert.ok(cssText.includes('writing-mode: horizontal-tb !important;'), 'Paneles laterales deben mostrar etiquetas horizontales >= 12px');
+
+  if (store.persistTimer) clearTimeout(store.persistTimer);
+  if (storeRehydrated.persistTimer) clearTimeout(storeRehydrated.persistTimer);
+});
+
 

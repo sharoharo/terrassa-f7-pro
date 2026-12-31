@@ -47,13 +47,19 @@ export function renderConfigView(container, store) {
   else if (tab === 'sync') body = buildSyncTab(store);
   else body = buildDataTab(store);
 
+  const durShortRaw = formatDurationShort(store.getPeriodDurationSec());
+  const durSpaced = durShortRaw.replace(/(\d)(m|s)$/i, '$1 $2');
+  const activePartNum = state.previousMode?.startsWith('part')
+    ? state.previousMode.replace('part', '')
+    : Math.max(1, Number(match.clock?.period) || 1);
+
   container.innerHTML = `
     <div class="cfg-backdrop" data-action="config:close"></div>
     <section class="cfg-sheet" role="document" aria-label="Configuración Terrassa F7 Pro">
       <header class="cfg-head">
-        <div>
+        <div class="cfg-head-copy">
           <h1>Ajustes · ${escapeHtml(match.homeName)} vs ${escapeHtml(match.rival.name)}</h1>
-          <p class="muted-xs">Terrassa F7 Pro <strong>${APP_VERSION}</strong> · <span class="badge-part-sync">PARTE ${state.previousMode?.startsWith('part') ? state.previousMode.replace('part', '') : Math.max(1, Number(match.clock?.period) || 1)}</span> · <span>${periodCount}×${durShort}</span>${match.testMode ? ` · <span class="badge-test">MODO TEST ${periodCount}×${durShort}</span>` : ''} · Offline-first (IndexedDB v2)</p>
+          <p class="cfg-subtitle">Terrassa F7 Pro <strong>${APP_VERSION}</strong> · <span class="badge-part-sync">PARTE ${activePartNum}</span> · <span>${periodCount}×${durSpaced}</span>${match.testMode ? ` · <span class="badge-test">MODO TEST ${periodCount}×${durSpaced}</span>` : ''} · Offline-first (IndexedDB v2)</p>
         </div>
         <button type="button" class="btn-secondary" data-action="config:close">${icon('close', 'hud-ico-sm')}<span>Volver</span></button>
       </header>
@@ -513,7 +519,7 @@ function buildDataTab(store) {
         <button type="button" class="btn-primary full-w wiz-launch-btn" data-action="wizard:open">
           ${icon('play', 'hud-ico-sm')}<span>Preparar partido guiado (3 pasos)</span>
         </button>
-        <p class="muted-xs">El reset limpia marcador, cronómetro, eventos, tarjetas, lesiones, flechas y telemetría, <strong>conservando <code>players</code> y audio</strong>.</p>
+        <p class="muted-xs">El reset limpia marcador, cronómetro, eventos, tarjetas, lesiones, flechas y telemetría, <strong>conservando la plantilla y el audio</strong>.</p>
         <label class="cfg-switch">
           <input type="checkbox" data-keep-rival-reset ${keepRival ? 'checked' : ''} />
           <span>Mantener rival actual al resetear</span>
@@ -557,7 +563,13 @@ function buildDataTab(store) {
           <div class="metric-box"><strong>${metrics.VSR}%</strong><span>VSR voz</span></div>
           <div class="metric-box"><strong>${metrics.TTD}ms</strong><span>TTD</span></div>
         </div>
-        <p class="muted-xs">Eventos: <strong>${metrics.totalEvents}</strong> · Aplicadas: <strong>${metrics.applied}</strong> · Descartadas: <strong>${metrics.dismissed}</strong> · Deshechas &lt;4s: <strong>${metrics.undone4s}</strong> · ${strictNorm ? `Riesgo mín. ${minReq}p: <strong>${metrics.normativeAtRisk || 0}</strong>` : 'Normativa flexible (sin penalización NCR)'}.</p>
+        <div class="telem-row" role="status">
+          <span class="telem-item">Eventos: <strong>${metrics.totalEvents}</strong></span>
+          <span class="telem-item">Aplicadas: <strong>${metrics.applied}</strong></span>
+          <span class="telem-item">Descartadas: <strong>${metrics.dismissed}</strong></span>
+          <span class="telem-item">Deshechas &lt;4s: <strong>${metrics.undone4s}</strong></span>
+          <span class="telem-item">${strictNorm ? `Riesgo mín. ${minReq}p: <strong>${metrics.normativeAtRisk || 0}</strong>` : 'Normativa flexible (sin penalización NCR)'}</span>
+        </div>
       </div>
 
       <div class="cfg-card">

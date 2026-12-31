@@ -203,6 +203,7 @@ export function renderTokensLayer(container, state, board, metrics, options = {}
   }
 
   // Away / Rival tokens (hidden cleanly when ui.rivalVisible is false) — NEVER render home AZ/status badges here
+  const threatDockItems = [];
   if (rivalVisible) {
     (board.awayTokens || []).forEach((t, idx) => {
       const m = motionFrame?.away?.get(t.id);
@@ -224,7 +225,10 @@ export function renderTokensLayer(container, state, board, metrics, options = {}
         el.style.setProperty('--token-bg', awayColor);
         const tagText = threat?.tags?.slice(0, 2).join(' · ') || '';
         const dorsalNum = t.number || idx + 1;
-        const key = `away|${t.slot}|${dorsalNum}|${isThreat}|${tagText}|${awayColor}|${explainMode}`;
+        if (isThreat && tagText) {
+          threatDockItems.push({ number: dorsalNum, slot: t.slot || 'R', tagText });
+        }
+        const key = `away-v32|${t.slot}|${dorsalNum}|${isThreat}|${awayColor}|${explainMode}`;
         if (el.dataset.renderKey !== key) {
           el.dataset.renderKey = key;
           el.innerHTML = `
@@ -234,12 +238,34 @@ export function renderTokensLayer(container, state, board, metrics, options = {}
             </div>
             <span class="token-dorsal-tag is-away">${dorsalNum}</span>
             ${isThreat ? '<span class="threat-badge" title="Peligro rival">!</span>' : ''}
-            ${isThreat && tagText ? `<span class="token-name is-threat-label ${explainMode ? 'is-explain-pill' : ''}">${escapeHtml(tagText)}</span>` : ''}
           `;
         }
       });
       if (sp) playerScreenPositions.push(sp);
     });
+  }
+
+  // Dedicated top threat banner outside the white pitch lines (never covers center circle or midfield line)
+  if (threatDockItems.length > 0 && !explainMode) {
+    activeIds.add('threat-dock');
+    let dockEl = container.querySelector('[data-token-id="threat-dock"]');
+    if (!dockEl) {
+      dockEl = document.createElement('div');
+      dockEl.dataset.tokenId = 'threat-dock';
+      dockEl.dataset.team = 'meta';
+      container.insertBefore(dockEl, container.firstChild || null);
+    }
+    dockEl.className = 'threat-pills-dock';
+    const dockKey = threatDockItems.map((it) => `${it.number}:${it.tagText}`).join('|');
+    if (dockEl.dataset.renderKey !== dockKey) {
+      dockEl.dataset.renderKey = dockKey;
+      dockEl.innerHTML = threatDockItems
+        .map(
+          (it) =>
+            `<span class="threat-dock-pill is-threat-label" title="Rival #${it.number} (${escapeHtml(it.slot)})"><strong>#${it.number}</strong> ${escapeHtml(it.tagText)}</span>`
+        )
+        .join('');
+    }
   }
 
   // Extra cones

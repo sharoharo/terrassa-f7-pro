@@ -504,15 +504,21 @@ function buildPlayersDrawer(store) {
         `
         : '';
 
+      const dupSet = new Set(
+        (store.getDuplicateDorsals ? store.getDuplicateDorsals() : []).map((d) => Number(d.dorsal))
+      );
+      const isDupDorsal = dupSet.has(Number(dorsal));
+
       return `
-        <article class="player-info-card ${!stats.meetsMin && p.available !== false && p.status === 'available' ? 'is-under-min' : ''}" data-player-card-id="${p.id}">
+        <article class="player-info-card ${!stats.meetsMin && p.available !== false && p.status === 'available' ? 'is-under-min' : ''} ${isDupDorsal ? 'is-dup-dorsal' : ''}" data-player-card-id="${p.id}">
           <div class="pi-top-row">
             <div class="pi-left">
-              <span class="pi-dorsal" style="background:${state.match.homeColor}">${dorsal}</span>
+              <span class="pi-dorsal ${isDupDorsal ? 'is-dup' : ''}" style="background:${state.match.homeColor}">${dorsal}</span>
               <div class="pi-meta">
                 <div class="pi-name">
                   <strong title="${escapeHtml(p.fullName || p.name)}">${escapeHtml(p.name)}</strong>
                   <span class="pi-slot">${escapeHtml(pPos)}${slotNow ? ` · En campo` : ''}</span>
+                  ${isDupDorsal ? `<span class="pi-dup-badge" title="Dorsal repetido en la plantilla">Dorsal #${dorsal} duplicado</span>` : ''}
                   ${secHeaderChips ? `<span class="pi-sec-chips">${secHeaderChips}</span>` : ''}
                 </div>
                 <div class="pi-sub">
@@ -541,14 +547,26 @@ function buildPlayersDrawer(store) {
     })
     .join('');
 
+  const dupDorsals = store.getDuplicateDorsals ? store.getDuplicateDorsals() : [];
+  const dupBannerHtml = dupDorsals.length
+    ? `
+      <div class="warn-box dup-dorsal-warn" role="alert">
+        <div class="warn-title">${icon('alert', 'hud-ico-xs')}<span>Aviso: dorsales duplicados en la plantilla</span></div>
+        <p class="warn-desc">${dupDorsals
+          .map((d) => `Dorsal #${d.dorsal}: ${d.players.map((pl) => escapeHtml(pl.name)).join(' y ')}`)
+          .join(' · ')}. Cambia el dorsal desde el lápiz de edición para evitar confusiones.</p>
+      </div>
+    `
+    : '';
+
   return `
     <header class="drawer-head">
-      <h3>Jugadores (${state.match.players.length}) · IndexedDB</h3>
+      <h3>Jugadores (${state.match.players.length}) · Plantilla</h3>
       <button type="button" class="icon-btn-sm" data-action="drawer:close">${icon('close', 'hud-ico-sm')}</button>
     </header>
     <div class="players-io-bar">
       <button type="button" class="btn-primary sm-btn" data-action="drawer:callup" title="Marcar asistencia rápida: Convocado / Tocado / Tarde P2+ / Baja">${icon('squad', 'hud-ico-xs')}<span>Convocatoria rápida</span></button>
-      <button type="button" class="btn-secondary sm-btn" data-action="players:applyOfficialProfiles" title="Sobrescribe posición 1.ª, secundarias en orden exacto y habilidades (1–5) sin modificar dorsales ni alias">${icon('sparkles', 'hud-ico-xs')}<span>Aplicar perfiles oficiales (mantener dorsales)</span></button>
+      <button type="button" class="btn-secondary sm-btn" data-action="players:applyOfficialProfiles" title="Sobrescribe posición principal, secundarias en orden exacto y habilidades (1–5) sin modificar dorsales ni alias">${icon('sparkles', 'hud-ico-xs')}<span>Aplicar perfiles oficiales (mantener dorsales)</span></button>
       <button type="button" class="btn-secondary sm-btn" data-action="players:syncOfficial" title="Sincronizar plantilla oficial Terrassa FC S12C (web y acta)">${icon('refresh', 'hud-ico-xs')}<span>Sincronizar plantilla oficial</span></button>
       <button type="button" class="btn-secondary sm-btn" data-action="players:exportJson">${icon('download', 'hud-ico-xs')}<span>Exportar</span></button>
       <button type="button" class="btn-secondary sm-btn" data-action="players:copyJson">${icon('copy', 'hud-ico-xs')}<span>Copiar</span></button>
@@ -557,7 +575,8 @@ function buildPlayersDrawer(store) {
         <input type="file" id="drawer-import-players" accept="application/json" hidden />
       </label>
     </div>
-    <p class="muted-xs">Persistente en <code>players</code> (no se borra al resetear partido). Prioridad de relevos: 1) mín. partes → 2) <code>primaryPos</code> → 3) orden en <code>secondaryPos[]</code> → 4) habilidad clave.</p>
+    ${dupBannerHtml}
+    <p class="players-helper-note">Se guarda siempre, no se borra al resetear el partido. Prioridad de relevos: 1) menos partes jugadas → 2) posición principal → 3) orden de posiciones secundarias → 4) habilidad clave.</p>
     <div class="players-info-list">${rows}</div>
     <details class="save-play-details" style="margin-top:8px;">
       <summary class="ico-inline">${icon('plus', 'hud-ico-xs')}<span>Añadir nuevo jugador</span></summary>

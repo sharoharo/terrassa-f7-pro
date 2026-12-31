@@ -16,7 +16,13 @@ export function createPitchMetrics(width, height, options = {}) {
   const isCompact = width < 380;
 
   // Márgenes mínimos porque las barras y rails están FUERA del campo (CSS Grid)
-  const safeTop = explainMode ? 12 : (options.editingPlay ? (isCompact ? 72 : 54) : 12);
+  const safeTop = explainMode
+    ? 12
+    : options.editingPlay
+      ? (isCompact ? 72 : 54)
+      : options.hasThreatDock
+        ? 44
+        : 12;
   const safeBottom = explainMode ? 84 : 12;
   const safeX = isCompact ? 6 : 10;
 

@@ -650,15 +650,21 @@ function render(reason = 'update') {
   const stageW = Math.max(180, dom.stage.clientWidth || window.innerWidth);
   const stageH = Math.max(240, dom.stage.clientHeight || window.innerHeight - 104);
 
+  const board = store.getActiveBoard();
+  const rivalVisible = store.state.ui.rivalVisible !== false;
+  const threats = store.state.match.rival?.threats || [];
+  const hasThreatDock = !explainMode && rivalVisible && threats.some(
+    (th) => Array.isArray(th.tags) && th.tags.length > 0 && (board?.awayTokens || []).some((a) => a.id === th.pieceId)
+  );
+
   const editingPlay = Boolean(store.state.ui.editingPlayId || store.state.ui.activePlaybookId || store.state.tool.active === 'zone');
   metrics = createPitchMetrics(stageW, stageH, {
     explainMode,
     pitchZoom: store.state.ui.pitchZoom || 'full',
     editingPlay,
+    hasThreatDock,
   });
   store.state.orientation = 'portrait';
-
-  const board = store.getActiveBoard();
 
   if (reason === 'timerTick') {
     updateClockOnly(store.getLiveElapsedSec());
@@ -666,7 +672,10 @@ function render(reason = 'update') {
     return;
   }
 
-  if (['init', 'hydrate', 'resize', 'explain', 'reset', 'import', 'playEditor', 'tool', 'playbookApply'].includes(reason)) {
+  const threatDockChanged = dom.pitch?.dataset?.hasThreatDock !== String(hasThreatDock);
+  if (threatDockChanged && dom.pitch) dom.pitch.dataset.hasThreatDock = String(hasThreatDock);
+
+  if (threatDockChanged || ['init', 'hydrate', 'resize', 'explain', 'reset', 'import', 'playEditor', 'tool', 'playbookApply'].includes(reason)) {
     renderPitchSVG(dom.pitch, metrics);
   }
 
@@ -2565,6 +2574,12 @@ document.addEventListener('change', async (e) => {
     supabaseAdapter.updateConfig(store.state.syncConfig);
     return;
   }
+  if (e.target.matches('[data-training-note-drill]')) {
+    const selOpt = e.target.selectedOptions?.[0];
+    const previewEl = e.target.closest('label')?.querySelector('[data-training-note-drill-preview]');
+    if (previewEl && selOpt) previewEl.textContent = selOpt.textContent || 'Nota general';
+    return;
+  }
   if (e.target.dataset.peditId) {
     const pid = e.target.dataset.peditId;
     const f = e.target.dataset.peditField;
@@ -2574,6 +2589,13 @@ document.addEventListener('change', async (e) => {
         ? e.target.value.split(',').map((a) => a.trim()).filter(Boolean)
         : e.target.value;
     store.updatePlayer(pid, { [f]: val });
+    if (f === 'dorsal') {
+      const conflict = store.getDuplicateDorsals().find((d) => Number(d.dorsal) === Number(val));
+      if (conflict) {
+        const names = conflict.players.map((pl) => pl.name).join(' y ');
+        toast(`Aviso: dorsal #${conflict.dorsal} duplicado (${names})`, { durationMs: 4200 });
+      }
+    }
     return;
   }
   if (e.target.matches('[data-clock-autopaused]')) {
@@ -2815,7 +2837,14 @@ document.addEventListener('submit', (e) => {
     e.preventDefault();
     const fd = new FormData(e.target);
     const p = store.addPlayer({ name: fd.get('name'), dorsal: fd.get('number'), primaryPos: fd.get('primarySlot') });
-    if (p) toast(`${p.name} añadido a plantilla`);
+    if (p) {
+      const conflict = store.getDuplicateDorsals().find((d) => Number(d.dorsal) === Number(p.dorsal ?? p.number));
+      if (conflict) {
+        toast(`${p.name} añadido — aviso: dorsal #${conflict.dorsal} duplicado (${conflict.players.map((pl) => pl.name).join(' y ')})`, { durationMs: 4200 });
+      } else {
+        toast(`${p.name} añadido a plantilla`);
+      }
+    }
   }
 });
 

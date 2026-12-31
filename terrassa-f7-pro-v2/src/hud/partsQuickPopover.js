@@ -268,6 +268,18 @@ export function renderPartsQuickPopover(container, store) {
     `;
   }
 
+  const dupDorsals = store.getDuplicateDorsals ? store.getDuplicateDorsals() : [];
+  const dupHtml = dupDorsals.length
+    ? `
+      <div class="pq-dup-warn" role="alert">
+        ${icon('alert', 'hud-ico-xs')}
+        <span>Dorsal duplicado: ${dupDorsals
+          .map((d) => `#${d.dorsal} (${d.players.map((pl) => escapeHtml(pl.name)).join(' y ')})`)
+          .join(' · ')}</span>
+      </div>
+    `
+    : '';
+
   container.hidden = false;
   container.innerHTML = `
     <div class="pq-backdrop" data-action="partsQuick:close"></div>
@@ -284,6 +296,7 @@ export function renderPartsQuickPopover(container, store) {
       </header>
 
       <div class="pq-body">
+        ${dupHtml}
         <div class="pq-parts-list">${partsHtml}</div>
         <section class="pq-mins-box" aria-label="Cumplimiento de mínimos por jugador">
           <span class="pq-section-lbl">MÍNIMOS POR JUGADOR (${data.minReq}p)</span>

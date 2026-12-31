@@ -140,7 +140,8 @@ export function renderPopovers(container, store, metrics) {
         const subImpact = rec?.player && store.previewSubImpact
           ? store.previewSubImpact(homeToken.id, rec.player.id)
           : null;
-        const pos = clampPos(sp.x, sp.y, 276, subImpact ? 168 : 134, metrics);
+        const popW = Math.min(308, Math.max(248, (metrics.width || 360) - 20));
+        const pos = clampPos(sp.x, sp.y, popW, subImpact ? 184 : 152, metrics);
         const statuses = ['available', 'blue_card', 'injured', 'red_card'].map(
           (st) => `
           <button type="button" class="ctx-chip ${player.status === st ? 'is-active' : ''} ${st === 'blue_card' ? 'is-blue-chip' : st === 'red_card' ? 'is-danger' : ''}" data-action="player:status:${player.id}:${st}:${homeToken.id}">
@@ -160,10 +161,10 @@ export function renderPopovers(container, store, metrics) {
              </div>`
           : '';
         const modeHint = state.mode.startsWith('part')
-          ? 'Acciones rápidas y estado (propio)'
+          ? 'Acciones rápidas y estado del jugador'
           : `Ficha propia · cambia a ${periodRangeLabel} para sanciones en vivo`;
         container.innerHTML = `
-          <div class="ctx-pop ctx-pop-home" style="left:${pos.left}px;top:${pos.top}px;width:276px;" role="toolbar" aria-label="Terrassa ${escapeHtml(player.name)}">
+          <div class="ctx-pop ctx-pop-home" style="left:${pos.left}px;top:${pos.top}px;width:${popW}px;" role="toolbar" aria-label="Terrassa ${escapeHtml(player.name)}">
             <div class="ctx-row between">
               <span class="ctx-title">#${player.dorsal ?? player.number} ${escapeHtml(player.name)} · ${escapeHtml(homeToken.slot)}</span>
               <button type="button" class="ctx-close" data-action="popover:close">${icon('close', 'hud-ico-sm')}</button>
@@ -178,7 +179,7 @@ export function renderPopovers(container, store, metrics) {
               </button>
             </div>
             ${impactRowHtml}
-            <div class="ctx-row">${statuses}</div>
+            <div class="ctx-row ctx-status-row">${statuses}</div>
             <span class="ctx-sub">${modeHint}</span>
           </div>
         `;

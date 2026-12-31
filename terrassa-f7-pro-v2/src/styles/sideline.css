@@ -7781,6 +7781,500 @@ body:has(#play-editor-bar.is-editing:not([hidden])) .layer-toast {
   }
 }
 
+/* ==========================================================================
+   v3.2 — Auditoría Visual (11 puntos de maquetación y legibilidad)
+   ========================================================================== */
+
+/* 1. Píldoras de peligro fuera de las líneas del campo (banda superior dedicada) */
+.threat-pills-dock {
+  position: absolute;
+  top: 6px;
+  left: 56px;
+  right: 56px;
+  z-index: 24;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
+  pointer-events: none;
+}
+.threat-dock-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgba(127, 29, 29, 0.94);
+  border: 1.5px solid #f87171;
+  color: #fff5f5;
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1.15;
+  letter-spacing: 0.01em;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.45);
+  white-space: nowrap;
+}
+.threat-dock-pill strong {
+  color: #fde047;
+  font-family: var(--font-display);
+  font-size: 13px;
+}
+@media (max-width: 520px) {
+  .threat-pills-dock {
+    left: 50px;
+    right: 50px;
+    top: 5px;
+    gap: 4px;
+  }
+  .threat-dock-pill {
+    font-size: 11px;
+    padding: 2px 7px;
+  }
+}
+
+/* 2. Distintivos en discos azules y locales: separación limpia fuera del círculo (>= 2px, cero choque) */
+.token-dorsal-tag {
+  top: calc(var(--token-size, 36px) * -0.50 - 3px);
+  left: calc(var(--token-size, 36px) * -0.50 - 3px);
+  right: auto;
+  transform: translate(-100%, -50%);
+  min-width: max(18px, var(--token-badge-sz, 18px));
+  height: max(18px, var(--token-badge-sz, 18px));
+  padding: 0 4px;
+  border-radius: 999px;
+  background: #0f172a;
+  border: 1.5px solid #ffffff;
+  color: #facc15;
+  font-size: 11px;
+  font-weight: 900;
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.55);
+  z-index: 22;
+}
+.token-dorsal-tag.is-away {
+  background: #0b1220;
+  color: #bae6fd;
+  border-color: #ffffff;
+}
+.threat-badge {
+  top: calc(var(--token-size, 36px) * -0.50 - 3px);
+  left: calc(var(--token-size, 36px) * 0.50 + 3px);
+  right: auto;
+  transform: translate(0, -50%);
+  width: max(18px, var(--token-badge-sz, 18px));
+  height: max(18px, var(--token-badge-sz, 18px));
+  font-size: 11.5px;
+  font-weight: 900;
+  border: 1.5px solid #ffffff;
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.55);
+  z-index: 22;
+}
+.token-status-badge {
+  top: calc(var(--token-size, 36px) * -0.50 - 3px);
+  left: calc(var(--token-size, 36px) * 0.50 + 3px);
+  right: auto;
+  transform: translate(0, -50%);
+  padding: 1px 5px;
+  font-size: 10px;
+  z-index: 22;
+}
+
+/* 3. Categorías de ejercicios en Modo Entrenamiento: wrap limpio sin truncar ni desbordar */
+.tr-sheet.is-clean .tr-cats {
+  display: flex;
+  flex-wrap: wrap;
+  overflow-x: visible;
+  overflow-y: visible;
+  gap: 6px;
+  padding: 4px 0 6px;
+  flex-shrink: 0;
+}
+.tr-sheet.is-clean .tr-cat-pill {
+  min-height: 34px;
+  padding: 5px 11px;
+  font-size: 12.5px;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+@media (max-width: 520px) {
+  .tr-sheet.is-clean .tr-cats {
+    gap: 5px;
+  }
+  .tr-sheet.is-clean .tr-cat-pill {
+    min-height: 32px;
+    padding: 4px 9px;
+    font-size: 12px;
+  }
+}
+
+/* 4. Mini-pizarra de ejercicios más grande y legible */
+.tr-preview-box {
+  background: rgba(6, 14, 24, 0.65);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 12px;
+  padding: 6px;
+  display: flex;
+  justify-content: center;
+}
+.tr-preview-svg {
+  width: 100%;
+  height: auto;
+  max-height: 380px;
+  display: block;
+}
+@media (max-width: 520px) {
+  .tr-preview-svg {
+    max-height: 330px;
+  }
+}
+
+/* 5. Barra de progreso de partes con márgenes >= 12px, texto >= 13px y alto contraste */
+.match-progress-bar {
+  padding: 4px 14px;
+  gap: 10px;
+  min-height: 28px;
+}
+.mp-segments {
+  gap: 6px;
+}
+.mp-seg {
+  min-height: 22px;
+}
+.match-progress-bar .mp-seg-lbl {
+  display: inline-block !important;
+  font-size: 13px !important;
+  line-height: 1.25 !important;
+  font-weight: 800;
+  color: #f1f5f9;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8);
+  padding: 0 4px;
+}
+.match-progress-bar .mp-seg.is-pending .mp-seg-lbl {
+  color: #e2e8f0;
+}
+.match-progress-bar .mp-readout {
+  font-size: 13px !important;
+  line-height: 1.25 !important;
+  font-weight: 800;
+  color: #f8fafc;
+  white-space: nowrap;
+  padding-right: 2px;
+}
+@media (max-width: 520px) {
+  .match-progress-bar {
+    padding: 4px 12px;
+    gap: 8px;
+  }
+  .match-progress-bar .mp-seg-lbl {
+    font-size: 13px !important;
+  }
+  .match-progress-bar .mp-readout {
+    font-size: 13px !important;
+  }
+}
+
+/* 6 & 7. Plantilla: texto en lenguaje normal, habilidades >= 12px y alertas de dorsal duplicado */
+.players-helper-note {
+  margin: 0 0 8px;
+  font-size: 12.5px;
+  line-height: 1.42;
+  color: #cbd5e1;
+}
+.pi-skills-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 5px;
+}
+.sk-mini {
+  font-size: 12px;
+  font-weight: 700;
+  color: #f1f5f9;
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 6px;
+  padding: 2px 7px;
+  line-height: 1.3;
+}
+.dup-dorsal-warn {
+  margin-bottom: 10px;
+}
+.dup-dorsal-warn .warn-desc {
+  margin: 4px 0 0;
+  font-size: 12.5px;
+  line-height: 1.38;
+  color: #fef3c7;
+}
+.player-info-card.is-dup-dorsal {
+  border-color: rgba(239, 68, 68, 0.8);
+  background: rgba(239, 68, 68, 0.12);
+}
+.pi-dorsal.is-dup {
+  box-shadow: 0 0 0 2px #facc15, 0 0 0 4px rgba(239, 68, 68, 0.75);
+}
+.pi-dup-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(239, 68, 68, 0.25);
+  border: 1px solid #f87171;
+  color: #fecaca;
+  font-size: 11px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+.pq-dup-warn {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 10px;
+  margin-bottom: 10px;
+  border-radius: 10px;
+  background: rgba(239, 68, 68, 0.2);
+  border: 1px solid rgba(248, 113, 113, 0.75);
+  color: #fee2e2;
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+/* 8. Diálogo de Ajustes: flex-column con desplazamiento interno sin cortar la fila inferior */
+.cfg-sheet {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100dvh - 24px);
+  overflow: hidden;
+  padding: 16px 18px 0;
+}
+.cfg-head,
+.cfg-tabs {
+  flex-shrink: 0;
+}
+.cfg-head-copy {
+  min-width: 0;
+}
+.cfg-subtitle {
+  margin: 4px 0 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: #cbd5e1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+.cfg-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding-bottom: 28px;
+  -webkit-overflow-scrolling: touch;
+}
+.telem-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin-top: 4px;
+}
+.telem-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+  font-size: 12.5px;
+  color: #e2e8f0;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 7px;
+  padding: 3px 8px;
+}
+.telem-item strong {
+  color: #ffffff;
+}
+@media (max-width: 720px) {
+  .cfg-grid-2 {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* 9. Paneles laterales: etiquetas horizontales >= 12px con >= 6px de aire (sin cortar ½ en 1280×800) */
+.rail-left-drawer {
+  width: calc(92px + var(--safe-l));
+  padding: 6px 7px 8px calc(7px + var(--safe-l));
+}
+.rail-right-drawer {
+  width: calc(98px + var(--safe-r));
+  padding: 6px calc(7px + var(--safe-r)) 8px 7px;
+}
+.rail-left-drawer .rail-phases,
+.rail-right-drawer .rail-overlays {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 12px;
+}
+.rail-left-drawer .rail-phase-tab,
+.rail-right-drawer .rail-overlay-tab {
+  width: 100% !important;
+  min-height: 26px;
+  height: auto;
+  padding: 4px 6px;
+  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  writing-mode: horizontal-tb !important;
+  text-orientation: mixed !important;
+}
+.rail-left-drawer .rail-phase-tab span,
+.rail-right-drawer .rail-overlay-tab span {
+  writing-mode: horizontal-tb !important;
+  transform: none !important;
+  font-size: 12px !important;
+  font-weight: 800;
+  line-height: 1.15;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  color: inherit;
+}
+.rail-left-drawer .rail-stack,
+.rail-right-drawer .rail-stack {
+  width: 100%;
+  gap: 5px;
+  align-items: center;
+}
+@media (max-height: 840px) {
+  .rail-left-drawer .rail-tool-btn.is-icon-only,
+  .rail-right-drawer .rail-tool-btn.is-icon-only,
+  .rail-left-drawer .rail-note-btn.is-icon-only,
+  .rail-right-drawer .rail-close-btn.is-icon-only,
+  .rail-left-drawer .rail-close-btn.is-icon-only {
+    height: 36px;
+    min-height: 36px;
+  }
+}
+
+/* 10. Entrenamiento: nombres de ejercicio completos en Asistencia y tarjetas sin cortar */
+.tr-meta-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.tr-field-drill select {
+  width: 100%;
+  max-width: 100%;
+  font-size: 13px;
+}
+.tr-sel-drill-full {
+  display: block;
+  margin-top: 4px;
+  padding: 6px 9px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  font-size: 12.5px;
+  line-height: 1.35;
+  color: #e2e8f0;
+  white-space: normal;
+  word-break: normal;
+  overflow-wrap: break-word;
+}
+.tr-sheet.is-clean .tr-body {
+  padding-bottom: 32px;
+}
+.tr-drill-list {
+  padding-bottom: 24px;
+}
+.tr-variants-box {
+  margin-bottom: 6px;
+}
+
+/* 11. Detalles menores: Ficha jugador, Jugadas, Banquillo y versión */
+.ctx-quick-row,
+.ctx-status-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.ctx-quick-row .chip-btn,
+.ctx-status-row .chip-btn {
+  min-height: 34px;
+  padding: 6px 10px;
+  font-size: 12px;
+}
+.ctx-sub {
+  margin: 4px 0 0;
+  font-size: 12px;
+  line-height: 1.38;
+  color: #e2e8f0;
+}
+
+/* Jugadas: píldoras de rol >= 12px y espacio inferior para no cortar tarjetas */
+.role-preview-chip {
+  font-size: 12px;
+  padding: 4px 9px;
+  gap: 6px;
+  line-height: 1.3;
+}
+.role-preview-chip .rp-why {
+  font-size: 12px;
+  color: #cbd5e1;
+}
+.drawer-sheet {
+  padding-bottom: 28px;
+}
+.drawer-sheet .play-list,
+.drawer-sheet .players-info-list {
+  padding-bottom: 18px;
+}
+
+/* Banquillo y versión v3.2 legibles y con aire */
+.bench-version-tag {
+  font-size: 12px;
+  font-weight: 800;
+  color: #f1f5f9;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 7px;
+  padding: 3px 7px;
+  white-space: nowrap;
+}
+.bench-chip {
+  gap: 7px;
+  padding: 4px 10px 4px 5px;
+  font-size: 12.5px;
+}
+.bench-name {
+  font-size: 12.5px;
+  font-weight: 700;
+}
+.bench-load {
+  margin-left: 3px;
+  padding: 2px 6px;
+  font-size: 11.5px;
+  font-weight: 800;
+}
+@media (max-width: 520px) {
+  .bench-version-tag {
+    font-size: 11.5px;
+    padding: 2px 6px;
+  }
+  .bench-chip {
+    gap: 6px;
+    padding: 4px 8px 4px 4px;
+    font-size: 12px;
+  }
+  .bench-load {
+    font-size: 11px;
+    padding: 2px 5px;
+  }
+}
+
 
 
 

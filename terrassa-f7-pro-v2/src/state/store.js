@@ -496,6 +496,11 @@ export class SidelineStore {
         await this.storage.savePlayers?.(savedPlayers);
         await this.storage.setMeta?.('playersCatalogVersion', OFFICIAL_SQUAD_VERSION);
       }
+      // Corrección segura de dorsal #14 duplicado heredado (Pepe / Pepe QA vs Luc #14):
+      // si Pepe comparte el #14 con Luc y el #3 oficial está libre, reasigna Pepe a #3 sin tocar el partido.
+      if (this._reconcilePepeDuplicateDorsal(savedPlayers)) {
+        await this.storage.savePlayers?.(savedPlayers);
+      }
     } else {
       savedPlayers = this.state.match.players.map((p) => normalizePlayer(p, this.state.match.team_id));
       await this.storage.savePlayers?.(savedPlayers);
@@ -3910,6 +3915,53 @@ export class SidelineStore {
 
   _persistPlayers() {
     this.storage.savePlayers?.(this.state.match.players).catch(() => {});
+  }
+
+  /**
+   * Devuelve una lista de dorsales compartidos por 2 o más jugadores en la plantilla.
+   * Cada entrada: { dorsal, players: [{ id, name, dorsal }] }.
+   */
+  getDuplicateDorsals(playersList = null) {
+    const list = Array.isArray(playersList) ? playersList : (this.state.match?.players || []);
+    const byDorsal = new Map();
+    list.forEach((p) => {
+      const d = Number(p?.dorsal ?? p?.number);
+      if (!Number.isFinite(d) || d <= 0) return;
+      if (!byDorsal.has(d)) byDorsal.set(d, []);
+      byDorsal.get(d).push({ id: p.id, name: p.name || `#${d}`, dorsal: d });
+    });
+    const out = [];
+    byDorsal.forEach((arr, dorsal) => {
+      if (arr.length > 1) out.push({ dorsal, players: arr });
+    });
+    return out.sort((a, b) => a.dorsal - b.dorsal);
+  }
+
+  /**
+   * Si en IndexedDB quedó un registro heredado de Pepe / Pepe QA con dorsal #14
+   * (duplicado con Luc #14) y el dorsal oficial #3 está libre, restaura el #3 de Pepe.
+   */
+  _reconcilePepeDuplicateDorsal(playersList) {
+    if (!Array.isArray(playersList) || playersList.length < 2) return false;
+    const isPepe = (p) => {
+      const nm = String(p?.name || '').toLowerCase();
+      const fn = String(p?.fullName || '').toLowerCase();
+      const al = (p?.aliases || []).map((a) => String(a || '').toLowerCase());
+      return nm.startsWith('pepe') || fn.includes('christian magalhaes') || al.includes('pepe') || al.includes('cristian');
+    };
+    const isLuc = (p) => {
+      const nm = String(p?.name || '').toLowerCase();
+      const fn = String(p?.fullName || '').toLowerCase();
+      return nm.startsWith('luc') || fn.includes('sprey');
+    };
+    const pepe = playersList.find((p) => isPepe(p) && Number(p.dorsal ?? p.number) === 14);
+    const luc = playersList.find((p) => isLuc(p) && Number(p.dorsal ?? p.number) === 14);
+    if (!pepe || !luc || pepe.id === luc.id) return false;
+    const threeTaken = playersList.some((p) => p.id !== pepe.id && Number(p.dorsal ?? p.number) === 3);
+    if (threeTaken) return false;
+    pepe.dorsal = 3;
+    pepe.number = 3;
+    return true;
   }
 
   updatePlayer(playerId, patch) {

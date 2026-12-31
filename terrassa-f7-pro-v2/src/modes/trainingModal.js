@@ -65,16 +65,48 @@ function difficultyClass(diff = '') {
   return 'is-mid';
 }
 
+function separatePreviewPoints(items, minDist, bounds) {
+  if (!items || items.length < 2) return;
+  for (let iter = 0; iter < 14; iter++) {
+    let moved = false;
+    for (let i = 0; i < items.length; i++) {
+      for (let j = i + 1; j < items.length; j++) {
+        const a = items[i];
+        const b = items[j];
+        let dx = b.x - a.x;
+        let dy = b.y - a.y;
+        let dist = Math.hypot(dx, dy);
+        if (dist < 0.1) {
+          dx = (j % 2 === 0 ? 1 : -1) * 1;
+          dy = (i % 2 === 0 ? 1 : -1) * 0.7;
+          dist = Math.hypot(dx, dy);
+        }
+        if (dist < minDist) {
+          const push = (minDist - dist) * 0.52;
+          const ux = dx / dist;
+          const uy = dy / dist;
+          a.x = Math.max(bounds.minX, Math.min(bounds.maxX, a.x - ux * push));
+          a.y = Math.max(bounds.minY, Math.min(bounds.maxY, a.y - uy * push));
+          b.x = Math.max(bounds.minX, Math.min(bounds.maxX, b.x + ux * push));
+          b.y = Math.max(bounds.minY, Math.min(bounds.maxY, b.y + uy * push));
+          moved = true;
+        }
+      }
+    }
+    if (!moved) break;
+  }
+}
+
 function renderDrillPreviewSvg(drill, players, homeColor, rivalColor) {
-  const W = 320;
-  const H = 250;
-  const padX = 12;
-  const padY = 10;
+  const W = 400;
+  const H = 310;
+  const padX = 16;
+  const padY = 16;
   const pw = W - padX * 2;
   const ph = H - padY * 2;
   const toXY = (nx, ny) => ({
-    x: +(padX + Math.max(0.05, Math.min(0.95, ny)) * pw).toFixed(1),
-    y: +(padY + (1 - Math.max(0.03, Math.min(0.97, nx))) * ph).toFixed(1),
+    x: +(padX + Math.max(0.08, Math.min(0.92, ny)) * pw).toFixed(1),
+    y: +(padY + (1 - Math.max(0.07, Math.min(0.93, nx))) * ph).toFixed(1),
   });
 
   const resolved = resolveDrillToPlayers(drill, players);
@@ -84,58 +116,146 @@ function renderDrillPreviewSvg(drill, players, homeColor, rivalColor) {
     `<rect x="${padX}" y="${(padY + (ph / 8) * i).toFixed(1)}" width="${pw}" height="${(ph / 8).toFixed(1)}" fill="${i % 2 === 0 ? '#1b6d31' : '#175e2a'}"/>`
   ).join('');
 
+  // 1) Compute and separate displayed tokens first so discs never crowd in compact drills (e.g., CAL-01)
+  const displayNodes = [
+    ...(resolved.homeTokens || []).map((t) => {
+      const p = toXY(t.x, t.y);
+      const pl = t.playerId ? byId.get(t.playerId) : null;
+      return {
+        kind: 'home',
+        x: p.x,
+        y: p.y,
+        r: 15.5,
+        isGk: t.slot === 'P',
+        dorsal: pl ? String(pl.dorsal ?? pl.number) : t.slot,
+        label: pl ? shortName(pl.name) : t.slot,
+      };
+    }),
+    ...(resolved.awayTokens || []).map((a) => {
+      const p = toXY(a.x, a.y);
+      return {
+        kind: 'away',
+        x: p.x,
+        y: p.y,
+        r: 14.5,
+        number: String(a.number),
+      };
+    }),
+  ];
+
+  separatePreviewPoints(displayNodes, 56, {
+    minX: padX + 34,
+    maxX: W - padX - 34,
+    minY: padY + 42,
+    maxY: H - padY - 36,
+  });
+
+  const boxesOverlap = (a, b) =>
+    a.x < b.x + b.w + 3 && a.x + a.w + 3 > b.x && a.y < b.y + b.h + 3 && a.y + a.h + 3 > b.y;
+
+  const discBoxes = displayNodes.map((n) => ({
+    x: n.x - n.r - 2,
+    y: n.y - n.r - 2,
+    w: (n.r + 2) * 2,
+    h: (n.r + 2) * 2,
+  }));
+
+  const placedLabelBoxes = [];
   const zonesSvg = (resolved.zones || []).map((z) => {
     const p1 = toXY(z.x1 ?? 0.6, z.y0 ?? 0.2);
     const p2 = toXY(z.x0 ?? 0.4, z.y1 ?? 0.8);
     const x = Math.min(p1.x, p2.x);
     const y = Math.min(p1.y, p2.y);
-    const w = Math.max(12, Math.abs(p2.x - p1.x));
-    const h = Math.max(12, Math.abs(p2.y - p1.y));
+    const w = Math.max(24, Math.abs(p2.x - p1.x));
+    const h = Math.max(24, Math.abs(p2.y - p1.y));
     const col = z.color || '#38bdf8';
     const shapeEl = z.shape === 'ellipse'
-      ? `<ellipse cx="${(x + w / 2).toFixed(1)}" cy="${(y + h / 2).toFixed(1)}" rx="${(w / 2).toFixed(1)}" ry="${(h / 2).toFixed(1)}" fill="${col}" fill-opacity="0.16" stroke="${col}" stroke-opacity="0.72" stroke-width="1.4" stroke-dasharray="4 3"/>`
-      : `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" rx="6" fill="${col}" fill-opacity="0.16" stroke="${col}" stroke-opacity="0.72" stroke-width="1.4" stroke-dasharray="4 3"/>`;
-    const lbl = z.label
-      ? `<text x="${(x + w / 2).toFixed(1)}" y="${(y + 12).toFixed(1)}" text-anchor="middle" fill="#f8fafc" fill-opacity="0.88" font-size="8.5" font-weight="800" font-family="Barlow Condensed, sans-serif">${escapeHtml(z.label)}</text>`
-      : '';
+      ? `<ellipse cx="${(x + w / 2).toFixed(1)}" cy="${(y + h / 2).toFixed(1)}" rx="${(w / 2).toFixed(1)}" ry="${(h / 2).toFixed(1)}" fill="${col}" fill-opacity="0.16" stroke="${col}" stroke-opacity="0.72" stroke-width="1.6" stroke-dasharray="5 4"/>`
+      : `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" rx="7" fill="${col}" fill-opacity="0.16" stroke="${col}" stroke-opacity="0.72" stroke-width="1.6" stroke-dasharray="5 4"/>`;
+    let lbl = '';
+    if (z.label) {
+      const lw = Math.min(pw - 16, Math.max(66, z.label.length * 7.2 + 16));
+      const lh = 19;
+      const cx = Math.max(padX + 4, Math.min(W - padX - lw - 4, x + w / 2 - lw / 2));
+      const zCandidates = [
+        { x: padX + 6, y: padY + 4, w: lw, h: lh },
+        { x: W - padX - lw - 6, y: padY + 4, w: lw, h: lh },
+        { x: cx, y: Math.max(padY + 4, y - 22), w: lw, h: lh },
+        { x: cx, y: Math.min(H - padY - lh - 4, y + h + 4), w: lw, h: lh },
+        { x: padX + 6, y: H - padY - lh - 4, w: lw, h: lh },
+      ];
+      const chosen =
+        zCandidates.find(
+          (c) =>
+            !discBoxes.some((d) => boxesOverlap(c, d)) &&
+            !placedLabelBoxes.some((b) => boxesOverlap(c, b))
+        ) || zCandidates[0];
+      placedLabelBoxes.push(chosen);
+      lbl = `<rect x="${chosen.x.toFixed(1)}" y="${chosen.y.toFixed(1)}" width="${chosen.w.toFixed(1)}" height="${chosen.h}" rx="5" fill="rgba(10,16,28,0.9)" stroke="${col}" stroke-opacity="0.7" stroke-width="1"/><text x="${(chosen.x + chosen.w / 2).toFixed(1)}" y="${(chosen.y + 14).toFixed(1)}" text-anchor="middle" fill="#f8fafc" font-size="12.5" font-weight="800" font-family="Barlow Condensed, sans-serif">${escapeHtml(z.label)}</text>`;
+    }
     return `${shapeEl}${lbl}`;
   }).join('');
 
   const conesSvg = (resolved.extraItems || []).map((c) => {
     const p = toXY(c.x, c.y);
-    return `<polygon points="${p.x},${(p.y - 6.5).toFixed(1)} ${(p.x + 6).toFixed(1)},${(p.y + 5.5).toFixed(1)} ${(p.x - 6).toFixed(1)},${(p.y + 5.5).toFixed(1)}" fill="${c.color || '#f97316'}" stroke="#ffffff" stroke-width="1.2"/>`;
+    return `<polygon points="${p.x},${(p.y - 7).toFixed(1)} ${(p.x + 6.5).toFixed(1)},${(p.y + 5.5).toFixed(1)} ${(p.x - 6.5).toFixed(1)},${(p.y + 5.5).toFixed(1)}" fill="${c.color || '#f97316'}" stroke="#ffffff" stroke-width="1.4"/>`;
   }).join('');
 
   const vectorsSvg = (resolved.vectors || []).map((v) => {
     const s = toXY(v.start.x, v.start.y);
     const e = toXY(v.end.x, v.end.y);
-    const dash = v.dash || v.type === 'dashed' ? 'stroke-dasharray="5 3.5"' : '';
+    const dash = v.dash || v.type === 'dashed' ? 'stroke-dasharray="6 4"' : '';
     const d = v.type === 'curve' && v.control
       ? (() => { const c = toXY(v.control.x, v.control.y); return `M ${s.x} ${s.y} Q ${c.x} ${c.y} ${e.x} ${e.y}`; })()
       : `M ${s.x} ${s.y} L ${e.x} ${e.y}`;
     return `<path d="${d}" fill="none" stroke="${v.color || '#facc15'}" stroke-width="2.2" stroke-linecap="round" ${dash} marker-end="url(#tr-arrow)"/>`;
   }).join('');
 
-  const awaySvg = (resolved.awayTokens || []).map((a) => {
-    const p = toXY(a.x, a.y);
-    return `
+  const awaySvg = displayNodes
+    .filter((n) => n.kind === 'away')
+    .map((a) => `
       <g>
-        <circle cx="${p.x}" cy="${p.y}" r="10" fill="${rivalColor}" stroke="#ffffff" stroke-width="1.5"/>
-        <text x="${p.x}" y="${(p.y + 3.4).toFixed(1)}" text-anchor="middle" fill="#ffffff" font-size="9.5" font-weight="800" font-family="Barlow Condensed, sans-serif">${escapeHtml(String(a.number))}</text>
+        <circle cx="${a.x.toFixed(1)}" cy="${a.y.toFixed(1)}" r="14.5" fill="${rivalColor}" stroke="#ffffff" stroke-width="1.8"/>
+        <text x="${a.x.toFixed(1)}" y="${(a.y + 4.8).toFixed(1)}" text-anchor="middle" fill="#ffffff" font-size="13.5" font-weight="800" font-family="Barlow Condensed, sans-serif">${escapeHtml(a.number)}</text>
       </g>
-    `;
-  }).join('');
+    `).join('');
 
-  const homeSvg = (resolved.homeTokens || []).map((t) => {
-    const p = toXY(t.x, t.y);
-    const pl = t.playerId ? byId.get(t.playerId) : null;
-    const isGk = t.slot === 'P';
-    const label = pl ? shortName(pl.name) : t.slot;
+  const homeNodes = displayNodes.filter((n) => n.kind === 'home');
+  const homeSvg = homeNodes.map((t, idx) => {
+    const lblText = t.label || '';
+    const lblW = Math.max(46, lblText.length * 7.6 + 14);
+    const lblH = 18;
+    const baseLblX = Math.max(padX + 4, Math.min(W - padX - lblW - 4, t.x - lblW / 2));
+    const otherDiscs = discBoxes.filter((_, di) => di !== idx);
+    const candidates = [
+      { x: baseLblX, y: t.y + 18, w: lblW, h: lblH },
+      { x: baseLblX, y: t.y - 36, w: lblW, h: lblH },
+      { x: Math.min(W - padX - lblW - 4, t.x + 18), y: t.y - lblH / 2, w: lblW, h: lblH },
+      { x: Math.max(padX + 4, t.x - 18 - lblW), y: t.y - lblH / 2, w: lblW, h: lblH },
+    ].filter((c) => c.y >= padY + 2 && c.y + c.h <= H - padY - 2);
+
+    const chosen =
+      candidates.find(
+        (c) =>
+          !placedLabelBoxes.some((b) => boxesOverlap(c, b)) &&
+          !otherDiscs.some((d) => boxesOverlap(c, d))
+      ) ||
+      candidates.find((c) => !placedLabelBoxes.some((b) => boxesOverlap(c, b))) ||
+      candidates[0] || {
+        x: baseLblX,
+        y: Math.min(H - padY - lblH - 2, t.y + 18),
+        w: lblW,
+        h: lblH,
+      };
+    placedLabelBoxes.push(chosen);
+    const textY = chosen.y + 13.5;
+
     return `
       <g>
-        <circle cx="${p.x}" cy="${p.y}" r="11.5" fill="${isGk ? '#0f172a' : homeColor}" stroke="${isGk ? '#facc15' : '#ffffff'}" stroke-width="1.8"/>
-        <text x="${p.x}" y="${(p.y + 3.8).toFixed(1)}" text-anchor="middle" fill="#ffffff" font-size="10.5" font-weight="800" font-family="Barlow Condensed, sans-serif">${escapeHtml(pl ? String(pl.dorsal ?? pl.number) : t.slot)}</text>
-        <text x="${p.x}" y="${(p.y + 19.5).toFixed(1)}" text-anchor="middle" fill="#f8fafc" font-size="8" font-weight="700" font-family="Inter, sans-serif" paint-order="stroke" stroke="#0f172a" stroke-width="2.4">${escapeHtml(label)}</text>
+        <circle cx="${t.x.toFixed(1)}" cy="${t.y.toFixed(1)}" r="15.5" fill="${t.isGk ? '#0f172a' : homeColor}" stroke="${t.isGk ? '#facc15' : '#ffffff'}" stroke-width="2"/>
+        <text x="${t.x.toFixed(1)}" y="${(t.y + 5).toFixed(1)}" text-anchor="middle" fill="#ffffff" font-size="14" font-weight="800" font-family="Barlow Condensed, sans-serif">${escapeHtml(t.dorsal)}</text>
+        <rect x="${chosen.x.toFixed(1)}" y="${chosen.y.toFixed(1)}" width="${chosen.w.toFixed(1)}" height="${chosen.h}" rx="5" fill="rgba(10,16,28,0.9)" stroke="rgba(255,255,255,0.24)" stroke-width="0.9"/>
+        <text x="${(chosen.x + chosen.w / 2).toFixed(1)}" y="${textY.toFixed(1)}" text-anchor="middle" fill="#f8fafc" font-size="12.5" font-weight="700" font-family="Inter, sans-serif">${escapeHtml(lblText)}</text>
       </g>
     `;
   }).join('');
@@ -143,24 +263,24 @@ function renderDrillPreviewSvg(drill, players, homeColor, rivalColor) {
   const bp = toXY(resolved.ball.x, resolved.ball.y);
   const ballSvg = `
     <g>
-      <circle cx="${bp.x}" cy="${bp.y}" r="6.8" fill="#ffffff" stroke="#0f172a" stroke-width="1.7"/>
-      <circle cx="${bp.x}" cy="${bp.y}" r="2.5" fill="#0f172a"/>
+      <circle cx="${bp.x}" cy="${bp.y}" r="8" fill="#ffffff" stroke="#0f172a" stroke-width="2"/>
+      <circle cx="${bp.x}" cy="${bp.y}" r="3" fill="#0f172a"/>
     </g>
   `;
 
   return `
     <svg class="tr-preview-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Esquema del ejercicio ${escapeHtml(drill.title)}">
       <defs>
-        <marker id="tr-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5.2" markerHeight="5.2" orient="auto-start-reverse">
+        <marker id="tr-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto-start-reverse">
           <path d="M 0 1 L 10 5 L 0 9 z" fill="#facc15"/>
         </marker>
       </defs>
       ${stripes}
-      <rect x="${padX}" y="${padY}" width="${pw}" height="${ph}" fill="none" stroke="rgba(255,255,255,0.8)" stroke-width="1.6"/>
-      <line x1="${padX}" y1="${(padY + ph / 2).toFixed(1)}" x2="${padX + pw}" y2="${(padY + ph / 2).toFixed(1)}" stroke="rgba(255,255,255,0.68)" stroke-width="1.3"/>
-      <circle cx="${(padX + pw / 2).toFixed(1)}" cy="${(padY + ph / 2).toFixed(1)}" r="22" fill="none" stroke="rgba(255,255,255,0.68)" stroke-width="1.3"/>
-      <rect x="${(padX + pw * 0.24).toFixed(1)}" y="${padY}" width="${(pw * 0.52).toFixed(1)}" height="${(ph * 0.16).toFixed(1)}" fill="none" stroke="rgba(255,255,255,0.72)" stroke-width="1.3"/>
-      <rect x="${(padX + pw * 0.24).toFixed(1)}" y="${(padY + ph * 0.84).toFixed(1)}" width="${(pw * 0.52).toFixed(1)}" height="${(ph * 0.16).toFixed(1)}" fill="none" stroke="rgba(255,255,255,0.72)" stroke-width="1.3"/>
+      <rect x="${padX}" y="${padY}" width="${pw}" height="${ph}" fill="none" stroke="rgba(255,255,255,0.8)" stroke-width="1.8"/>
+      <line x1="${padX}" y1="${(padY + ph / 2).toFixed(1)}" x2="${padX + pw}" y2="${(padY + ph / 2).toFixed(1)}" stroke="rgba(255,255,255,0.68)" stroke-width="1.4"/>
+      <circle cx="${(padX + pw / 2).toFixed(1)}" cy="${(padY + ph / 2).toFixed(1)}" r="28" fill="none" stroke="rgba(255,255,255,0.68)" stroke-width="1.4"/>
+      <rect x="${(padX + pw * 0.24).toFixed(1)}" y="${padY}" width="${(pw * 0.52).toFixed(1)}" height="${(ph * 0.16).toFixed(1)}" fill="none" stroke="rgba(255,255,255,0.72)" stroke-width="1.4"/>
+      <rect x="${(padX + pw * 0.24).toFixed(1)}" y="${(padY + ph * 0.84).toFixed(1)}" width="${(pw * 0.52).toFixed(1)}" height="${(ph * 0.16).toFixed(1)}" fill="none" stroke="rgba(255,255,255,0.72)" stroke-width="1.4"/>
       ${zonesSvg}
       ${conesSvg}
       ${vectorsSvg}
@@ -638,6 +758,10 @@ function renderAttendanceTab(data) {
         .join('')
     : '<p class="muted-xs">Sin notas aún. Las notas aparecen también en la ficha de cada jugador.</p>';
 
+  const selectedDrillFull = selected
+    ? `${selected.code} — ${selected.title}`
+    : 'Nota general';
+
   return `
     <div class="tr-body tr-planner-body">
       <section class="tr-panel-card">
@@ -654,17 +778,18 @@ function renderAttendanceTab(data) {
       <section class="tr-panel-card">
         <h3>Nota por jugador</h3>
         <form class="tr-note-form" data-training-note-form>
-          <div class="tr-meta-grid">
+          <div class="tr-meta-stack">
             <label class="tr-field">
               <span>Jugador</span>
               <select name="playerId" aria-label="Seleccionar jugador">${playerOpts}</select>
             </label>
-            <label class="tr-field">
+            <label class="tr-field tr-field-drill">
               <span>Ejercicio</span>
-              <select name="drillId" aria-label="Seleccionar ejercicio">${drillOpts}</select>
+              <select name="drillId" data-training-note-drill aria-label="Seleccionar ejercicio">${drillOpts}</select>
+              <span class="tr-sel-drill-full" data-training-note-drill-preview>${escapeHtml(selectedDrillFull)}</span>
             </label>
           </div>
-          <div class="tr-qn-row" style="margin-top:6px;">
+          <div class="tr-qn-row" style="margin-top:8px;">
             <input type="text" name="text" maxlength="220" placeholder="Ej.: Akon muy bien por alto" required />
             <button type="submit" class="tr-big-btn is-primary">${icon('check', 'hud-ico-xs')}<span>Guardar</span></button>
           </div>
