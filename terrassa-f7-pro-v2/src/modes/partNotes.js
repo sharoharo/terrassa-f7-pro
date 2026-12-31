@@ -80,7 +80,7 @@ export function renderPartNotes(container, store) {
   const noteContent = stepInfo?.step?.note || targetPart?.notes || state.match.premises || '';
 
   container.innerHTML = `
-    <section class="notes-card is-rotated-180" aria-label="Notas del entrenador giradas 180 grados">
+    <section class="notes-card" aria-label="Notas del entrenador">
       <header class="notes-head">
         <div class="notes-title">${icon('notebook', 'hud-ico-xs')}<span>${escapeHtml(titleLabel)}</span></div>
         <button type="button" class="notes-collapse" data-action="notes:close" title="Cerrar notas" aria-label="Cerrar notas">${icon('close', 'hud-ico-sm')}</button>
@@ -93,7 +93,7 @@ export function renderPartNotes(container, store) {
           : `<textarea class="notes-textarea" data-notes-part="${targetPart.id}" data-key-sig="${keySig}" rows="4" placeholder="ej: 1. Circular la pelota rápido a través del pivote para encontrar espacios libres.">${escapeHtml(targetPart.notes || '')}</textarea>`
       }
       <footer class="notes-foot">
-        <span>Lectura entrenador (180°) · Auto-guardado</span>
+        <span>Lectura directa entrenador · Auto-guardado</span>
         <span id="notes-count">${noteContent.length} car.</span>
       </footer>
     </section>

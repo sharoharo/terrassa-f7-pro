@@ -1,7 +1,13 @@
 /**
- * z-46: Modo Entrenamiento v3.1 (46 ejercicios · Planificador semanal/mes · Buscador · Export PNG/Texto/Imprimir ·
- * Asistencia y notas por jugador · Recomendador por rival · Dificultad y variantes · Voz persistente)
- * Terrassa F7 Pro v3.1 — 100dvh safe, 100% offline, optimizado para tablet Android de 14".
+ * z-46: Modo Entrenamiento — Rediseño anti-estrés móvil portrait (regla visual 3-5-2).
+ * Lógica 100% intacta (trainingEngine, store, voz, asistencia, notas, planificador y export).
+ *
+ * Jerarquía limpia:
+ *   - Cabecera 1 fila: [← Modos] [Sesión 75'] [🔊 único toggle de voz] [⋯ menú secundario]
+ *   - 3 pestañas limpias: Ejercicios | Plan | Asistencia
+ *   - Vista Ejercicios: buscador simple + 1 fila de chips sin paréntesis + tarjetas en 1 columna
+ *     (máx. 3 datos por tarjeta: Nombre, Duración, Cargar; detalles al expandir la ficha)
+ *   - Barra inferior fija (2 acciones): [Ir a Partido] [▶ Cargar en campo]
  */
 
 import {
@@ -27,6 +33,23 @@ import {
 } from '../engines/trainingEngine.js';
 import { escapeHtml } from '../utils/ids.js';
 import { icon } from '../hud/icons.js';
+
+const CLEAN_CATEGORY_LABELS = {
+  SESSION: "Sesión 75'",
+  ALL: 'Todos',
+  CAL: 'Calent.',
+  POS: 'Posesión',
+  ATA: 'Ataque',
+  TRA: 'Transic.',
+  ABP: 'ABP',
+  POR: 'Portero',
+  DEF: 'Defensa',
+  SEG: '2.ª Jugada',
+  PRE: 'Presión',
+  ABD: 'ABP Def.',
+  DEC: 'Decisiones',
+  TRS: '5m Agua',
+};
 
 function shortName(name = '') {
   const clean = String(name || '').trim();
@@ -159,7 +182,6 @@ export function buildTrainingViewData(store) {
   const hasSearchOrFilters = Boolean(searchQuery.trim() || maxPlayers !== 'all' || materialFilter !== 'all');
   const sessionIds = Array.isArray(ui.trainingSessionIds) ? ui.trainingSessionIds : [];
 
-  // Si hay búsqueda o filtros activos estando en SESSION, buscamos en los 46 ejercicios para encontrar al instante
   const basePool = hasSearchOrFilters && category === 'SESSION'
     ? [...TRAINING_DRILLS]
     : filterTrainingDrills(category, sessionIds);
@@ -176,7 +198,6 @@ export function buildTrainingViewData(store) {
     assistantSuggestions,
   });
 
-  // En listas que no son el orden fijo de la sesión actual, priorizamos arriba los ejercicios recomendados vs rival
   const list =
     category === 'SESSION' && !hasSearchOrFilters
       ? filtered
@@ -244,128 +265,18 @@ export function buildTrainingViewData(store) {
   };
 }
 
-function renderDrillsTab(data, match) {
+function renderDrillDetailDrawer(data, match) {
   const {
     selected,
     selectedAdaptation,
     selectedRec,
-    list,
-    category,
-    searchQuery,
-    maxPlayers,
-    materialFilter,
-    hasSearchOrFilters,
-    sessionCount,
     inSession,
     series,
     workSec,
     restSec,
-    voiceEnabled,
-    recommendations,
-    weeklyHistory,
     players,
     allNotes,
   } = data;
-
-  const catTabs = [
-    { id: 'SESSION', label: `Sesión 75m (${sessionCount})`, color: '#facc15' },
-    ...TRAINING_CATEGORIES,
-  ].map((c) => `
-    <button type="button" class="tr-cat-pill ${category === c.id ? 'is-active' : ''} ${c.id === 'TRS' ? 'is-trs-tab' : ''}" style="--cat-color:${escapeHtml(c.color || '#38bdf8')}" data-action="training:cat:${c.id}">
-      <span class="tr-cat-dot" aria-hidden="true"></span><span>${escapeHtml(c.label)}</span>
-    </button>
-  `).join('');
-
-  const templatesHtml = `
-    <div class="tr-tpl-bar" role="group" aria-label="Plantillas completas de sesión de 75 minutos">
-      ${TRAINING_SESSION_TEMPLATES.map((tpl) => `
-        <button type="button" class="tr-tpl-chip" data-action="training:applyTemplate:${tpl.id}" title="${escapeHtml(tpl.desc)}">
-          ${escapeHtml(tpl.label)}
-        </button>
-      `).join('')}
-      <button type="button" class="tr-tpl-chip is-gen" data-action="training:generate75" title="Generar automáticamente una sesión equilibrada de 75 min con 3 transiciones de 5 min">
-        ${icon('sparkles', 'hud-ico-2xs')}<span>Generar 75m</span>
-      </button>
-    </div>
-  `;
-
-  const searchBarHtml = `
-    <div class="tr-search-bar" role="search" aria-label="Buscar ejercicios">
-      <div class="tr-search-input-wrap">
-        <input
-          type="search"
-          class="tr-search-input"
-          data-training-search
-          value="${escapeHtml(searchQuery)}"
-          placeholder="Buscar ejercicio: «tiro bajo», «segundas jugadas», «conos», «Akon»..."
-          aria-label="Buscar ejercicio por título, objetivo o material"
-        />
-        ${hasSearchOrFilters ? `<button type="button" class="tr-search-clear" data-action="training:clearFilters" title="Limpiar filtros">Limpiar</button>` : ''}
-      </div>
-      <div class="tr-filter-row">
-        <label class="tr-filter-sel">
-          <span>Jugadores:</span>
-          <select data-training-max-players aria-label="Filtrar por número de jugadores">
-            <option value="all" ${maxPlayers === 'all' ? 'selected' : ''}>Todos (6–10)</option>
-            <option value="6" ${maxPlayers === '6' ? 'selected' : ''}>Con 6 jug.</option>
-            <option value="7" ${maxPlayers === '7' ? 'selected' : ''}>Con 7 jug.</option>
-            <option value="8" ${maxPlayers === '8' ? 'selected' : ''}>Con 8 jug.</option>
-            <option value="10" ${maxPlayers === '10' ? 'selected' : ''}>Con 10 jug.</option>
-          </select>
-        </label>
-        <label class="tr-filter-sel">
-          <span>Material:</span>
-          <select data-training-material aria-label="Filtrar por material necesario">
-            <option value="all" ${materialFilter === 'all' ? 'selected' : ''}>Todo material</option>
-            <option value="conos" ${materialFilter === 'conos' ? 'selected' : ''}>Conos</option>
-            <option value="petos" ${materialFilter === 'petos' ? 'selected' : ''}>Petos</option>
-            <option value="porteria" ${materialFilter === 'porteria' ? 'selected' : ''}>Portería F7</option>
-            <option value="sin_porteria" ${materialFilter === 'sin_porteria' ? 'selected' : ''}>Sin portería</option>
-          </select>
-        </label>
-        <span class="tr-filter-count">${list.length} resultado${list.length === 1 ? '' : 's'}</span>
-      </div>
-    </div>
-  `;
-
-  const recBannerHtml = recommendations.hasRecommendations
-    ? `
-      <div class="tr-rec-banner" role="status">
-        ${icon('target', 'hud-ico-xs')}
-        <span><strong>${escapeHtml(recommendations.badge)}:</strong> priorizados ${recommendations.orderedIds.length} ejercicios según los datos guardados del rival.</span>
-      </div>
-    `
-    : '';
-
-  let mainCounter = 0;
-  const listHtml = list.length
-    ? list.map((d) => {
-        const isSel = d.id === selected.id;
-        const isPlanned = data.sessionIds.includes(d.id);
-        const durMin = getDrillDurationMin(d);
-        const catColor = getTrainingCategoryMeta(d.category)?.color || '#93c5fd';
-        const adapt = getDrillAdaptation(d);
-        const rec = recommendations.byDrillId[d.id];
-        const doneThisWeek = weeklyHistory.recentDrillIds.has(d.id);
-        if (!d.isTransition) mainCounter += 1;
-        const slotTag = category === 'SESSION' && !hasSearchOrFilters
-          ? (d.isTransition ? '5m AGUA + F/H/V' : `BLOQUE ${mainCounter} · ${d.code}`)
-          : d.code;
-        return `
-          <button type="button" class="tr-drill-card ${isSel ? 'is-selected' : ''} ${d.isTransition ? 'is-transition' : ''} ${rec ? 'is-recommended' : ''}" data-action="training:select:${d.id}">
-            <div class="tr-drill-top">
-              <span class="tr-code" style="color:${escapeHtml(catColor)}">${escapeHtml(slotTag)}</span>
-              <span class="tr-diff-mini ${difficultyClass(adapt.difficulty)}">${escapeHtml(adapt.difficulty)}</span>
-              ${isPlanned ? '<span class="tr-star" title="En tu sesión de hoy">★</span>' : ''}
-            </div>
-            ${rec ? `<span class="tr-rec-tag">${escapeHtml(rec.badge)}</span>` : ''}
-            ${doneThisWeek ? `<span class="tr-done-tag">Ya esta semana</span>` : ''}
-            <strong class="tr-drill-title">${escapeHtml(d.title)}</strong>
-            <span class="tr-drill-meta">${durMin} min · ${d.series}×${formatTrainingClock(d.workSec)}</span>
-          </button>
-        `;
-      }).join('')
-    : '<p class="muted-xs" style="padding:12px;">No hay ejercicios que coincidan con esa búsqueda o filtro. Pulsa «Limpiar» para ver los 46 ejercicios.</p>';
 
   const seriesBtns = TRAINING_SERIES_PRESETS.map((n) =>
     `<button type="button" class="tr-cfg-chip ${series === n ? 'is-active' : ''}" data-action="training:series:${n}">${n}×</button>`
@@ -381,78 +292,175 @@ function renderDrillsTab(data, match) {
   const pointsHtml = (selected.coachingPoints || []).map((pt) => `<li>${escapeHtml(pt)}</li>`).join('');
   const approxMin = Math.round((series * workSec + Math.max(0, series - 1) * restSec) / 60);
   const drillNotes = allNotes.filter((n) => n.drillId === selected.id).slice(0, 4);
-
   const playerOpts = players
     .map((p) => `<option value="${p.id}">#${p.dorsal ?? p.number} ${escapeHtml(p.name)}</option>`)
     .join('');
 
   return `
-    ${searchBarHtml}
-    <nav class="tr-cats" aria-label="Categorías de ejercicios">${catTabs}</nav>
-    ${templatesHtml}
-    ${recBannerHtml}
+    <article class="tr-detail ${selected.isTransition ? 'is-transition' : ''}" data-training-drill="${selected.id}">
+      <div class="tr-detail-top">
+        <div class="tr-badge-row">
+          <span class="tr-badge">${escapeHtml(selected.code)} · ${series}×${formatTrainingClock(workSec)} · ${approxMin} min</span>
+          <span class="tr-diff-badge ${difficultyClass(selectedAdaptation.difficulty)}">${escapeHtml(selectedAdaptation.difficulty)}</span>
+          ${selectedRec ? `<span class="tr-rec-pill">${escapeHtml(selectedRec.badge)}</span>` : ''}
+        </div>
+        <h2 class="tr-detail-title">${escapeHtml(selected.title)}</h2>
+        ${selectedRec?.reasons?.length ? `<p class="tr-rec-why">${escapeHtml(selectedRec.reasons.join(' · '))}</p>` : ''}
+        <div class="tr-detail-actions">
+          <button type="button" class="tr-mini-btn ${inSession ? 'is-starred' : ''}" data-action="training:toggleSession:${selected.id}" title="${inSession ? 'Quitar de la sesión actual' : 'Añadir a la sesión actual'}">
+            ${icon(inSession ? 'starFill' : 'star', 'hud-ico-xs')}<span>${inSession ? 'En sesión' : 'Añadir a sesión'}</span>
+          </button>
+          <button type="button" class="tr-mini-btn" data-action="training:speak:${selected.id}" title="Leer explicación del ejercicio en voz alta">
+            ${icon('volume', 'hud-ico-xs')}<span>Leer</span>
+          </button>
+        </div>
+      </div>
 
-    <div class="tr-body">
-      <div class="tr-drill-strip" role="listbox" aria-label="Lista de ejercicios">${listHtml}</div>
+      <div class="tr-preview-box">${svgPreview}</div>
 
-      <article class="tr-detail ${selected.isTransition ? 'is-transition' : ''}" data-training-drill="${selected.id}">
-        <div class="tr-detail-head">
-          <div>
-            <div class="tr-badge-row">
-              <span class="tr-badge">${escapeHtml(selected.code)} · ${selected.isTransition ? 'TRANSICIÓN 5 MIN + MONTAJE' : `${approxMin} min`} · ${escapeHtml(selected.playersNeeded)}</span>
-              <span class="tr-diff-badge ${difficultyClass(selectedAdaptation.difficulty)}">Nivel: ${escapeHtml(selectedAdaptation.difficulty)}</span>
-              ${selectedRec ? `<span class="tr-rec-pill">${escapeHtml(selectedRec.badge)}</span>` : ''}
+      <p class="tr-obj"><strong>Objetivo:</strong> ${escapeHtml(selected.objective)}</p>
+      <p class="tr-mat"><strong>Material:</strong> ${escapeHtml(selected.material)} · ${escapeHtml(selected.playersNeeded)}</p>
+      <ul class="tr-points">${pointsHtml}</ul>
+
+      <div class="tr-variants-box" role="region" aria-label="Variantes de dificultad">
+        <div class="tr-var-item is-easy"><strong>Más fácil:</strong> ${escapeHtml(selectedAdaptation.easierVariant)}</div>
+        <div class="tr-var-item is-hard"><strong>Más difícil:</strong> ${escapeHtml(selectedAdaptation.harderVariant)}</div>
+      </div>
+
+      <div class="tr-timer-cfg" role="group" aria-label="Configurar series">
+        <div class="tr-cfg-row"><span>Series</span><div class="tr-cfg-chips">${seriesBtns}</div></div>
+        <div class="tr-cfg-row"><span>Trabajo</span><div class="tr-cfg-chips">${workBtns}</div></div>
+        <div class="tr-cfg-row"><span>Descanso</span><div class="tr-cfg-chips">${restBtns}</div></div>
+      </div>
+
+      <form class="tr-quick-note-form" data-training-note-form data-drill-id="${selected.id}">
+        <span class="tr-qn-lbl">Nota rápida (${escapeHtml(selected.code)}):</span>
+        <div class="tr-qn-row">
+          <select name="playerId" aria-label="Jugador">${playerOpts}</select>
+          <input type="text" name="text" maxlength="220" placeholder="Apuntar nota de jugador..." />
+          <button type="submit" class="tr-mini-btn is-save">${icon('check', 'hud-ico-xs')}<span>Guardar</span></button>
+        </div>
+        ${
+          drillNotes.length
+            ? `<ul class="tr-qn-list">${drillNotes
+                .map((n) => `<li><strong>${escapeHtml(n.playerName || 'Jugador')}</strong>: ${escapeHtml(n.text)}</li>`)
+                .join('')}</ul>`
+            : ''
+        }
+      </form>
+    </article>
+  `;
+}
+
+function renderDrillsTab(data, match) {
+  const {
+    selected,
+    list,
+    category,
+    searchQuery,
+    maxPlayers,
+    materialFilter,
+    hasSearchOrFilters,
+    recommendations,
+    weeklyHistory,
+  } = data;
+
+  // 1 fila horizontal limpia de chips (sin números entre paréntesis; ~4-5 visibles en 360–430px)
+  const catTabs = [
+    { id: 'SESSION', color: '#facc15' },
+    ...TRAINING_CATEGORIES,
+  ].map((c) => {
+    const cleanLabel = CLEAN_CATEGORY_LABELS[c.id] || c.label.replace(/\s*\(\d+\)/g, '');
+    return `
+      <button type="button" class="tr-cat-pill ${category === c.id ? 'is-active' : ''} ${c.id === 'TRS' ? 'is-trs-tab' : ''}" style="--cat-color:${escapeHtml(c.color || '#38bdf8')}" data-action="training:cat:${c.id}">
+        <span class="tr-cat-dot" aria-hidden="true"></span><span>${escapeHtml(cleanLabel)}</span>
+      </button>
+    `;
+  }).join('');
+
+  const hasAdvFilters = maxPlayers !== 'all' || materialFilter !== 'all';
+
+  // 1 buscador simple + filtros avanzados opcionales colapsados (sin saturar)
+  const searchBarHtml = `
+    <div class="tr-search-clean" role="search" aria-label="Buscar ejercicios">
+      <div class="tr-search-input-wrap">
+        <input
+          type="search"
+          class="tr-search-input"
+          data-training-search
+          value="${escapeHtml(searchQuery)}"
+          placeholder="Buscar..."
+          aria-label="Buscar ejercicio"
+        />
+        ${hasSearchOrFilters ? `<button type="button" class="tr-search-clear" data-action="training:clearFilters" aria-label="Limpiar búsqueda">×</button>` : ''}
+      </div>
+      <details class="tr-adv-filters" ${hasAdvFilters ? 'open' : ''}>
+        <summary class="tr-adv-summary">${hasAdvFilters ? 'Filtros activos' : 'Más filtros'}</summary>
+        <div class="tr-filter-row">
+          <label class="tr-filter-sel">
+            <span>Jugadores</span>
+            <select data-training-max-players aria-label="Filtrar por número de jugadores">
+              <option value="all" ${maxPlayers === 'all' ? 'selected' : ''}>Todos</option>
+              <option value="6" ${maxPlayers === '6' ? 'selected' : ''}>Hasta 6</option>
+              <option value="7" ${maxPlayers === '7' ? 'selected' : ''}>Hasta 7</option>
+              <option value="8" ${maxPlayers === '8' ? 'selected' : ''}>Hasta 8</option>
+              <option value="10" ${maxPlayers === '10' ? 'selected' : ''}>Hasta 10</option>
+            </select>
+          </label>
+          <label class="tr-filter-sel">
+            <span>Material</span>
+            <select data-training-material aria-label="Filtrar por material necesario">
+              <option value="all" ${materialFilter === 'all' ? 'selected' : ''}>Todo</option>
+              <option value="conos" ${materialFilter === 'conos' ? 'selected' : ''}>Conos</option>
+              <option value="petos" ${materialFilter === 'petos' ? 'selected' : ''}>Petos</option>
+              <option value="porteria" ${materialFilter === 'porteria' ? 'selected' : ''}>Portería F7</option>
+              <option value="sin_porteria" ${materialFilter === 'sin_porteria' ? 'selected' : ''}>Sin portería</option>
+            </select>
+          </label>
+        </div>
+      </details>
+    </div>
+  `;
+
+  // Tarjetas en 1 sola columna: regla 3-5-2 (máx. 3 datos por tarjeta: Nombre, Duración, Cargar)
+  const selectedInList = list.some((d) => d.id === selected.id);
+  const listHtml = list.length
+    ? list.map((d) => {
+        const isSel = d.id === selected.id;
+        const durMin = getDrillDurationMin(d);
+        const rec = recommendations.byDrillId[d.id];
+        const doneThisWeek = weeklyHistory.recentDrillIds.has(d.id);
+        const catColor = getTrainingCategoryMeta(d.category)?.color || '#38bdf8';
+
+        return `
+          <div class="tr-row-wrap ${isSel ? 'is-expanded' : ''}">
+            <div class="tr-row-card ${isSel ? 'is-selected' : ''} ${d.isTransition ? 'is-transition' : ''}" style="--cat-color:${escapeHtml(catColor)}">
+              <button type="button" class="tr-row-main" data-action="training:select:${d.id}" aria-expanded="${isSel}">
+                <strong class="tr-row-title">${escapeHtml(d.title)}</strong>
+                <div class="tr-row-sub">
+                  <span class="tr-row-dur">${durMin} min</span>
+                  ${rec ? `<span class="tr-rec-chip-sm">${escapeHtml(rec.badge)}</span>` : ''}
+                  ${!rec && doneThisWeek ? `<span class="tr-done-dot">Esta semana</span>` : ''}
+                </div>
+              </button>
+              <button type="button" class="tr-row-load" data-action="training:start:${d.id}" aria-label="Cargar ${escapeHtml(d.title)} en campo">
+                Cargar
+              </button>
             </div>
-            <h2>${escapeHtml(selected.title)}</h2>
-            ${selectedRec?.reasons?.length ? `<p class="tr-rec-why">Motivo táctico: ${escapeHtml(selectedRec.reasons.join(' · '))}</p>` : ''}
+            ${isSel ? renderDrillDetailDrawer(data, match) : ''}
           </div>
-          <div class="tr-detail-actions">
-            <label class="tr-voice-toggle is-inline" title="Activar o silenciar avisos por voz en entrenamiento">
-              <input type="checkbox" data-training-voice-toggle ${voiceEnabled ? 'checked' : ''} />
-              <span>Indicaciones por voz</span>
-            </label>
-            <button type="button" class="tr-mini-btn ${inSession ? 'is-starred' : ''}" data-action="training:toggleSession:${selected.id}" title="${inSession ? 'Quitar de la sesión actual' : 'Añadir a la sesión actual'}">
-              ${icon(inSession ? 'starFill' : 'star', 'hud-ico-xs')}<span>${inSession ? 'En sesión' : 'Añadir'}</span>
-            </button>
-            <button type="button" class="tr-mini-btn" data-action="training:speak:${selected.id}" title="Leer explicación del ejercicio en voz alta">
-              ${icon('volume', 'hud-ico-xs')}<span>Leer</span>
-            </button>
-          </div>
-        </div>
+        `;
+      }).join('')
+    : '<p class="tr-empty-msg">Sin ejercicios para esa búsqueda. Toca «×» para ver todos.</p>';
 
-        <div class="tr-preview-box">${svgPreview}</div>
-
-        <p class="tr-obj"><strong>Objetivo:</strong> ${escapeHtml(selected.objective)}</p>
-        <p class="tr-mat"><strong>Material:</strong> ${escapeHtml(selected.material)}</p>
-        <ul class="tr-points">${pointsHtml}</ul>
-
-        <div class="tr-variants-box" role="region" aria-label="Variantes de dificultad">
-          <div class="tr-var-item is-easy"><strong>Más fácil:</strong> ${escapeHtml(selectedAdaptation.easierVariant)}</div>
-          <div class="tr-var-item is-hard"><strong>Más difícil:</strong> ${escapeHtml(selectedAdaptation.harderVariant)}</div>
-        </div>
-
-        <div class="tr-timer-cfg" role="group" aria-label="Configurar cronómetro de series">
-          <div class="tr-cfg-row"><span>Series</span><div class="tr-cfg-chips">${seriesBtns}</div></div>
-          <div class="tr-cfg-row"><span>Trabajo</span><div class="tr-cfg-chips">${workBtns}</div></div>
-          <div class="tr-cfg-row"><span>Descanso / Agua</span><div class="tr-cfg-chips">${restBtns}</div></div>
-        </div>
-
-        <form class="tr-quick-note-form" data-training-note-form data-drill-id="${selected.id}">
-          <span class="tr-qn-lbl">Nota rápida de jugador en ${escapeHtml(selected.code)}:</span>
-          <div class="tr-qn-row">
-            <select name="playerId" aria-label="Jugador">${playerOpts}</select>
-            <input type="text" name="text" maxlength="220" placeholder="Ej.: Enzo flojo en 1v1 / Akon muy bien por alto" />
-            <button type="submit" class="tr-mini-btn is-save">${icon('check', 'hud-ico-xs')}<span>Guardar</span></button>
-          </div>
-          ${
-            drillNotes.length
-              ? `<ul class="tr-qn-list">${drillNotes
-                  .map((n) => `<li><strong>${escapeHtml(n.playerName || 'Jugador')}</strong> (${escapeHtml(n.date || '')}): ${escapeHtml(n.text)}</li>`)
-                  .join('')}</ul>`
-              : ''
-          }
-        </form>
-      </article>
+  return `
+    ${searchBarHtml}
+    <nav class="tr-cats" aria-label="Categorías">${catTabs}</nav>
+    <div class="tr-body">
+      <div class="tr-drill-list" role="list" aria-label="Lista de ejercicios">
+        ${listHtml}
+      </div>
+      ${!selectedInList && list.length > 0 ? renderDrillDetailDrawer(data, match) : ''}
     </div>
   `;
 }
@@ -461,15 +469,26 @@ function renderPlannerTab(data) {
   const {
     sessionName,
     sessionDate,
-    sessionCount,
     sessionMin,
     activeSessionId,
     historyScope,
     scopedSessions,
     weeklyHistory,
-    savedSessions,
     players,
   } = data;
+
+  const templatesHtml = `
+    <div class="tr-tpl-grid" role="group" aria-label="Plantillas de 75 minutos">
+      ${TRAINING_SESSION_TEMPLATES.map((tpl) => `
+        <button type="button" class="tr-tpl-chip" data-action="training:applyTemplate:${tpl.id}" title="${escapeHtml(tpl.desc)}">
+          ${escapeHtml(tpl.label)}
+        </button>
+      `).join('')}
+      <button type="button" class="tr-tpl-chip is-gen" data-action="training:generate75" title="Generar sesión equilibrada de 75 min">
+        ${icon('sparkles', 'hud-ico-2xs')}<span>Generar 75m</span>
+      </button>
+    </div>
+  `;
 
   const sessionsHtml = scopedSessions.length
     ? scopedSessions
@@ -481,23 +500,20 @@ function renderPlannerTab(data) {
           return `
             <article class="tr-sess-card ${isCur ? 'is-current' : ''} ${s.completed ? 'is-completed' : ''}" data-saved-session-id="${s.id}">
               <div class="tr-sess-top">
-                <div>
-                  <span class="tr-sess-date">${escapeHtml(formatShortDateEs(s.date))} · ${escapeHtml(s.date)}</span>
-                  <h4>${escapeHtml(s.name)}</h4>
-                  <span class="tr-sess-meta">${(s.drillIds || []).length} bloques · <strong>${dur} min</strong> · Asistencia ${attCount}/${players.length}${s.completed ? ' · ✓ Entrenada' : ''}</span>
-                </div>
+                <span class="tr-sess-date">${escapeHtml(formatShortDateEs(s.date))} · ${dur} min · ${attCount}/${players.length}</span>
+                <h4>${escapeHtml(s.name)}</h4>
               </div>
               <div class="tr-sess-btns">
                 <button type="button" class="tr-mini-btn is-save" data-action="training:loadSession:${s.id}"><span>Cargar</span></button>
                 <button type="button" class="tr-mini-btn" data-action="training:dupSession:${s.id}"><span>Duplicar</span></button>
-                <button type="button" class="tr-mini-btn ${s.completed ? 'is-starred' : ''}" data-action="training:completeSession:${s.id}"><span>${s.completed ? '✓ Hecha' : 'Marcar hecha'}</span></button>
+                <button type="button" class="tr-mini-btn ${s.completed ? 'is-starred' : ''}" data-action="training:completeSession:${s.id}"><span>${s.completed ? '✓ Hecha' : 'Hecha'}</span></button>
                 <button type="button" class="tr-mini-btn is-danger" data-action="training:delSession:${s.id}"><span>Borrar</span></button>
               </div>
             </article>
           `;
         })
         .join('')
-    : `<p class="muted-xs" style="padding:10px;">Sin sesiones guardadas en este periodo. Pon fecha y nombre arriba y pulsa <strong>Guardar sesión</strong>.</p>`;
+    : `<p class="muted-xs" style="padding:8px 2px;">Sin sesiones guardadas en este periodo.</p>`;
 
   const historyHtml = weeklyHistory.weeks.length
     ? weeklyHistory.weeks
@@ -506,28 +522,33 @@ function renderPlannerTab(data) {
           const codes = wk.drillIds
             .map((did) => TRAINING_DRILLS.find((d) => d.id === did))
             .filter(Boolean)
-            .map((d) => `<span class="tr-hist-chip">${escapeHtml(d.code)} ${escapeHtml(d.title.slice(0, 24))}</span>`)
+            .map((d) => `<span class="tr-hist-chip">${escapeHtml(d.code)}</span>`)
             .join('');
           return `
             <div class="tr-hist-week">
               <div class="tr-hist-head">
-                <strong>Semana ${escapeHtml(wk.weekKey)}${wk.isCurrentWeek ? ' (Actual)' : ''}</strong>
-                <span>${wk.sessions.length} sesión${wk.sessions.length === 1 ? '' : 'es'} · ${wk.drillIds.length} ejercicios</span>
+                <strong>Semana ${escapeHtml(wk.weekKey)}${wk.isCurrentWeek ? ' · Actual' : ''}</strong>
+                <span>${wk.sessions.length} ses.</span>
               </div>
-              <div class="tr-hist-chips">${codes || '<span class="muted-xs">Solo transiciones</span>'}</div>
+              <div class="tr-hist-chips">${codes || '<span class="muted-xs">—</span>'}</div>
             </div>
           `;
         })
         .join('')
-    : '<p class="muted-xs">Cuando guardes tus sesiones semanales verás aquí qué ejercicios ya entrenaste cada semana para no repetirlos.</p>';
+    : '<p class="muted-xs">Al guardar sesiones verás aquí lo entrenado cada semana.</p>';
 
   return `
     <div class="tr-body tr-planner-body">
       <section class="tr-panel-card">
-        <h3>Sesión actual (${sessionCount} bloques · ${sessionMin} min)</h3>
+        <h3>Plantillas 75 min</h3>
+        ${templatesHtml}
+      </section>
+
+      <section class="tr-panel-card">
+        <h3>Guardar sesión (${sessionMin} min)</h3>
         <div class="tr-meta-grid">
           <label class="tr-field">
-            <span>Nombre de la sesión</span>
+            <span>Nombre</span>
             <input type="text" data-training-session-name value="${escapeHtml(sessionName)}" maxlength="80" placeholder="Ej.: Jueves 7 ene - Plan Mirasol" />
           </label>
           <label class="tr-field">
@@ -536,25 +557,24 @@ function renderPlannerTab(data) {
           </label>
         </div>
         <div class="tr-big-actions">
-          <button type="button" class="tr-big-btn is-primary" data-action="training:saveSession">${icon('check', 'hud-ico-xs')}<span>${activeSessionId ? 'Actualizar sesión' : 'Guardar sesión'}</span></button>
-          ${activeSessionId ? `<button type="button" class="tr-big-btn" data-action="training:saveSessionNew">${icon('plus', 'hud-ico-xs')}<span>Guardar como nueva</span></button>` : ''}
+          <button type="button" class="tr-big-btn is-primary" data-action="training:saveSession">${icon('check', 'hud-ico-xs')}<span>${activeSessionId ? 'Actualizar' : 'Guardar sesión'}</span></button>
+          ${activeSessionId ? `<button type="button" class="tr-big-btn" data-action="training:saveSessionNew">${icon('plus', 'hud-ico-xs')}<span>Nueva copia</span></button>` : ''}
         </div>
       </section>
 
-      <section class="tr-panel-card tr-export-card">
-        <h3>Exportar sesión (PNG, texto e imprimir)</h3>
-        <p class="muted-xs">Genera la ficha completa con fecha, nombre, ejercicios, material, transiciones de 5 min y tiempo total (sin tocar el export del partido).</p>
+      <section class="tr-panel-card">
+        <h3>Exportar e imprimir</h3>
         <div class="tr-big-actions">
-          <button type="button" class="tr-big-btn is-primary" data-action="training:exportPng">${icon('download', 'hud-ico-xs')}<span>Exportar sesión PNG</span></button>
-          <button type="button" class="tr-big-btn" data-action="training:exportText">${icon('copy', 'hud-ico-xs')}<span>Texto / Compartir</span></button>
-          <button type="button" class="tr-big-btn" data-action="training:printSession">${icon('present', 'hud-ico-xs')}<span>Imprimir ficha</span></button>
+          <button type="button" class="tr-big-btn is-primary" data-action="training:exportPng">${icon('download', 'hud-ico-xs')}<span>PNG</span></button>
+          <button type="button" class="tr-big-btn" data-action="training:exportText">${icon('copy', 'hud-ico-xs')}<span>Compartir texto</span></button>
+          <button type="button" class="tr-big-btn" data-action="training:printSession">${icon('present', 'hud-ico-xs')}<span>Imprimir</span></button>
         </div>
       </section>
 
       <section class="tr-panel-card">
         <div class="tr-panel-head">
-          <h3>Sesiones guardadas (${savedSessions.length})</h3>
-          <div class="tr-scope-pills" role="group" aria-label="Filtrar sesiones por periodo">
+          <h3>Sesiones guardadas</h3>
+          <div class="tr-scope-pills" role="group" aria-label="Periodo">
             <button type="button" class="tr-cfg-chip ${historyScope === 'week' ? 'is-active' : ''}" data-action="training:scope:week">Semana</button>
             <button type="button" class="tr-cfg-chip ${historyScope === 'month' ? 'is-active' : ''}" data-action="training:scope:month">Mes</button>
             <button type="button" class="tr-cfg-chip ${historyScope === 'all' ? 'is-active' : ''}" data-action="training:scope:all">Todas</button>
@@ -564,7 +584,7 @@ function renderPlannerTab(data) {
       </section>
 
       <section class="tr-panel-card">
-        <h3>Historial semanal (evitar repetir ejercicios)</h3>
+        <h3>Historial semanal</h3>
         <div class="tr-hist-list">${historyHtml}</div>
       </section>
     </div>
@@ -572,7 +592,7 @@ function renderPlannerTab(data) {
 }
 
 function renderAttendanceTab(data) {
-  const { players, attendance, presentCount, allNotes, selected, sessionDate, sessionName } = data;
+  const { players, attendance, presentCount, allNotes, selected } = data;
 
   const attButtons = players
     .map((p) => {
@@ -597,7 +617,7 @@ function renderAttendanceTab(data) {
     .join('');
 
   const drillOpts = [
-    `<option value="">Nota general de sesión</option>`,
+    `<option value="">Nota general</option>`,
     ...TRAINING_DRILLS.map(
       (d) => `<option value="${d.id}" ${d.id === selected.id ? 'selected' : ''}>${escapeHtml(d.code)} — ${escapeHtml(d.title)}</option>`
     ),
@@ -616,13 +636,13 @@ function renderAttendanceTab(data) {
           </li>
         `)
         .join('')
-    : '<p class="muted-xs">Todavía no hay notas guardadas. Las notas que guardes aquí se verán también en la ficha de cada jugador.</p>';
+    : '<p class="muted-xs">Sin notas aún. Las notas aparecen también en la ficha de cada jugador.</p>';
 
   return `
     <div class="tr-body tr-planner-body">
       <section class="tr-panel-card">
         <div class="tr-panel-head">
-          <h3>Asistencia (${presentCount}/${players.length} presentes) · ${escapeHtml(sessionName || formatShortDateEs(sessionDate))}</h3>
+          <h3>Asistencia (${presentCount}/${players.length})</h3>
           <div class="tr-scope-pills">
             <button type="button" class="tr-cfg-chip" data-action="training:attendAll:1">Todos</button>
             <button type="button" class="tr-cfg-chip" data-action="training:attendAll:0">Ninguno</button>
@@ -632,8 +652,7 @@ function renderAttendanceTab(data) {
       </section>
 
       <section class="tr-panel-card">
-        <h3>Nota rápida por jugador y ejercicio</h3>
-        <p class="muted-xs">Se guarda en local y aparece también en la ficha del jugador dentro de <strong>Jugadores</strong>.</p>
+        <h3>Nota por jugador</h3>
         <form class="tr-note-form" data-training-note-form>
           <div class="tr-meta-grid">
             <label class="tr-field">
@@ -646,8 +665,8 @@ function renderAttendanceTab(data) {
             </label>
           </div>
           <div class="tr-qn-row" style="margin-top:6px;">
-            <input type="text" name="text" maxlength="220" placeholder="Ej.: Enzo flojo en el 1 vs 1 / Akon muy bien por alto" required />
-            <button type="submit" class="tr-big-btn is-primary">${icon('check', 'hud-ico-xs')}<span>Guardar nota</span></button>
+            <input type="text" name="text" maxlength="220" placeholder="Ej.: Akon muy bien por alto" required />
+            <button type="submit" class="tr-big-btn is-primary">${icon('check', 'hud-ico-xs')}<span>Guardar</span></button>
           </div>
         </form>
         <ul class="tr-notes-list">${notesHtml}</ul>
@@ -668,20 +687,11 @@ export function renderTrainingModal(container, store) {
   const {
     plannerTab,
     selected,
-    sessionCount,
     sessionMin,
-    sessionName,
-    sessionDate,
-    series,
-    workSec,
-    restSec,
     voiceEnabled,
-    presentCount,
-    players,
-    savedSessions,
   } = data;
   const { match } = store.state;
-  const approxMin = Math.round((series * workSec + Math.max(0, series - 1) * restSec) / 60);
+  const shortTitle = `Sesión ${sessionMin || 75}'`;
 
   const tabBody =
     plannerTab === 'planner'
@@ -693,51 +703,49 @@ export function renderTrainingModal(container, store) {
   container.hidden = false;
   container.innerHTML = `
     <div class="tr-backdrop" data-action="training:close"></div>
-    <section class="tr-sheet" role="dialog" aria-modal="true" aria-label="Modo Entrenamiento F7">
-      <header class="tr-head">
-        <div class="tr-head-info">
-          <span class="tr-kicker">MODO ENTRENAMIENTO · 1 H 15 MIN · SIN TOCAR ACTAS</span>
-          <strong>${escapeHtml(sessionName || `Sesión ${formatShortDateEs(sessionDate)}`)} ${sessionCount ? `· ${sessionCount} bloques (~${sessionMin} min)` : ''}</strong>
-        </div>
-        <div class="tr-head-right">
-          <label class="tr-voice-toggle" title="Activar o silenciar indicaciones por voz en entrenamiento">
-            <input type="checkbox" data-training-voice-toggle ${voiceEnabled ? 'checked' : ''} />
-            <span>Indicaciones por voz</span>
+    <section class="tr-sheet is-clean" role="dialog" aria-modal="true" aria-label="Modo Entrenamiento">
+      <header class="tr-head is-single-row">
+        <button type="button" class="tr-back-btn" data-action="launch:open" aria-label="Volver a modos">
+          <span>← Modos</span>
+        </button>
+
+        <h1 class="tr-head-title">${escapeHtml(shortTitle)}</h1>
+
+        <div class="tr-head-actions">
+          <label class="tr-voice-icon-toggle ${voiceEnabled ? 'is-on' : 'is-off'}" title="${voiceEnabled ? 'Indicaciones por voz activadas' : 'Indicaciones por voz silenciadas'}">
+            <input type="checkbox" class="tr-sr-input" data-training-voice-toggle ${voiceEnabled ? 'checked' : ''} aria-label="Indicaciones por voz" />
+            ${icon(voiceEnabled ? 'volume' : 'volumeMute', 'hud-ico-sm')}
           </label>
-          <button type="button" class="tr-switch-btn" data-action="training:exportPng" title="Exportar ficha de sesión en PNG">
-            ${icon('download', 'hud-ico-2xs')}<span>Exportar</span>
-          </button>
-          <button type="button" class="tr-switch-btn" data-action="launch:open" title="Cambiar entre Modo Partido y Modo Entrenamiento">
-            ${icon('swap', 'hud-ico-2xs')}<span>Modos</span>
-          </button>
-          <button type="button" class="icon-btn-sm" data-action="training:close" aria-label="Cerrar entrenamiento" title="Cerrar (Esc)">
-            ${icon('close', 'hud-ico-sm')}
-          </button>
+
+          <details class="tr-more-menu">
+            <summary class="tr-icon-btn" aria-label="Más opciones" title="Más opciones">⋯</summary>
+            <div class="tr-more-popover" role="menu">
+              <button type="button" class="tr-more-item" role="menuitem" data-action="training:exportPng">${icon('download', 'hud-ico-xs')}<span>Exportar PNG</span></button>
+              <button type="button" class="tr-more-item" role="menuitem" data-action="training:exportText">${icon('copy', 'hud-ico-xs')}<span>Compartir texto</span></button>
+              <button type="button" class="tr-more-item" role="menuitem" data-action="training:printSession">${icon('present', 'hud-ico-xs')}<span>Imprimir ficha</span></button>
+              <button type="button" class="tr-more-item" role="menuitem" data-action="training:openConfig">${icon('gear', 'hud-ico-xs')}<span>Ajustes</span></button>
+              <div class="tr-more-note">Sin tocar actas oficiales</div>
+            </div>
+          </details>
         </div>
       </header>
 
-      <nav class="tr-main-tabs" role="tablist" aria-label="Secciones de entrenamiento">
-        <button type="button" role="tab" aria-selected="${plannerTab === 'drills'}" class="tr-main-tab ${plannerTab === 'drills' ? 'is-active' : ''}" data-action="training:tab:drills">
-          ${icon('cone', 'hud-ico-xs')}<span>Ejercicios (${TRAINING_DRILLS.length})</span>
-        </button>
-        <button type="button" role="tab" aria-selected="${plannerTab === 'planner'}" class="tr-main-tab ${plannerTab === 'planner' ? 'is-active' : ''}" data-action="training:tab:planner">
-          ${icon('layers', 'hud-ico-xs')}<span>Planificador semanal (${savedSessions.length})</span>
-        </button>
-        <button type="button" role="tab" aria-selected="${plannerTab === 'attendance'}" class="tr-main-tab ${plannerTab === 'attendance' ? 'is-active' : ''}" data-action="training:tab:attendance">
-          ${icon('squad', 'hud-ico-xs')}<span>Asistencia y notas (${presentCount}/${players.length})</span>
-        </button>
+      <nav class="tr-main-tabs is-clean" role="tablist" aria-label="Secciones de entrenamiento">
+        <button type="button" role="tab" aria-selected="${plannerTab === 'drills'}" class="tr-main-tab ${plannerTab === 'drills' ? 'is-active' : ''}" data-action="training:tab:drills">Ejercicios</button>
+        <button type="button" role="tab" aria-selected="${plannerTab === 'planner'}" class="tr-main-tab ${plannerTab === 'planner' ? 'is-active' : ''}" data-action="training:tab:planner">Plan</button>
+        <button type="button" role="tab" aria-selected="${plannerTab === 'attendance'}" class="tr-main-tab ${plannerTab === 'attendance' ? 'is-active' : ''}" data-action="training:tab:attendance">Asistencia</button>
       </nav>
 
       ${tabBody}
 
-      <footer class="tr-foot">
+      <footer class="tr-foot is-two-actions">
         ${
           data.isActiveOnPitch
-            ? `<button type="button" class="tr-foot-btn is-exit" data-action="training:exit">${icon('exit', 'hud-ico-xs')}<span>Volver al partido</span></button>`
+            ? `<button type="button" class="tr-foot-btn is-exit" data-action="training:exit"><span>Volver al partido</span></button>`
             : `<button type="button" class="tr-foot-btn" data-action="training:close"><span>Ir a Partido</span></button>`
         }
         <button type="button" class="tr-foot-btn is-go" data-action="training:start:${selected.id}">
-          ${icon('play', 'hud-ico-xs')}<span>Cargar en campo (pausado) · ${series}×${formatTrainingClock(workSec)} (~${approxMin}m)</span>
+          ${icon('play', 'hud-ico-xs')}<span>Cargar en campo</span>
         </button>
       </footer>
     </section>

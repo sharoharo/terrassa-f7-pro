@@ -2199,6 +2199,11 @@ document.addEventListener('click', async (e) => {
     toast(on ? 'Indicaciones por voz: activadas' : 'Indicaciones por voz: silenciadas', { durationMs: 1800 });
     return;
   }
+  if (act === 'training:openConfig') {
+    store.closeTrainingModal();
+    store.setMode('config');
+    return;
+  }
   if (act === 'training:saveSession' || act === 'training:saveSessionNew') {
     const saved = store.saveCurrentTrainingSession({ asNew: act === 'training:saveSessionNew' });
     toast(`Sesión guardada: ${saved.name} (${saved.date})`, { durationMs: 2400 });

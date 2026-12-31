@@ -164,15 +164,19 @@ test('v2.30: plantillas 75m, generador, modal de entreno con botón Modos y píl
   assert.equal(generated.length, 7);
   assert.deepEqual(store.state.ui.trainingSessionIds, generated);
 
-  // Renderizar modal de entrenamiento
+  // Renderizar modal de entrenamiento (Ejercicios + pestaña Plan para plantillas 75m y generador)
   store.openTrainingModal();
   const modalEl = fakeContainer();
   renderTrainingModal(modalEl, store);
   assert.equal(modalEl.hidden, false);
   assert.ok(modalEl.innerHTML.includes('data-action="launch:open"'));
+  assert.ok(modalEl.innerHTML.includes('is-transition'));
+
+  store.setTrainingPlannerTab('planner');
+  renderTrainingModal(modalEl, store);
   assert.ok(modalEl.innerHTML.includes('data-action="training:generate75"'));
   assert.ok(modalEl.innerHTML.includes(`data-action="training:applyTemplate:${tpl2.id}"`));
-  assert.ok(modalEl.innerHTML.includes('is-transition'));
+  store.setTrainingPlannerTab('drills');
 
   // Cargar una transición de 5 min en el campo y verificar píldora teal
   const trId = generated[1];
@@ -188,29 +192,34 @@ test('v2.30: plantillas 75m, generador, modal de entreno con botón Modos y píl
   if (store.persistTimer) clearTimeout(store.persistTimer);
 });
 
-test('v2.30: selector inicial Modo Partido / Entrenamiento, preferencia persistente, anti-interrupción en vivo y caché sw.js v2.30', async () => {
+test('v2.30 / UI limpia: pantalla de inicio minimalista (TERRASSA FC S12C + 2 botones), preferencia en Ajustes, anti-interrupción en vivo y sw.js', async () => {
   const storage = createMemoryStorage();
   const store = new SidelineStore(storage);
   await store.hydrate();
 
-  // Al abrir con reloj parado y preferencia ON -> se abre selector
+  // Al abrir con reloj parado y preferencia ON -> se abre selector limpio
   assert.equal(store.maybeOpenLaunchPickerOnStartup(), true);
   assert.equal(store.state.ui.launchPickerOpen, true);
 
   const pickerEl = fakeContainer();
   renderLaunchPickerModal(pickerEl, store);
   assert.equal(pickerEl.hidden, false);
-  assert.ok(pickerEl.innerHTML.includes('data-action="launch:match"'));
+  assert.ok(pickerEl.innerHTML.includes('TERRASSA FC S12C'));
   assert.ok(pickerEl.innerHTML.includes('data-action="launch:training"'));
-  assert.ok(pickerEl.innerHTML.includes('data-action="launch:locker"'));
-  assert.ok(pickerEl.innerHTML.includes('data-action="launch:callup"'));
-  assert.ok(pickerEl.innerHTML.includes('data-launch-pref-toggle'));
+  assert.ok(pickerEl.innerHTML.includes('data-action="launch:match"'));
+  // Sin botones secundarios ni checkbox ni subtítulos ruidosos en la pantalla de inicio
+  assert.equal(pickerEl.innerHTML.includes('data-action="launch:locker"'), false);
+  assert.equal(pickerEl.innerHTML.includes('data-action="launch:callup"'), false);
+  assert.equal(pickerEl.innerHTML.includes('data-launch-pref-toggle'), false);
+  assert.equal(pickerEl.innerHTML.includes('lp-live-pill'), false);
 
-  // Si hay progreso de partido, refleja el marcador y parte actual
+  // Si hay progreso de partido, muestra únicamente indicador mínimo dentro del botón Partido
   store.state.match.clock.elapsedSec = 185;
   const lpData = buildLaunchPickerData(store);
   assert.equal(lpData.hasMatchProgress, true);
   assert.ok(lpData.matchSummary.includes('Continuar partido'));
+  renderLaunchPickerModal(pickerEl, store);
+  assert.ok(pickerEl.innerHTML.includes('lp-live-pill'));
 
   // Anti-interrupción: si el reloj está corriendo, NO abre el selector
   store.closeLaunchPicker();
@@ -219,7 +228,7 @@ test('v2.30: selector inicial Modo Partido / Entrenamiento, preferencia persiste
   assert.equal(store.state.ui.launchPickerOpen, false);
   store.state.match.clock.running = false;
 
-  // Preferencia en Ajustes (configView) y persistencia en IndexedDB meta
+  // Preferencia sigue disponible en Ajustes (configView) y persiste en IndexedDB meta
   store.setMode('config');
   const cfgEl = fakeContainer();
   renderConfigView(cfgEl, store);
@@ -245,13 +254,22 @@ test('v2.30: selector inicial Modo Partido / Entrenamiento, preferencia persiste
   if (store2.persistTimer) clearTimeout(store2.persistTimer);
 });
 
-test('v3.1 (1, 4, 5, 9): botón directo Entreno en barra superior, cronómetro en pausa con Empezar/Pausar serie y ENTRENO, voz persistente y dificultad/variantes en los 46 ejercicios', async () => {
+test('v3.1 (1, 4, 5, 9) + UI portrait 3-5-2: botón directo Entreno, cronómetro bajo control, 1 único toggle de voz, tarjetas 1 columna, notas sin rotar 180° y 46 adaptaciones', async () => {
   const { renderTopBar } = await import('../src/hud/topBar.js');
+  const { renderPartNotes } = await import('../src/modes/partNotes.js');
   const { DRILL_ADAPTATIONS, getDrillAdaptation } = await import('../src/engines/trainingEngine.js');
 
   const storage = createMemoryStorage();
   const store = new SidelineStore(storage);
   await store.hydrate();
+
+  // Notas del entrenador SIEMPRE orientadas para lectura directa (nunca rotadas 180°)
+  store.setNotesOpen(true);
+  const notesEl = fakeContainer();
+  renderPartNotes(notesEl, store);
+  assert.ok(notesEl.innerHTML.includes('notes-card'));
+  assert.equal(notesEl.innerHTML.includes('is-rotated-180'), false);
+  store.setNotesOpen(false);
 
   // 1) Botón directo Entreno siempre visible en topBar junto al marcador/reloj
   const topEl = fakeContainer();
@@ -282,12 +300,21 @@ test('v3.1 (1, 4, 5, 9): botón directo Entreno en barra superior, cronómetro e
   renderTrainingTimerPill(pillTrs, store);
   assert.ok(pillTrs.innerHTML.includes('ENTRENO · 5M TRANSICIÓN'));
 
-  // 5) Interruptor «Indicaciones por voz» siempre visible en planificador y detalle, persiste en IndexedDB sin tocar voice.mode del partido
+  // 5) Cabecera 1 fila con 1 ÚNICO toggle de voz persistente, menú ⋯, 3 pestañas sin contadores y sin banner amarillo
   store.openTrainingModal('drill_pre_n5');
   const modalEl = fakeContainer();
   renderTrainingModal(modalEl, store);
   const voiceTogglesCount = (modalEl.innerHTML.match(/data-training-voice-toggle/g) || []).length;
-  assert.ok(voiceTogglesCount >= 2, 'Interruptor de indicaciones por voz debe estar visible en planificador y en detalle del ejercicio');
+  assert.equal(voiceTogglesCount, 1, 'Debe haber exactamente 1 toggle de voz (sin duplicados)');
+  assert.ok(modalEl.innerHTML.includes('← Modos'));
+  assert.ok(modalEl.innerHTML.includes('tr-more-menu'));
+  assert.ok(modalEl.innerHTML.includes('>Ejercicios<'));
+  assert.ok(modalEl.innerHTML.includes('>Plan<'));
+  assert.ok(modalEl.innerHTML.includes('>Asistencia<'));
+  assert.equal(modalEl.innerHTML.includes('tr-rec-banner'), false, 'Sin banner amarillo grande de recomendación');
+  assert.ok(modalEl.innerHTML.includes('tr-drill-list'), 'Lista de ejercicios en 1 columna');
+  assert.ok(modalEl.innerHTML.includes('Ir a Partido') || modalEl.innerHTML.includes('Volver al partido'));
+  assert.ok(modalEl.innerHTML.includes('Cargar en campo'));
 
   const prevMatchVoiceMode = store.state.voice.mode;
   store.setTrainingVoiceEnabled(false);

@@ -1,7 +1,9 @@
 /**
- * z-48: Selector inicial de modo (Modo Partido vs Modo Entrenamiento 75 min) — Terrassa F7 Pro v2.30.
- * Se muestra al abrir la app en 100dvh (salvo si el reloj de un partido en curso está corriendo
- * o si el entrenador desactiva «Mostrar selector al abrir» en Ajustes).
+ * z-48: Pantalla de inicio limpia (Entrenamiento / Partido) — Terrassa F7 Pro.
+ * Diseño minimalista para móvil en vertical (portrait) al sol:
+ *   - Cabecera discreta: TERRASSA FC S12C
+ *   - 2 botones grandes: Entrenamiento y Partido (con indicador mínimo si hay partido en curso)
+ *   - Sin subtítulos, sin contadores, sin checkbox (sigue en Ajustes) y sin botones secundarios.
  */
 
 import { APP_VERSION } from '../data/defaults.js';
@@ -39,6 +41,7 @@ export function buildLaunchPickerData(store) {
     scoreTeam: score.team,
     scoreRival: score.rival,
     hasMatchProgress,
+    liveBadge: hasMatchProgress ? `P${period} · ${score.team}–${score.rival}` : '',
     matchSummary: hasMatchProgress
       ? `Continuar partido · P${period}/${periodCount} · ${score.team}–${score.rival}`
       : `${periodCount} partes · Pizarra en vivo, cambios y charla`,
@@ -67,52 +70,27 @@ export function renderLaunchPickerModal(container, store) {
   container.hidden = false;
   container.innerHTML = `
     <div class="lp-backdrop"></div>
-    <section class="lp-sheet" role="dialog" aria-modal="true" aria-label="Elegir modo de trabajo">
-      <header class="lp-head">
-        <span class="lp-club-badge" style="--club:${escapeHtml(d.homeColor)}">TERRASSA FC S12C · ${escapeHtml(d.version)}</span>
-        <h1>¿Qué toca hoy, míster?</h1>
-        <p class="lp-sub">Elige tu modo en 1 toque. Podrás cambiar entre ambos en cualquier momento.</p>
+    <section class="lp-sheet is-clean" role="dialog" aria-modal="true" aria-label="Elegir modo">
+      <header class="lp-head is-clean">
+        <span class="lp-club-title" style="--club:${escapeHtml(d.homeColor)}">TERRASSA FC S12C</span>
       </header>
 
-      <div class="lp-cards">
-        <button type="button" class="lp-card is-match" data-action="launch:match">
-          <div class="lp-card-ico is-match">${icon('ball', 'hud-ico')}</div>
-          <div class="lp-card-body">
-            <span class="lp-card-kicker">${d.hasMatchProgress ? 'PARTIDO EN CURSO' : 'DÍA DE PARTIDO'}</span>
-            <strong>Modo Partido</strong>
-            <span class="lp-card-desc">${escapeHtml(d.matchSummary)}</span>
-            <span class="lp-card-meta">${escapeHtml(d.homeName)} vs ${escapeHtml(d.rivalName)}</span>
-          </div>
-          <span class="lp-card-go">${icon('next', 'hud-ico-sm')}</span>
+      <div class="lp-cards is-clean">
+        <button type="button" class="lp-btn is-training" data-action="launch:training">
+          <span class="lp-btn-ico is-training">${icon('cone', 'hud-ico')}</span>
+          <span class="lp-btn-label">Entrenamiento</span>
+          <span class="lp-btn-go">${icon('next', 'hud-ico-sm')}</span>
         </button>
 
-        <button type="button" class="lp-card is-training" data-action="launch:training">
-          <div class="lp-card-ico is-training">${icon('cone', 'hud-ico')}</div>
-          <div class="lp-card-body">
-            <span class="lp-card-kicker">SESIÓN 1 H 15 MIN · ${d.totalDrills} EJERCICIOS</span>
-            <strong>Modo Entrenamiento</strong>
-            <span class="lp-card-desc">${escapeHtml(d.trainingSummary)}</span>
-            <span class="lp-card-meta">Bloques 12–15 min + transiciones 5 min (agua y F/H/V)</span>
-          </div>
-          <span class="lp-card-go">${icon('next', 'hud-ico-sm')}</span>
+        <button type="button" class="lp-btn is-match" data-action="launch:match">
+          <span class="lp-btn-ico is-match">${icon('ball', 'hud-ico')}</span>
+          <span class="lp-btn-main">
+            <span class="lp-btn-label">Partido</span>
+            ${d.hasMatchProgress ? `<span class="lp-live-pill" aria-label="Partido en curso">${escapeHtml(d.liveBadge)}</span>` : ''}
+          </span>
+          <span class="lp-btn-go">${icon('next', 'hud-ico-sm')}</span>
         </button>
       </div>
-
-      <div class="lp-quick-row">
-        <button type="button" class="lp-quick-btn" data-action="launch:locker">
-          ${icon('present', 'hud-ico-xs')}<span>Charla de vestuario</span>
-        </button>
-        <button type="button" class="lp-quick-btn" data-action="launch:callup">
-          ${icon('squad', 'hud-ico-xs')}<span>Convocatoria rápida</span>
-        </button>
-      </div>
-
-      <footer class="lp-foot">
-        <label class="lp-pref-toggle">
-          <input type="checkbox" data-launch-pref-toggle ${d.showOnLaunch ? 'checked' : ''} />
-          <span>Mostrar esta pantalla al abrir la app</span>
-        </label>
-      </footer>
     </section>
   `;
 }

@@ -101,7 +101,7 @@ test('v2.29: cargar ejercicio en pizarra coloca conos/zonas/jugadores reales y s
   const modalEl = fakeContainer();
   renderTrainingModal(modalEl, store);
   assert.equal(modalEl.hidden, false);
-  assert.ok(modalEl.innerHTML.includes('MODO ENTRENAMIENTO'));
+  assert.ok(modalEl.innerHTML.includes('Modo Entrenamiento'));
   assert.ok(modalEl.innerHTML.includes('Salida de balón 4+P vs 3'));
   assert.ok(modalEl.innerHTML.includes('data-action="training:start:drill_sal_4v3"'));
 
