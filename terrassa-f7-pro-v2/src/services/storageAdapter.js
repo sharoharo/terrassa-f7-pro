@@ -1,25 +1,28 @@
 /**
  * Adaptador de persistencia Local-First sobre IndexedDB (con respaldo en localStorage).
- * DB v2 con stores separados:
+ * DB v3 con stores separados:
  *   - matches:         partidos
  *   - players:         plantilla persistente (NO se borra al resetear partidos)
  *   - matchTelemetry:  telemetría táctica y de voz por partido
  *   - playbook:        biblioteca conceptual de jugadas
- *   - meta:            metadatos (activeMatchId, audioPrefs, etc.)
+ *   - training:        estado, sesiones, asistencia, notas y pizarra de entrenamiento (100% aislado de partidos)
+ *   - meta:            metadatos generales (activeMatchId, audioPrefs, uxPrefs, etc.)
  *
  * Todas las entidades llevan `id` (UUID), `team_id` y `updated_at` para futura
  * sincronización con Supabase (Auth + RLS + JSONB).
  */
 
 const DB_NAME = 'terrassa_f7_pro_v2_db';
-const DB_VERSION = 2;
+const DB_VERSION = 3;
 const STORE_MATCHES = 'matches';
 const STORE_PLAYERS = 'players';
 const STORE_TELEMETRY = 'matchTelemetry';
 const STORE_PLAYBOOK = 'playbook';
+const STORE_TRAINING = 'training';
 const STORE_META = 'meta';
 
 const FALLBACK_KEY = 'terrassa_f7_pro_v2_idb_fallback';
+const FALLBACK_TRAINING_KEY = 'terrassa_f7_pro_v2_training_fallback';
 
 function openDatabase() {
   return new Promise((resolve, reject) => {
@@ -41,6 +44,9 @@ function openDatabase() {
       }
       if (!db.objectStoreNames.contains(STORE_PLAYBOOK)) {
         db.createObjectStore(STORE_PLAYBOOK, { keyPath: 'id' });
+      }
+      if (!db.objectStoreNames.contains(STORE_TRAINING)) {
+        db.createObjectStore(STORE_TRAINING, { keyPath: 'key' });
       }
       if (!db.objectStoreNames.contains(STORE_META)) {
         db.createObjectStore(STORE_META, { keyPath: 'key' });
@@ -80,6 +86,24 @@ function readFallback() {
 function writeFallback(data) {
   try {
     localStorage.setItem(FALLBACK_KEY, JSON.stringify(data));
+  } catch {
+    // Ignore quota limits
+  }
+}
+
+function readTrainingFallback() {
+  try {
+    const raw = localStorage.getItem(FALLBACK_TRAINING_KEY);
+    const parsed = raw ? JSON.parse(raw) : {};
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeTrainingFallback(data) {
+  try {
+    localStorage.setItem(FALLBACK_TRAINING_KEY, JSON.stringify(data || {}));
   } catch {
     // Ignore quota limits
   }
@@ -278,6 +302,49 @@ export class StorageAdapter {
     return Object.values(readFallback().playbook || {});
   }
 
+  // ---- Training Store (100% isolated from matches / matchTelemetry) ----
+  async setTrainingItem(key, value) {
+    if (!key) return;
+    const updated_at = new Date().toISOString();
+    if (this.db && this.db.objectStoreNames.contains(STORE_TRAINING)) {
+      await txPromise(this.db, STORE_TRAINING, 'readwrite', (s) => s.put({ key, value, updated_at }));
+    } else {
+      const fb = readTrainingFallback();
+      fb[key] = value;
+      writeTrainingFallback(fb);
+    }
+  }
+
+  async getTrainingItem(key) {
+    if (!key) return null;
+    if (this.db && this.db.objectStoreNames.contains(STORE_TRAINING)) {
+      const row = await txPromise(this.db, STORE_TRAINING, 'readonly', (s) => s.get(key));
+      return row ? row.value : null;
+    }
+    const fb = readTrainingFallback();
+    return Object.prototype.hasOwnProperty.call(fb, key) ? fb[key] : null;
+  }
+
+  async loadAllTraining() {
+    if (this.db && this.db.objectStoreNames.contains(STORE_TRAINING)) {
+      const rows = (await txPromise(this.db, STORE_TRAINING, 'readonly', (s) => s.getAll())) || [];
+      const out = {};
+      rows.forEach((r) => {
+        if (r?.key) out[r.key] = r.value;
+      });
+      return out;
+    }
+    return readTrainingFallback();
+  }
+
+  async clearTraining() {
+    if (this.db && this.db.objectStoreNames.contains(STORE_TRAINING)) {
+      await txPromise(this.db, STORE_TRAINING, 'readwrite', (s) => s.clear());
+    } else {
+      try { localStorage.removeItem(FALLBACK_TRAINING_KEY); } catch { /* noop */ }
+    }
+  }
+
   // ---- Meta ----
   async setMeta(key, value) {
     if (this.db) {
@@ -304,18 +371,17 @@ export class StorageAdapter {
 
   async clearAll() {
     if (this.db) {
-      const tx = this.db.transaction([STORE_MATCHES, STORE_PLAYERS, STORE_TELEMETRY, STORE_PLAYBOOK, STORE_META], 'readwrite');
-      tx.objectStore(STORE_MATCHES).clear();
-      tx.objectStore(STORE_PLAYERS).clear();
-      tx.objectStore(STORE_TELEMETRY).clear();
-      tx.objectStore(STORE_PLAYBOOK).clear();
-      tx.objectStore(STORE_META).clear();
+      const stores = [STORE_MATCHES, STORE_PLAYERS, STORE_TELEMETRY, STORE_PLAYBOOK, STORE_META];
+      if (this.db.objectStoreNames.contains(STORE_TRAINING)) stores.push(STORE_TRAINING);
+      const tx = this.db.transaction(stores, 'readwrite');
+      stores.forEach((name) => tx.objectStore(name).clear());
       await new Promise((resolve, reject) => {
         tx.oncomplete = () => resolve();
         tx.onerror = () => reject(tx.error);
       });
     } else {
       localStorage.removeItem(FALLBACK_KEY);
+      try { localStorage.removeItem(FALLBACK_TRAINING_KEY); } catch { /* noop */ }
     }
   }
 

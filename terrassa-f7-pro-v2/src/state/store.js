@@ -96,8 +96,22 @@ import {
 import { buildMatchArchiveReport, filterMatchHistory } from './slices/matchHistorySlice.js';
 
 export { formatDurationShort };
+export const APP_MODES = ['match', 'training'];
 export const MODES = ['part1', 'part2', 'part3', 'part4', 'config'];
 export const PART_IDS = ['part1', 'part2', 'part3', 'part4'];
+
+function createEmptyTrainingBoard() {
+  return {
+    id: 'training_board',
+    formationId: '3-3',
+    homeTokens: [],
+    awayTokens: [],
+    extraItems: [],
+    zones: [],
+    vectors: [],
+    ball: { x: 0.5, y: 0.5 },
+  };
+}
 
 function buildHomeTokens(startersMap, formationId = '3-3') {
   const form = FORMATIONS[formationId] || FORMATIONS['3-3'];
@@ -259,14 +273,21 @@ export class SidelineStore {
     this.undoStacks = {};
     this.redoStacks = {};
     this.persistTimer = null;
+    this.trainingPersistTimer = null;
 
     this.state = {
+      appMode: 'match', // 'match' | 'training' (strictly isolated HUD, clock, board & IndexedDB stores)
       mode: 'part1', // 'part1' | 'part2' | 'part3' | 'part4' | 'config'
       previousMode: 'part1',
       orientation: 'portrait',
       storageDriver: 'pending',
 
       match: createInitialMatchDoc(),
+      training: {
+        mode: 'training',
+        board: createEmptyTrainingBoard(),
+        speaking: false,
+      },
       playbook: createSeedPlaybook(),
       telemetry: [],
       matchHistory: [],
@@ -571,24 +592,24 @@ export class SidelineStore {
       await this.storage.savePlaybook(this.state.playbook);
     }
 
-    const savedTrainingSession = await this.storage.getMeta?.('trainingSessionIds');
+    const savedTrainingSession = await this._getTrainingStoreItem('trainingSessionIds');
     if (Array.isArray(savedTrainingSession)) {
       this.state.ui.trainingSessionIds = savedTrainingSession.filter((id) =>
         TRAINING_DRILLS.some((d) => d.id === id)
       );
     }
 
-    const savedTrainingVoice = await this.storage.getMeta?.('trainingVoiceEnabled');
+    const savedTrainingVoice = await this._getTrainingStoreItem('trainingVoiceEnabled');
     if (typeof savedTrainingVoice === 'boolean') {
       this.state.ui.trainingVoiceEnabled = savedTrainingVoice;
     }
 
-    const savedTrainingSessions = await this.storage.getMeta?.('trainingSavedSessions');
+    const savedTrainingSessions = await this._getTrainingStoreItem('trainingSavedSessions');
     if (Array.isArray(savedTrainingSessions)) {
       this.state.ui.trainingSavedSessions = savedTrainingSessions.filter((s) => s && s.id);
     }
 
-    const savedActiveSessionId = await this.storage.getMeta?.('trainingActiveSessionId');
+    const savedActiveSessionId = await this._getTrainingStoreItem('trainingActiveSessionId');
     if (savedActiveSessionId && this.state.ui.trainingSavedSessions.some((s) => s.id === savedActiveSessionId)) {
       const activeSess = this.state.ui.trainingSavedSessions.find((s) => s.id === savedActiveSessionId);
       this.state.ui.trainingActiveSessionId = activeSess.id;
@@ -599,12 +620,12 @@ export class SidelineStore {
       }
     }
 
-    const savedAttendance = await this.storage.getMeta?.('trainingAttendance');
+    const savedAttendance = await this._getTrainingStoreItem('trainingAttendance');
     if (savedAttendance && typeof savedAttendance === 'object' && !Object.keys(this.state.ui.trainingAttendance || {}).length) {
       this.state.ui.trainingAttendance = { ...savedAttendance };
     }
 
-    const savedTrainingNotes = await this.storage.getMeta?.('trainingPlayerNotes');
+    const savedTrainingNotes = await this._getTrainingStoreItem('trainingPlayerNotes');
     if (Array.isArray(savedTrainingNotes)) {
       this.state.ui.trainingPlayerNotes = savedTrainingNotes.filter((n) => n && n.id && n.text);
     }
@@ -622,8 +643,31 @@ export class SidelineStore {
     if (!PART_IDS.includes(this.state.previousMode)) {
       this.state.previousMode = startPart;
     }
+    this.state.appMode = 'match';
 
     this.notify('hydrate', false);
+  }
+
+  async _getTrainingStoreItem(key) {
+    if (typeof this.storage?.getTrainingItem === 'function') {
+      const val = await this.storage.getTrainingItem(key);
+      if (val !== null && val !== undefined) return val;
+      // Transparent one-time migration from legacy v2 meta keys into dedicated training store
+      const legacy = await this.storage.getMeta?.(key);
+      if (legacy !== null && legacy !== undefined) {
+        this.storage.setTrainingItem(key, legacy).catch?.(() => {});
+        return legacy;
+      }
+      return null;
+    }
+    return this.storage?.getMeta ? await this.storage.getMeta(key) : null;
+  }
+
+  _setTrainingStoreItem(key, value) {
+    if (typeof this.storage?.setTrainingItem === 'function') {
+      return this.storage.setTrainingItem(key, value).catch?.(() => {});
+    }
+    return this.storage?.setMeta?.(key, value)?.catch?.(() => {});
   }
 
   subscribe(fn) {
@@ -633,8 +677,12 @@ export class SidelineStore {
 
   notify(reason = 'update', shouldPersist = true) {
     if (shouldPersist) {
-      this.state.match.updated_at = nowIso();
-      this.schedulePersist();
+      if (this.isTrainingMode()) {
+        this.schedulePersistTraining();
+      } else {
+        this.state.match.updated_at = nowIso();
+        this.schedulePersist();
+      }
     }
     this.listeners.forEach((fn) => fn(this.state, reason));
   }
@@ -647,13 +695,106 @@ export class SidelineStore {
     }, 180);
   }
 
+  schedulePersistTraining() {
+    if (this.trainingPersistTimer) clearTimeout(this.trainingPersistTimer);
+    this.trainingPersistTimer = window.setTimeout(() => {
+      const snapshot = {
+        drillId: this.state.ui.trainingActive?.drillId || this.state.ui.trainingSelectedId || null,
+        board: deepClone(this.state.training.board),
+      };
+      this._setTrainingStoreItem('trainingBoardState', snapshot);
+      this.trainingPersistTimer = null;
+    }, 180);
+  }
+
   async persistNow() {
     if (this.persistTimer) {
       clearTimeout(this.persistTimer);
       this.persistTimer = null;
     }
+    if (this.trainingPersistTimer) {
+      clearTimeout(this.trainingPersistTimer);
+      this.trainingPersistTimer = null;
+    }
     await this.storage.saveMatch(this.state.match);
     await this.storage.savePlaybook(this.state.playbook);
+  }
+
+  // ---- Top-Level Mode Isolation ('match' | 'training') ----
+  getAppMode() {
+    return this.state.appMode === 'training' ? 'training' : 'match';
+  }
+
+  isTrainingMode() {
+    return this.getAppMode() === 'training';
+  }
+
+  isMatchMode() {
+    return this.getAppMode() === 'match';
+  }
+
+  setAppMode(nextMode, { openTrainingModal = false, keepTrainingActive = false } = {}) {
+    const target = nextMode === 'training' ? 'training' : 'match';
+    if (target === 'training') {
+      // Freeze match clock if it was running so training never alters match minutes
+      if (this.state.match.clock?.running) {
+        slicePauseClock(this.state.match, Date.now());
+      }
+      if (this.state.mode === 'config') {
+        this.state.mode = PART_IDS.includes(this.state.previousMode) ? this.state.previousMode : this.getDefaultPartMode();
+      }
+      this.state.appMode = 'training';
+      this.state.ui.activeDrawer = null;
+      this.state.ui.partsQuickOpen = false;
+      this.state.ui.partsOverviewOpen = false;
+      this.state.ui.lockerBriefingOpen = false;
+      this.state.ui.lockerPlayPlaying = false;
+      this.state.ui.notesOpen = false;
+      this.state.ui.explainMode = false;
+      this.state.ui.blueCardPrompt = null;
+      this.state.ui.benchSwapPlayerId = null;
+      this.state.ui.pitchSwapTokenId = null;
+      this.state.ui.subHoverPreview = null;
+      this.state.ui.activePlaybookId = null;
+      this.state.ui.editingPlayId = null;
+      this.state.ui.leftRailOpen = false;
+      this.state.ui.rightRailOpen = false;
+      this.state.ui.setupWizard = null;
+      this.state.ui.gestureGuideOpen = false;
+      this.state.ui.launchPickerOpen = false;
+      this.state.ui.selectedTokenId = null;
+      this.state.ui.selectedTokenTeam = null;
+      this.state.ui.selectedVectorId = null;
+      if (openTrainingModal) {
+        this.state.ui.trainingOpen = true;
+      }
+      this.notify('appMode', false);
+      return 'training';
+    }
+
+    // Switching to 'match': strictly stop training clock/overlays without altering match state
+    if (this.state.ui.trainingActive?.timer?.running) {
+      tickTrainingTimer(this.state.ui.trainingActive.timer, Date.now());
+      this.state.ui.trainingActive.timer.running = false;
+      this.state.ui.trainingActive.timer.lastTickAt = null;
+    }
+    this.state.appMode = 'match';
+    this.state.ui.trainingOpen = false;
+    if (!keepTrainingActive) {
+      this.state.ui.trainingActive = null;
+    }
+    this.state.training.speaking = false;
+    this.state.ui.launchPickerOpen = false;
+    this.state.ui.leftRailOpen = false;
+    this.state.ui.rightRailOpen = false;
+    this.state.ui.selectedTokenId = null;
+    this.state.ui.selectedTokenTeam = null;
+    this.state.ui.selectedVectorId = null;
+    if (this.state.tool.active === 'cone') {
+      this.state.tool.active = 'move';
+    }
+    this.notify('appMode', false);
+    return 'match';
   }
 
   // ---- Active Board Helpers ----
@@ -672,6 +813,7 @@ export class SidelineStore {
   }
 
   getActiveBoardKey() {
+    if (this.isTrainingMode()) return 'training';
     const maxP = this.getPeriodCount();
     const clampPart = (pid) => {
       const n = Math.max(1, Math.min(maxP, Number(String(pid).replace('part', '')) || 1));
@@ -683,11 +825,15 @@ export class SidelineStore {
   }
 
   getActiveBoard() {
+    if (this.isTrainingMode()) {
+      return this.state.training.board;
+    }
     const key = this.getActiveBoardKey();
     return this.state.match.parts?.[key] || this.state.match.parts?.part1 || this.state.match.tacticBoard;
   }
 
   getCurrentPart() {
+    if (this.isTrainingMode()) return null;
     const key = this.getActiveBoardKey();
     return this.state.match.parts?.[key] || this.state.match.parts?.part1 || null;
   }
@@ -889,9 +1035,16 @@ export class SidelineStore {
 
   // ---- Match-Part Navigation (vista operativa única + Ajustes) ----
   setMode(newMode) {
+    if (newMode === 'training' || newMode === 'match') {
+      this.setAppMode(newMode);
+      return;
+    }
     let targetMode = newMode === 'tactic' || newMode === 'slate' ? this.getDefaultPartMode() : newMode;
     if (!MODES.includes(targetMode)) return;
     if (PART_IDS.includes(targetMode)) {
+      if (this.isTrainingMode()) {
+        this.setAppMode('match');
+      }
       const pNum = Number(targetMode.replace('part', ''));
       const maxP = this.getPeriodCount();
       if (pNum > maxP) targetMode = `part${maxP}`;
@@ -962,6 +1115,15 @@ export class SidelineStore {
   }
 
   getRightRailAlertSummary() {
+    if (this.isTrainingMode()) {
+      return {
+        alertCount: 0,
+        hasCritical: false,
+        hasSuggestion: false,
+        criticalLabel: '',
+        automations: [],
+      };
+    }
     const automations = this.getActiveAutomations?.() || [];
     const warningsCount = this.getWarnings().length;
     const activePart = this.getCurrentPart();
@@ -1412,9 +1574,11 @@ export class SidelineStore {
     this.state.ui.selectedTokenId = null;
     this.state.ui.selectedVectorId = null;
     this.state.ui.benchSwapPlayerId = null;
-    this.state.ui.teamVisible = true;
-    this.state.ui.rivalVisible = false;
-    this.state.ui.rivalHidden = true;
+    if (!this.isTrainingMode()) {
+      this.state.ui.teamVisible = true;
+      this.state.ui.rivalVisible = false;
+      this.state.ui.rivalHidden = true;
+    }
     this.state.tool.active = 'move';
     this.notify('boardClear');
   }
@@ -1842,7 +2006,20 @@ export class SidelineStore {
     if (type === 'ball') {
       board.ball = { x, y };
     } else if (type === 'rival') {
-      board.awayTokens.push({ id: `riv_${uuidv4().slice(0, 6)}`, team: 'away', slot: 'R', name: '', x, y });
+      if (this.isTrainingMode()) {
+        board.awayTokens.push({
+          id: `tr_op_${uuidv4().slice(0, 6)}`,
+          team: 'practice',
+          slot: 'OP',
+          practiceRole: 'OP',
+          isPracticeOpposition: true,
+          name: '',
+          x,
+          y,
+        });
+      } else {
+        board.awayTokens.push({ id: `riv_${uuidv4().slice(0, 6)}`, team: 'away', slot: 'R', name: '', x, y });
+      }
     } else if (type === 'cone') {
       if (!board.extraItems) board.extraItems = [];
       board.extraItems.push({ id: `cone_${uuidv4().slice(0, 6)}`, type: 'cone', color: '#f97316', x, y });
@@ -1856,7 +2033,9 @@ export class SidelineStore {
     this.pushHistory();
     board.awayTokens = board.awayTokens.filter((t) => t.id !== tokenId);
     board.extraItems = (board.extraItems || []).filter((t) => t.id !== tokenId);
-    this.state.match.rival.threats = this.state.match.rival.threats.filter((th) => th.pieceId !== tokenId);
+    if (!this.isTrainingMode()) {
+      this.state.match.rival.threats = this.state.match.rival.threats.filter((th) => th.pieceId !== tokenId);
+    }
     if (this.state.ui.selectedTokenId === tokenId) this.state.ui.selectedTokenId = null;
     this.notify('itemDelete');
   }
@@ -4587,7 +4766,7 @@ export class SidelineStore {
     return { counts, events: [...list].reverse() };
   }
 
-  // ---- Modo Entrenamiento (Ejercicios F7 S12C + Cronómetro de series, aislado del partido oficial) ----
+  // ---- Modo Entrenamiento (Ejercicios F7 S12C + Cronómetro de series, 100% aislado del partido oficial) ----
   openTrainingModal(drillId = null) {
     if (this.state.mode === 'config') {
       this.state.mode = PART_IDS.includes(this.state.previousMode) ? this.state.previousMode : this.getDefaultPartMode();
@@ -4615,6 +4794,9 @@ export class SidelineStore {
   closeTrainingModal() {
     if (!this.state.ui.trainingOpen) return false;
     this.state.ui.trainingOpen = false;
+    if (!this.state.ui.trainingActive && this.isTrainingMode()) {
+      this.state.appMode = 'match';
+    }
     this.notify('training', false);
     return true;
   }
@@ -4662,7 +4844,7 @@ export class SidelineStore {
       this.state.ui.trainingSessionIds.push(drill.id);
       added = true;
     }
-    this.storage.setMeta?.('trainingSessionIds', [...this.state.ui.trainingSessionIds]).catch?.(() => {});
+    this._setTrainingStoreItem('trainingSessionIds', [...this.state.ui.trainingSessionIds]);
     this.notify('training', false);
     return added;
   }
@@ -4670,30 +4852,27 @@ export class SidelineStore {
   startTrainingDrillOnPitch(drillId = null, { autoStart = false } = {}) {
     const drill = getTrainingDrillById(drillId || this.state.ui.trainingSelectedId);
     if (!drill) return null;
+
+    // Freeze match clock if running, close match UI overlays, and switch strictly to 'training' mode
+    if (this.state.match.clock?.running) {
+      slicePauseClock(this.state.match, Date.now());
+    }
     if (this.state.mode === 'config') {
       this.state.mode = PART_IDS.includes(this.state.previousMode) ? this.state.previousMode : this.getDefaultPartMode();
     }
-    const board = this.getActiveBoard();
-    const prevActive = this.state.ui.trainingActive;
-    const backupBoard = prevActive?.backupBoard
-      ? prevActive.backupBoard
-      : {
-          mode: this.state.mode,
-          homeTokens: deepClone(board.homeTokens || []),
-          awayTokens: deepClone(board.awayTokens || []),
-          extraItems: deepClone(board.extraItems || []),
-          zones: deepClone(board.zones || []),
-          vectors: deepClone(board.vectors || []),
-          ball: board.ball ? deepClone(board.ball) : { x: 0.5, y: 0.5 },
-        };
 
     const resolved = resolveDrillToPlayers(drill, this.state.match.players || []);
-    board.homeTokens = resolved.homeTokens;
-    board.awayTokens = resolved.awayTokens;
-    board.extraItems = resolved.extraItems;
-    board.zones = resolved.zones;
-    board.vectors = resolved.vectors;
-    board.ball = resolved.ball;
+    const trBoard = this.state.training.board;
+    trBoard.homeTokens = resolved.homeTokens;
+    trBoard.awayTokens = resolved.awayTokens;
+    trBoard.extraItems = resolved.extraItems;
+    trBoard.zones = resolved.zones;
+    trBoard.vectors = resolved.vectors;
+    trBoard.ball = resolved.ball;
+
+    // Reset isolated training undo/redo stack (never affects match undo stacks)
+    this.undoStacks.training = [];
+    this.redoStacks.training = [];
 
     const series = drillId && drillId !== this.state.ui.trainingSelectedId
       ? drill.series
@@ -4705,6 +4884,8 @@ export class SidelineStore {
       ? drill.restSec
       : (this.state.ui.trainingRestSec ?? drill.restSec);
 
+    this.state.appMode = 'training';
+    this.state.training.speaking = false;
     this.state.ui.trainingSelectedId = drill.id;
     this.state.ui.trainingSeries = series;
     this.state.ui.trainingWorkSec = workSec;
@@ -4712,15 +4893,31 @@ export class SidelineStore {
     this.state.ui.trainingOpen = false;
     this.state.ui.launchPickerOpen = false;
     this.state.ui.activeDrawer = null;
-    this.state.ui.rivalVisible = true;
-    this.state.ui.rivalHidden = false;
-    this.state.ui.teamVisible = true;
+    this.state.ui.partsQuickOpen = false;
+    this.state.ui.partsOverviewOpen = false;
+    this.state.ui.lockerBriefingOpen = false;
+    this.state.ui.lockerPlayPlaying = false;
+    this.state.ui.notesOpen = false;
+    this.state.ui.explainMode = false;
+    this.state.ui.blueCardPrompt = null;
+    this.state.ui.benchSwapPlayerId = null;
+    this.state.ui.pitchSwapTokenId = null;
+    this.state.ui.subHoverPreview = null;
+    this.state.ui.activePlaybookId = null;
+    this.state.ui.editingPlayId = null;
+    this.state.ui.leftRailOpen = false;
+    this.state.ui.rightRailOpen = false;
+    this.state.ui.selectedTokenId = null;
+    this.state.ui.selectedTokenTeam = null;
+    this.state.ui.selectedVectorId = null;
     this.state.ui.trainingActive = {
       drillId: drill.id,
       drillCode: drill.code,
       drillTitle: drill.title,
+      category: drill.category,
       isTransition: Boolean(drill.isTransition),
       spokenIntro: drill.spokenIntro,
+      coachingPoints: Array.isArray(drill.coachingPoints) ? [...drill.coachingPoints] : [],
       timer: createTrainingTimerState({
         drillId: drill.id,
         series,
@@ -4728,12 +4925,22 @@ export class SidelineStore {
         restSec,
         autoStart,
       }),
-      backupBoard,
     };
 
-    // Never persist the temporary training layout over the official match doc
+    // Persist ONLY to dedicated training store (never touches matches store)
+    this._setTrainingStoreItem('trainingBoardState', {
+      drillId: drill.id,
+      board: deepClone(trBoard),
+    });
     this.notify('training', false);
     return this.state.ui.trainingActive;
+  }
+
+  setTrainingSpeaking(speaking) {
+    const val = Boolean(speaking);
+    if (this.state.training.speaking === val) return;
+    this.state.training.speaking = val;
+    this.notify('training', false);
   }
 
   toggleTrainingTimer(nowMs = Date.now()) {
@@ -4788,6 +4995,7 @@ export class SidelineStore {
   }
 
   tickTrainingTimerLive(nowMs = Date.now()) {
+    if (!this.isTrainingMode()) return null;
     const active = this.state.ui.trainingActive;
     if (!active?.timer?.running) return null;
     const prevPhase = active.timer.phase;
@@ -4808,25 +5016,11 @@ export class SidelineStore {
     return this.startTrainingDrillOnPitch(nextId, { autoStart: false });
   }
 
-  exitTrainingMode({ restoreBoard = true } = {}) {
-    const active = this.state.ui.trainingActive;
+  exitTrainingMode() {
+    const wasActive = Boolean(this.state.ui.trainingActive || this.isTrainingMode());
     this.state.ui.trainingOpen = false;
-    if (!active) return false;
-    if (restoreBoard && active.backupBoard) {
-      const targetBoard =
-        (active.backupBoard.mode && this.state.match.parts?.[active.backupBoard.mode]) ||
-        this.getActiveBoard();
-      if (targetBoard) {
-        targetBoard.homeTokens = deepClone(active.backupBoard.homeTokens || []);
-        targetBoard.awayTokens = deepClone(active.backupBoard.awayTokens || []);
-        targetBoard.extraItems = deepClone(active.backupBoard.extraItems || []);
-        targetBoard.zones = deepClone(active.backupBoard.zones || []);
-        targetBoard.vectors = deepClone(active.backupBoard.vectors || []);
-        targetBoard.ball = active.backupBoard.ball ? deepClone(active.backupBoard.ball) : { x: 0.5, y: 0.5 };
-      }
-    }
-    this.state.ui.trainingActive = null;
-    this.notify('training', false);
+    if (!wasActive) return false;
+    this.setAppMode('match', { keepTrainingActive: false });
     return true;
   }
 
@@ -4838,7 +5032,7 @@ export class SidelineStore {
     if (tpl.drillIds[0]) {
       this.selectTrainingDrill(tpl.drillIds[0], { silent: true });
     }
-    this.storage.setMeta?.('trainingSessionIds', [...this.state.ui.trainingSessionIds]).catch?.(() => {});
+    this._setTrainingStoreItem('trainingSessionIds', [...this.state.ui.trainingSessionIds]);
     this.notify('training', false);
     return tpl;
   }
@@ -4852,7 +5046,7 @@ export class SidelineStore {
     if (ids[0]) {
       this.selectTrainingDrill(ids[0], { silent: true });
     }
-    this.storage.setMeta?.('trainingSessionIds', [...ids]).catch?.(() => {});
+    this._setTrainingStoreItem('trainingSessionIds', [...ids]);
     this.notify('training', false);
     return ids;
   }
@@ -4873,7 +5067,7 @@ export class SidelineStore {
   setTrainingVoiceEnabled(enabled) {
     const val = Boolean(enabled);
     this.state.ui.trainingVoiceEnabled = val;
-    this.storage.setMeta?.('trainingVoiceEnabled', val).catch?.(() => {});
+    this._setTrainingStoreItem('trainingVoiceEnabled', val);
     this.notify('training', false);
     return val;
   }
@@ -4913,8 +5107,8 @@ export class SidelineStore {
 
   _persistSavedTrainingSessions() {
     const list = Array.isArray(this.state.ui.trainingSavedSessions) ? this.state.ui.trainingSavedSessions : [];
-    this.storage.setMeta?.('trainingSavedSessions', deepClone(list)).catch?.(() => {});
-    this.storage.setMeta?.('trainingActiveSessionId', this.state.ui.trainingActiveSessionId || null).catch?.(() => {});
+    this._setTrainingStoreItem('trainingSavedSessions', deepClone(list));
+    this._setTrainingStoreItem('trainingActiveSessionId', this.state.ui.trainingActiveSessionId || null);
   }
 
   saveCurrentTrainingSession({ asNew = false, name = null, date = null } = {}) {
@@ -4963,9 +5157,9 @@ export class SidelineStore {
     if (sess.drillIds?.[0]) {
       this.selectTrainingDrill(sess.drillIds[0], { silent: true });
     }
-    this.storage.setMeta?.('trainingSessionIds', [...this.state.ui.trainingSessionIds]).catch?.(() => {});
-    this.storage.setMeta?.('trainingAttendance', { ...this.state.ui.trainingAttendance }).catch?.(() => {});
-    this.storage.setMeta?.('trainingActiveSessionId', sess.id).catch?.(() => {});
+    this._setTrainingStoreItem('trainingSessionIds', [...this.state.ui.trainingSessionIds]);
+    this._setTrainingStoreItem('trainingAttendance', { ...this.state.ui.trainingAttendance });
+    this._setTrainingStoreItem('trainingActiveSessionId', sess.id);
     this.notify('training', false);
     return sess;
   }
@@ -5017,7 +5211,7 @@ export class SidelineStore {
     }
     const cur = this.state.ui.trainingAttendance[playerId] !== false;
     this.state.ui.trainingAttendance[playerId] = !cur;
-    this.storage.setMeta?.('trainingAttendance', { ...this.state.ui.trainingAttendance }).catch?.(() => {});
+    this._setTrainingStoreItem('trainingAttendance', { ...this.state.ui.trainingAttendance });
     if (this.state.ui.trainingActiveSessionId) {
       const sess = (this.state.ui.trainingSavedSessions || []).find((s) => s.id === this.state.ui.trainingActiveSessionId);
       if (sess) {
@@ -5036,7 +5230,7 @@ export class SidelineStore {
       map[p.id] = Boolean(present);
     });
     this.state.ui.trainingAttendance = map;
-    this.storage.setMeta?.('trainingAttendance', { ...map }).catch?.(() => {});
+    this._setTrainingStoreItem('trainingAttendance', { ...map });
     if (this.state.ui.trainingActiveSessionId) {
       const sess = (this.state.ui.trainingSavedSessions || []).find((s) => s.id === this.state.ui.trainingActiveSessionId);
       if (sess) {
@@ -5073,7 +5267,7 @@ export class SidelineStore {
       this.state.ui.trainingPlayerNotes = [];
     }
     this.state.ui.trainingPlayerNotes.unshift(note);
-    this.storage.setMeta?.('trainingPlayerNotes', deepClone(this.state.ui.trainingPlayerNotes)).catch?.(() => {});
+    this._setTrainingStoreItem('trainingPlayerNotes', deepClone(this.state.ui.trainingPlayerNotes));
     this.notify('training', false);
     return note;
   }
@@ -5083,7 +5277,7 @@ export class SidelineStore {
     const before = this.state.ui.trainingPlayerNotes.length;
     this.state.ui.trainingPlayerNotes = this.state.ui.trainingPlayerNotes.filter((n) => n.id !== noteId);
     if (this.state.ui.trainingPlayerNotes.length === before) return false;
-    this.storage.setMeta?.('trainingPlayerNotes', deepClone(this.state.ui.trainingPlayerNotes)).catch?.(() => {});
+    this._setTrainingStoreItem('trainingPlayerNotes', deepClone(this.state.ui.trainingPlayerNotes));
     this.notify('training', false);
     return true;
   }
@@ -5139,6 +5333,9 @@ export class SidelineStore {
   }
 
   openPartsOverview() {
+    if (this.isTrainingMode()) {
+      this.setAppMode('match');
+    }
     if (this.state.mode === 'config') {
       this.state.mode = PART_IDS.includes(this.state.previousMode) ? this.state.previousMode : this.getDefaultPartMode();
     }
@@ -5189,6 +5386,14 @@ export class SidelineStore {
     this.undoStacks = {};
     this.redoStacks = {};
     this.state.telemetry = [];
+    this.state.appMode = 'match';
+    this.state.training = {
+      mode: 'training',
+      board: createEmptyTrainingBoard(),
+      speaking: false,
+    };
+    this.state.ui.trainingActive = null;
+    this.state.ui.trainingOpen = false;
     this.state.ui.dismissedSuggestionIds = [];
     this.state.ui.sessionDecisions = { entries: [], lastApplied: null, rivalEpoch: 0, suppressed: {} };
     this.state.ui.breakTimer = null;

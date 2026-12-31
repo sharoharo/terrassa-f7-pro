@@ -34,7 +34,7 @@ import { renderPartsQuickPopover } from './hud/partsQuickPopover.js';
 import { renderQuickUndoPill } from './hud/quickUndoPill.js';
 import { renderBreakBanner, updateBreakBannerOnly } from './hud/breakBanner.js';
 import { renderTrainingTimerPill, updateTrainingTimerPillOnly } from './hud/trainingTimerPill.js';
-import { renderTopBar, updateClockOnly } from './hud/topBar.js';
+import { renderTopBar, updateClockOnly, updateTrainingClockOnly } from './hud/topBar.js';
 import { updateMatchProgressOnly } from './hud/matchProgressBar.js';
 import { renderLeftRail, renderLeftEdgeHandle, renderRightRail, renderRightEdgeHandle, updateRightEdgeHandleOnly } from './hud/sideRails.js';
 import { renderBottomDocks } from './hud/bottomDocks.js';
@@ -471,6 +471,9 @@ const voiceCoach = new VoiceCoach({
     if (store.state.ui.speakingPlayId) {
       store.setSpeakingPlayId(null);
     }
+    if (store.state.training?.speaking) {
+      store.setTrainingSpeaking(false);
+    }
   },
   onVoicesLoaded: () => {
     if (store.state.mode === 'config') render('voices');
@@ -571,6 +574,7 @@ function isTouchLocked() {
 }
 
 function handlePeriodEndCheck() {
+  if (store.isTrainingMode()) return;
   const quarter = store.checkQuarterTimeAnnouncement?.();
   if (quarter) {
     toast(quarter.label, { durationMs: 3200 });
@@ -608,7 +612,7 @@ function handlePeriodEndCheck() {
 }
 
 function handleBreakTimerTick() {
-  if (!store.state.ui.breakTimer) return;
+  if (store.isTrainingMode() || !store.state.ui.breakTimer) return;
   updateBreakBannerOnly(store);
   const alert = store.checkBreakTimerAlerts();
   if (!alert) return;
@@ -630,10 +634,13 @@ function handleBreakTimerTick() {
 }
 
 function render(reason = 'update') {
-  const explainMode = Boolean(store.state.ui.explainMode);
+  const appMode = store.getAppMode();
+  const isTraining = appMode === 'training';
+  const explainMode = !isTraining && Boolean(store.state.ui.explainMode);
   const explainLocked = Boolean(store.state.ui.explainLocked);
   const screenLocked = Boolean(store.state.ui.screenLocked);
 
+  dom.app.dataset.appMode = appMode;
   dom.app.dataset.mode = store.state.mode;
   dom.app.dataset.orientation = 'portrait';
   dom.app.dataset.explain = String(explainMode);
@@ -651,13 +658,13 @@ function render(reason = 'update') {
   const stageH = Math.max(240, dom.stage.clientHeight || window.innerHeight - 104);
 
   const board = store.getActiveBoard();
-  const rivalVisible = store.state.ui.rivalVisible !== false;
-  const threats = store.state.match.rival?.threats || [];
-  const hasThreatDock = !explainMode && rivalVisible && threats.some(
+  const rivalVisible = !isTraining && store.state.ui.rivalVisible !== false;
+  const threats = isTraining ? [] : (store.state.match.rival?.threats || []);
+  const hasThreatDock = !isTraining && !explainMode && rivalVisible && threats.some(
     (th) => Array.isArray(th.tags) && th.tags.length > 0 && (board?.awayTokens || []).some((a) => a.id === th.pieceId)
   );
 
-  const editingPlay = Boolean(store.state.ui.editingPlayId || store.state.ui.activePlaybookId || store.state.tool.active === 'zone');
+  const editingPlay = !isTraining && Boolean(store.state.ui.editingPlayId || store.state.ui.activePlaybookId || store.state.tool.active === 'zone');
   metrics = createPitchMetrics(stageW, stageH, {
     explainMode,
     pitchZoom: store.state.ui.pitchZoom || 'full',
@@ -667,19 +674,22 @@ function render(reason = 'update') {
   store.state.orientation = 'portrait';
 
   if (reason === 'timerTick') {
-    updateClockOnly(store.getLiveElapsedSec());
-    updateMatchProgressOnly(store);
+    if (!isTraining) {
+      updateClockOnly(store.getLiveElapsedSec());
+      updateMatchProgressOnly(store);
+    }
     return;
   }
 
   const threatDockChanged = dom.pitch?.dataset?.hasThreatDock !== String(hasThreatDock);
   if (threatDockChanged && dom.pitch) dom.pitch.dataset.hasThreatDock = String(hasThreatDock);
 
-  if (threatDockChanged || ['init', 'hydrate', 'resize', 'explain', 'reset', 'import', 'playEditor', 'tool', 'playbookApply'].includes(reason)) {
+  if (threatDockChanged || ['init', 'hydrate', 'resize', 'explain', 'reset', 'import', 'playEditor', 'tool', 'playbookApply', 'appMode', 'training'].includes(reason)) {
     renderPitchSVG(dom.pitch, metrics);
   }
 
   const canAnimateMotion =
+    !isTraining &&
     (reason === 'playbookApply' || reason === 'formation') &&
     Boolean(lastBoardSnapshot) &&
     !activeDraggingTokenId &&
@@ -716,11 +726,19 @@ function render(reason = 'update') {
   renderPlayEditorBar(dom.playEditor, store);
 
   if (!['tokenMove', 'vectorDrag'].includes(reason)) {
-    wakeLock.setActive(Boolean(store.state.match.clock?.running || store.state.ui.trainingActive?.timer?.running));
+    wakeLock.setActive(
+      isTraining
+        ? Boolean(store.state.ui.trainingActive?.timer?.running)
+        : Boolean(store.state.match.clock?.running)
+    );
     renderPitchCornerActions(dom.pitchCornerActions, store);
     renderQuickUndoPill(dom.quickUndo, store);
     renderBreakBanner(dom.breakBanner, store);
-    renderTrainingTimerPill(dom.trainingTimer, store);
+    // Floating series pill over the pitch is retired: Training HUD lives cleanly in #hud-top and #hud-bottom (zero top-third occlusion)
+    if (dom.trainingTimer) {
+      dom.trainingTimer.hidden = true;
+      dom.trainingTimer.innerHTML = '';
+    }
     renderTopBar(dom.hudTop, store);
     renderLeftRail(dom.railLeft, store);
     renderLeftEdgeHandle(dom.railLeftHandle, store);
@@ -2114,7 +2132,12 @@ document.addEventListener('click', async (e) => {
     return;
   }
   if (act === 'launch:match') {
-    store.closeLaunchPicker();
+    voiceCoach.stopAll?.();
+    if (store.isTrainingMode() || store.state.ui.trainingActive) {
+      store.setAppMode('match', { keepTrainingActive: false });
+    } else {
+      store.closeLaunchPicker();
+    }
     store.maybeShowGestureGuideOnFirstVisit();
     return;
   }
@@ -2320,10 +2343,10 @@ document.addEventListener('click', async (e) => {
   }
   if (act.startsWith('training:start:')) {
     stopPlayAnim();
-    // v3.1: NUNCA arranca solo — queda listo en pizarra hasta pulsar «Empezar serie»
+    // v3.1: NUNCA arranca solo — queda listo en pizarra hasta pulsar «Iniciar»
     const active = store.startTrainingDrillOnPitch(act.slice(15), { autoStart: false });
     if (active) {
-      toast(`Entreno cargado: ${active.drillTitle}. Pulsa «Empezar serie».`, { durationMs: 2800 });
+      toast(`Entreno cargado: ${active.drillTitle}`, { durationMs: 2400 });
     }
     return;
   }
@@ -2343,6 +2366,14 @@ document.addEventListener('click', async (e) => {
     return;
   }
   if (act === 'training:timerSkip') {
+    const active = store.state.ui.trainingActive;
+    const sessionIds = Array.isArray(store.state.ui.trainingSessionIds) ? store.state.ui.trainingSessionIds : [];
+    const hasNextDrill = Boolean(active && sessionIds.length > 1 && sessionIds.includes(active.drillId));
+    if (active?.timer?.phase === 'done' && hasNextDrill) {
+      const next = store.nextTrainingSessionDrill();
+      if (next) toast(`Siguiente tarea lista: ${next.drillTitle}`, { durationMs: 2400 });
+      return;
+    }
     const cue = store.skipTrainingTimerPhase();
     if (cue?.speech && store.shouldSpeakTraining?.()) {
       voiceCoach.say(cue.speech, { priority: 'high', force: true, key: `tr_skip_${Date.now()}` });
@@ -2354,15 +2385,45 @@ document.addEventListener('click', async (e) => {
     toast('Series reiniciadas', { durationMs: 1500 });
     return;
   }
+  if (act === 'training:speakActive') {
+    if (store.state.training?.speaking) {
+      voiceCoach.stopAll?.();
+      store.setTrainingSpeaking(false);
+      toast('Lectura detenida', { durationMs: 1200 });
+      return;
+    }
+    const active = store.state.ui.trainingActive;
+    const drill = active ? getTrainingDrillById(active.drillId) : null;
+    if (!active || !drill) {
+      toast('Carga un ejercicio para usar la voz', { durationMs: 2000 });
+      return;
+    }
+    if (!voiceCoach.supported) {
+      toast('Lectura por voz no disponible en este navegador', { durationMs: 2200 });
+      return;
+    }
+    const t = active.timer;
+    const phaseNote = t ? `Serie ${t.currentSeries} de ${t.totalSeries}. ` : '';
+    const speechText = `${phaseNote}${drill.spokenIntro || drill.title}`;
+    store.setTrainingSpeaking(true);
+    voiceCoach.say(speechText, {
+      priority: 'query',
+      force: true,
+      key: `tr_demand_${drill.id}_${Date.now()}`,
+      onDone: () => store.setTrainingSpeaking(false),
+    });
+    toast(`Voz: ${drill.code || drill.title}`, { durationMs: 1800 });
+    return;
+  }
   if (act === 'training:nextDrill') {
     const next = store.nextTrainingSessionDrill();
-    if (next) toast(`Siguiente ejercicio listo: ${next.drillTitle}. Pulsa «Empezar serie».`, { durationMs: 2600 });
+    if (next) toast(`Siguiente tarea lista: ${next.drillTitle}`, { durationMs: 2400 });
     return;
   }
   if (act === 'training:exit') {
     voiceCoach.stopAll?.();
-    store.exitTrainingMode({ restoreBoard: true });
-    toast('Partido restaurado intacto', { durationMs: 2200 });
+    store.exitTrainingMode();
+    toast('Modo Partido activo', { durationMs: 2000 });
     return;
   }
   if (act === 'partsQuick:toggle') {
@@ -3441,8 +3502,9 @@ function syncRightHandleIfNeeded() {
 }
 
 function handleTrainingTimerTick() {
-  if (!store.state.ui.trainingActive?.timer?.running) return;
+  if (!store.isTrainingMode() || !store.state.ui.trainingActive?.timer?.running) return;
   const res = store.tickTrainingTimerLive(Date.now());
+  updateTrainingClockOnly(store);
   updateTrainingTimerPillOnly(store);
   if (res?.cue?.speech) {
     toast(res.cue.speech, { durationMs: 2600 });
@@ -3455,16 +3517,25 @@ function handleTrainingTimerTick() {
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden) {
     wakeLock.handleVisibilityChange();
-    updateClockOnly(store.getLiveElapsedSec());
-    updateMatchProgressOnly(store);
-    handlePeriodEndCheck();
-    handleBreakTimerTick();
-    handleTrainingTimerTick();
-    syncRightHandleIfNeeded();
+    if (store.isTrainingMode()) {
+      handleTrainingTimerTick();
+    } else {
+      updateClockOnly(store.getLiveElapsedSec());
+      updateMatchProgressOnly(store);
+      handlePeriodEndCheck();
+      handleBreakTimerTick();
+      syncRightHandleIfNeeded();
+    }
   }
 });
 
 window.setInterval(() => {
+  if (store.isTrainingMode()) {
+    if (store.state.ui.trainingActive?.timer?.running) {
+      handleTrainingTimerTick();
+    }
+    return;
+  }
   if (store.state.match.clock?.running) {
     updateClockOnly(store.getLiveElapsedSec());
     updateMatchProgressOnly(store);
@@ -3473,9 +3544,6 @@ window.setInterval(() => {
   }
   if (store.state.ui.breakTimer) {
     handleBreakTimerTick();
-  }
-  if (store.state.ui.trainingActive?.timer?.running) {
-    handleTrainingTimerTick();
   }
 }, 250);
 

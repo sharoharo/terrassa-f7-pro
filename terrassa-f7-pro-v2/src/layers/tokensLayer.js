@@ -56,29 +56,32 @@ export function computeResponsiveTokenSizes(metrics, { explainMode = false } = {
 
 export function renderTokensLayer(container, state, board, metrics, options = {}) {
   const { animate = false, motionFrame = null, draggingTokenId = null } = options;
-  const explainMode = Boolean(state.ui.explainMode);
+  const isTraining = state.appMode === 'training';
+  const explainMode = !isTraining && Boolean(state.ui.explainMode);
   const explainLocked = Boolean(state.ui.explainLocked);
   const screenLocked = Boolean(state.ui.screenLocked);
   const isLocked = screenLocked || (explainMode && explainLocked);
-  const teamVisible = state.ui.teamVisible !== false;
-  const rivalVisible = state.ui.rivalVisible !== false && !state.ui.rivalHidden;
+  const teamVisible = isTraining ? true : state.ui.teamVisible !== false;
+  const rivalVisible = isTraining ? true : state.ui.rivalVisible !== false && !state.ui.rivalHidden;
 
   // Durante animación RAF 60fps desactivamos CSS transition para cero lag
   container.classList.toggle('is-animating', Boolean(animate) && !motionFrame);
   container.classList.toggle('is-motion-active', Boolean(motionFrame));
   container.classList.toggle('is-explain', explainMode);
+  container.classList.toggle('is-training', isTraining);
   container.classList.toggle('is-locked', isLocked);
   container.classList.toggle('is-pass-through', state.tool.active !== 'move' || isLocked);
 
   const showNames = explainMode ? true : state.overlays.names;
   const showRoles = Boolean(state.overlays.roles);
   const selectedId = explainMode || screenLocked ? null : state.ui.selectedTokenId;
-  const benchSwapActive = !explainMode && !screenLocked && Boolean(state.ui.benchSwapPlayerId);
-  const pitchSwapId = !explainMode && !screenLocked ? state.ui.pitchSwapTokenId : null;
+  const benchSwapActive = !isTraining && !explainMode && !screenLocked && Boolean(state.ui.benchSwapPlayerId);
+  const pitchSwapId = !isTraining && !explainMode && !screenLocked ? state.ui.pitchSwapTokenId : null;
   const homeColor = state.match.homeColor || '#d91b24';
   const awayColor = state.match.rival.color || '#0ea5e9';
-  const threats = state.match.rival.threats || [];
-  const pendingSubs = board.pendingSubs || [];
+  const practiceOppColor = '#f59e0b';
+  const threats = isTraining ? [] : (state.match.rival.threats || []);
+  const pendingSubs = isTraining ? [] : (board.pendingSubs || []);
 
   const sizing = computeResponsiveTokenSizes(metrics, { explainMode });
   const {
@@ -137,7 +140,7 @@ export function renderTokensLayer(container, state, board, metrics, options = {}
 
   // Home team tokens (hidden cleanly when ui.teamVisible is false)
   const spotlightSet = new Set(
-    state.ui.guidedBriefingActive && Array.isArray(state.ui.guidedSpotlightPlayerIds)
+    !isTraining && state.ui.guidedBriefingActive && Array.isArray(state.ui.guidedSpotlightPlayerIds)
       ? state.ui.guidedSpotlightPlayerIds
       : []
   );
@@ -147,7 +150,7 @@ export function renderTokensLayer(container, state, board, metrics, options = {}
       const nx = m ? m.x : t.x;
       const ny = m ? m.y : t.y;
       const player = t.playerId ? state.match.players.find((p) => p.id === t.playerId) : null;
-      const status = player?.status || 'available';
+      const status = isTraining ? 'available' : (player?.status || 'available');
       const pending = pendingSubs.find((s) => s.outTokenId === t.id);
       const pendingInPlayer = pending ? state.match.players.find((p) => p.id === pending.inPlayerId) : null;
       const isSel = selectedId === t.id;
@@ -157,6 +160,7 @@ export function renderTokensLayer(container, state, board, metrics, options = {}
       const cls = [
         'pitch-token',
         'token-home',
+        isTraining ? 'is-training-token' : '',
         isSel ? 'is-selected' : '',
         isPitchOrigin ? 'is-swap-origin' : '',
         isSwapTarget ? 'is-swap-target' : '',
@@ -168,8 +172,9 @@ export function renderTokensLayer(container, state, board, metrics, options = {}
       const sp = upsert(t.id, 'home', cls, nx, ny, (el) => {
         el.style.setProperty('--token-size', `${tokenSize}px`);
         el.style.setProperty('--token-bg', homeColor);
-        const statusBadge =
-          status === 'blue_card'
+        const statusBadge = isTraining
+          ? ''
+          : status === 'blue_card'
             ? '<span class="token-status-badge is-blue">AZ</span>'
             : status === 'red_card'
               ? '<span class="token-status-badge is-red">R</span>'
@@ -178,13 +183,16 @@ export function renderTokensLayer(container, state, board, metrics, options = {}
                 : pendingInPlayer && !explainMode
                   ? `<span class="token-sub-badge" title="Cambio al descanso">⇄ ${escapeHtml(pendingInPlayer.name)}</span>`
                   : '';
-        const dorsalBadge = explainMode && player?.number
+        const dorsalBadge = !isTraining && explainMode && player?.number
           ? `<span class="token-dorsal-tag">${player.dorsal ?? player.number}</span>`
           : '';
-        const roleChip = showRoles && t.playRoleShort
-          ? `<span class="token-role-chip ${t.roleLocked ? 'is-locked-role' : ''}" title="Rol táctico: ${escapeHtml(t.playRole || t.playRoleShort)}${t.roleLocked ? ' (fijado manualmente)' : ''}">${escapeHtml(t.playRoleShort)}${t.roleLocked ? '🔒' : ''}</span>`
+        const roleLabel = isTraining
+          ? (showRoles ? (t.practiceRole || t.slot || '') : '')
+          : (showRoles && t.playRoleShort ? t.playRoleShort : '');
+        const roleChip = roleLabel
+          ? `<span class="token-role-chip ${!isTraining && t.roleLocked ? 'is-locked-role' : ''}" title="${isTraining ? `Rol de práctica: ${escapeHtml(roleLabel)}` : `Rol táctico: ${escapeHtml(t.playRole || t.playRoleShort)}${t.roleLocked ? ' (fijado manualmente)' : ''}`}">${escapeHtml(roleLabel)}${!isTraining && t.roleLocked ? '🔒' : ''}</span>`
           : '';
-        const key = `home|${t.slot}|${player?.name || ''}|${(player?.dorsal ?? player?.number) || ''}|${showNames}|${showRoles}|${t.playRoleShort || ''}|${Boolean(t.roleLocked)}|${status}|${pendingInPlayer?.name || ''}|${homeColor}|${explainMode}`;
+        const key = `home|${isTraining}|${t.slot}|${t.practiceRole || ''}|${player?.name || ''}|${(player?.dorsal ?? player?.number) || ''}|${showNames}|${showRoles}|${t.playRoleShort || ''}|${Boolean(t.roleLocked)}|${status}|${pendingInPlayer?.name || ''}|${homeColor}|${explainMode}`;
         if (el.dataset.renderKey !== key) {
           el.dataset.renderKey = key;
           el.innerHTML = `
@@ -202,9 +210,36 @@ export function renderTokensLayer(container, state, board, metrics, options = {}
     });
   }
 
-  // Away / Rival tokens (hidden cleanly when ui.rivalVisible is false) — NEVER render home AZ/status badges here
+  // Practice opposition tokens (TRAINING MODE: clean practice roles, NO R# badges, NO rival dorsal tags, NO threats)
+  // vs Away / Rival tokens (MATCH MODE)
   const threatDockItems = [];
-  if (rivalVisible) {
+  if (isTraining) {
+    (board.awayTokens || []).forEach((t) => {
+      const rawRole = String(t.practiceRole || t.slot || 'OP').trim().toUpperCase();
+      const roleText = /^R\d*$/i.test(rawRole) ? 'OP' : rawRole;
+      const isSel = selectedId === t.id;
+      const cls = [
+        'pitch-token',
+        'token-practice-opp',
+        isSel ? 'is-selected' : '',
+      ].filter(Boolean).join(' ');
+
+      const sp = upsert(t.id, 'away', cls, t.x, t.y, (el) => {
+        el.style.setProperty('--token-size', `${tokenSize}px`);
+        el.style.setProperty('--token-bg', practiceOppColor);
+        const key = `practice-opp|${roleText}|${practiceOppColor}`;
+        if (el.dataset.renderKey !== key) {
+          el.dataset.renderKey = key;
+          el.innerHTML = `
+            <div class="token-disc is-practice-disc">
+              <span class="token-role">${escapeHtml(roleText)}</span>
+            </div>
+          `;
+        }
+      });
+      if (sp) playerScreenPositions.push(sp);
+    });
+  } else if (rivalVisible) {
     (board.awayTokens || []).forEach((t, idx) => {
       const m = motionFrame?.away?.get(t.id);
       const nx = m ? m.x : t.x;
@@ -245,8 +280,8 @@ export function renderTokensLayer(container, state, board, metrics, options = {}
     });
   }
 
-  // Dedicated top threat banner outside the white pitch lines (never covers center circle or midfield line)
-  if (threatDockItems.length > 0 && !explainMode) {
+  // Dedicated top threat banner outside the white pitch lines (MATCH ONLY — never rendered in training)
+  if (!isTraining && threatDockItems.length > 0 && !explainMode) {
     activeIds.add('threat-dock');
     let dockEl = container.querySelector('[data-token-id="threat-dock"]');
     if (!dockEl) {

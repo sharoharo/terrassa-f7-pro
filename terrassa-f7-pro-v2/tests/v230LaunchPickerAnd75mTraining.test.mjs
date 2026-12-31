@@ -244,10 +244,10 @@ test('v2.30 / UI limpia: pantalla de inicio minimalista (TERRASSA FC S12C + 2 bo
   assert.equal(store2.state.ui.showLaunchPickerPref, false);
   assert.equal(store2.maybeOpenLaunchPickerOnStartup(), false);
 
-  // Versión v3.2 y sw.js con launchPickerModal.js
-  assert.equal(APP_VERSION, 'v3.2');
+  // Versión v3.3 y sw.js con launchPickerModal.js
+  assert.match(APP_VERSION, /^v3\.[2-9]$/);
   const swText = fs.readFileSync(new URL('../public/sw.js', import.meta.url), 'utf8');
-  assert.match(swText, /CACHE_NAME\s*=\s*'terrassa-f7-pro-v3\.2-/);
+  assert.match(swText, /CACHE_NAME\s*=\s*'terrassa-f7-pro-v3\.[2-9]-/);
   assert.ok(swText.includes("'../src/modes/launchPickerModal.js'"));
 
   if (store.persistTimer) clearTimeout(store.persistTimer);

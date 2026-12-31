@@ -30,8 +30,10 @@ export function renderPopovers(container, store, metrics) {
   }
   const board = store.getActiveBoard();
 
-  // Blue Card 1-tap replacement prompt has highest contextual priority
-  if (state.ui.blueCardPrompt) {
+  const isTraining = Boolean(store.isTrainingMode?.());
+
+  // Blue Card 1-tap replacement prompt (MATCH ONLY)
+  if (!isTraining && state.ui.blueCardPrompt) {
     const bp = state.ui.blueCardPrompt;
     const locked = store.getPlayerById(bp.playerId);
     container.innerHTML = `
@@ -54,8 +56,8 @@ export function renderPopovers(container, store, metrics) {
     return;
   }
 
-  // Live substitution impact preview during bench drag hover over a home token (before confirming)
-  if (state.ui.subHoverPreview && state.ui.subHoverPreview.tokenId && state.ui.subHoverPreview.inPlayerId) {
+  // Live substitution impact preview during bench drag hover (MATCH ONLY)
+  if (!isTraining && state.ui.subHoverPreview && state.ui.subHoverPreview.tokenId && state.ui.subHoverPreview.inPlayerId) {
     const hover = state.ui.subHoverPreview;
     const tok = (board.homeTokens || []).find((t) => t.id === hover.tokenId);
     const impact = store.previewSubImpact
@@ -79,7 +81,7 @@ export function renderPopovers(container, store, metrics) {
     }
   }
 
-  // Vector contextual popover
+  // Vector contextual popover (both modes)
   if (state.ui.selectedVectorId) {
     const vec = (board.vectors || []).find((v) => v.id === state.ui.selectedVectorId);
     if (!vec) {
@@ -121,7 +123,34 @@ export function renderPopovers(container, store, metrics) {
     return;
   }
 
-  // Token contextual popover (STRICT separation: Home vs Rival, opened only on double-tap)
+  // Training mode: lightweight cone/practice item popover only (zero match goals, cards, subs or rival threats)
+  if (isTraining) {
+    if (state.ui.selectedTokenId && state.ui.selectedTokenId !== 'ball') {
+      const selId = state.ui.selectedTokenId;
+      const cone = (board.extraItems || []).find((c) => c.id === selId);
+      const practiceOpp = !cone ? (board.awayTokens || []).find((t) => t.id === selId) : null;
+      const item = cone || practiceOpp;
+      if (item) {
+        const sp = metrics.pitchToScreen(item.x, item.y);
+        const pos = clampPos(sp.x, sp.y, 196, 52, metrics);
+        const label = cone ? 'Cono de tarea' : `Práctica · ${item.practiceRole || item.slot || 'OP'}`;
+        container.innerHTML = `
+          <div class="ctx-pop" style="left:${pos.left}px;top:${pos.top}px;width:196px;" role="toolbar" aria-label="${escapeHtml(label)}">
+            <div class="ctx-row between">
+              <span class="ctx-title">${escapeHtml(label)}</span>
+              <button type="button" class="ctx-ico-chip is-danger" data-action="token:delete:${item.id}" title="Eliminar elemento" aria-label="Eliminar elemento">${icon('trash', 'hud-ico-sm')}</button>
+              <button type="button" class="ctx-close" data-action="popover:close" aria-label="Cerrar">${icon('close', 'hud-ico-sm')}</button>
+            </div>
+          </div>
+        `;
+        return;
+      }
+    }
+    container.innerHTML = '';
+    return;
+  }
+
+  // Token contextual popover (STRICT separation: Home vs Rival, opened only on double-tap — MATCH ONLY)
   if (state.ui.selectedTokenId && state.ui.selectedTokenId !== 'ball') {
     const selId = state.ui.selectedTokenId;
     const selTeam = state.ui.selectedTokenTeam || null;

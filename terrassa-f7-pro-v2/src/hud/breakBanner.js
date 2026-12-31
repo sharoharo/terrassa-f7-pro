@@ -19,7 +19,7 @@ export function renderBreakBanner(container, store) {
   if (!container) return;
   const { state } = store;
   const bt = state.ui.breakTimer;
-  const blocked = Boolean(state.ui.explainMode || state.mode === 'config' || state.ui.activeDrawer);
+  const blocked = Boolean(store.isTrainingMode?.() || state.ui.explainMode || state.mode === 'config' || state.ui.activeDrawer);
 
   if (!bt || blocked) {
     container.hidden = true;

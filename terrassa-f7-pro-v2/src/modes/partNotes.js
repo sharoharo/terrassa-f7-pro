@@ -12,7 +12,7 @@ import { icon } from '../hud/icons.js';
 export function renderPartNotes(container, store) {
   const { state } = store;
   const open = Boolean(state.ui.notesOpen);
-  if (!open || state.ui.explainMode || state.mode === 'config') {
+  if (!open || store.isTrainingMode?.() || state.ui.explainMode || state.mode === 'config') {
     container.innerHTML = '';
     return;
   }

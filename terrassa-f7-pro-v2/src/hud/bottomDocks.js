@@ -38,6 +38,11 @@ export function sortBenchByPriority(bench = [], getStats = () => ({ partsCount: 
 export function renderBottomDocks(container, store) {
   const { state } = store;
 
+  if (store.isTrainingMode?.()) {
+    renderTrainingBottomBar(container, store);
+    return;
+  }
+
   if (state.ui.explainMode) {
     renderExplainBottomBar(container, store);
     return;
@@ -253,6 +258,80 @@ function renderExplainBottomBar(container, store) {
         <button type="button" class="explain-btn-lg is-exit" data-action="explain:exit" title="Salir de Modo Explicación" aria-label="Salir">
           ${icon('exit', 'hud-ico-sm')}
           <span>Salir</span>
+        </button>
+      </div>
+    </div>
+  `;
+}
+
+function renderTrainingBottomBar(container, store) {
+  const { state } = store;
+  const active = state.ui.trainingActive;
+  const t = active?.timer || null;
+  const hasTimer = Boolean(t);
+  const isRunning = Boolean(t?.running);
+  const isDone = Boolean(t?.phase === 'done');
+  const sessionIds = Array.isArray(state.ui.trainingSessionIds) ? state.ui.trainingSessionIds : [];
+  const hasNextDrill = Boolean(active && sessionIds.length > 1 && sessionIds.includes(active.drillId));
+  const canNext = hasTimer && (!isDone || hasNextDrill);
+  const speaking = Boolean(state.training?.speaking);
+  const mainLabel = isRunning ? 'Pausar' : 'Iniciar';
+  const mainIcon = isRunning ? 'pause' : 'play';
+
+  container.innerHTML = `
+    <div class="tr-bottom-wrap" role="region" aria-label="Controles de entrenamiento">
+      <div class="bench-version-tag is-training-ver" title="Terrassa F7 Pro ${APP_VERSION}">
+        ${escapeHtml(APP_VERSION)}
+      </div>
+
+      <div class="tr-bottom-controls" role="toolbar" aria-label="Controles de serie">
+        <button
+          type="button"
+          class="tr-ctrl-btn is-primary ${isRunning ? 'is-running' : ''}"
+          data-action="training:timerToggle"
+          ${hasTimer ? '' : 'disabled'}
+          title="${isRunning ? 'Pausar cronómetro de serie' : isDone ? 'Iniciar de nuevo las series' : 'Iniciar cronómetro de serie'}"
+          aria-label="${mainLabel} serie"
+        >
+          ${icon(mainIcon, 'hud-ico-xs')}
+          <span>${mainLabel}</span>
+        </button>
+
+        <button
+          type="button"
+          class="tr-ctrl-btn"
+          data-action="training:timerSkip"
+          ${canNext ? '' : 'disabled'}
+          title="${isDone && hasNextDrill ? 'Cargar siguiente tarea de la sesión' : 'Pasar a la siguiente fase o serie'}"
+          aria-label="Siguiente fase o serie"
+        >
+          ${icon('next', 'hud-ico-xs')}
+          <span>Siguiente</span>
+        </button>
+
+        <button
+          type="button"
+          class="tr-ctrl-btn"
+          data-action="training:timerReset"
+          ${hasTimer ? '' : 'disabled'}
+          title="Repetir / reiniciar series de esta tarea"
+          aria-label="Repetir serie"
+        >
+          ${icon('reset', 'hud-ico-xs')}
+          <span>Repetir</span>
+        </button>
+
+        <button
+          type="button"
+          class="tr-ctrl-btn is-voice ${speaking ? 'is-speaking' : ''}"
+          data-action="training:speakActive"
+          ${active ? '' : 'disabled'}
+          aria-pressed="${speaking}"
+          title="${speaking ? 'Detener lectura por voz' : 'Leer consignas de la tarea por voz (bajo demanda)'}"
+          aria-label="${speaking ? 'Detener voz' : 'Voz bajo demanda'}"
+        >
+          ${icon(speaking ? 'stop' : 'volume', 'hud-ico-xs')}
+          <span>Voz</span>
         </button>
       </div>
     </div>

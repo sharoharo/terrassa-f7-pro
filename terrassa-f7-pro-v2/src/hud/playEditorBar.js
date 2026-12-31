@@ -15,7 +15,7 @@ export function renderPlayEditorBar(container, store) {
   const { state } = store;
   if (!container) return;
 
-  if (state.ui.explainMode || state.mode === 'config') {
+  if (store.isTrainingMode?.() || state.ui.explainMode || state.mode === 'config') {
     container.hidden = true;
     container.innerHTML = '';
     return;

@@ -3,12 +3,12 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-  <meta name="description" content="Terrassa F7 Pro (Sideline Tablet v3.2) — Maquetación y legibilidad optimizadas para tablet y móvil, Zona de Entrenos (46 ejercicios · 75 min), pizarra F7 y gestión de partido offline.">
+  <meta name="description" content="Terrassa F7 Pro (Sideline Tablet v3.3) — Modos Partido y Entreno 100% separados, Zona de Entrenos (46 ejercicios · 75 min), pizarra F7 y gestión de partido offline.">
   <meta name="theme-color" content="#154720">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="Terrassa F7">
-  <title>Terrassa F7 Pro — Sideline Tablet v3.2</title>
+  <title>Terrassa F7 Pro — Sideline Tablet v3.3</title>
   <link rel="icon" type="image/svg+xml" href="./public/icon.svg">
   <link rel="manifest" href="./public/manifest.json">
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -17,8 +17,8 @@
   <link rel="stylesheet" href="./src/styles/sideline.css">
 </head>
 <body>
-  <div id="app" class="app-root app-grid" data-mode="part1" data-orientation="portrait" data-explain="false" data-locked="false" data-left-open="false" data-right-open="false" data-rail-labels="false">
-    <!-- Top bar: Formation + Eye + Part Badge + Quick Parts | Score + Clock | Rival Formation + Eye + Segmented Progress P1–PN -->
+  <div id="app" class="app-root app-grid" data-app-mode="match" data-mode="part1" data-orientation="portrait" data-explain="false" data-locked="false" data-left-open="false" data-right-open="false" data-rail-labels="false">
+    <!-- Top bar: Match mode (Formations + Score + Clock + P1-PN) OR isolated Training mode (Entreno + S1/4 + Task Clock + Ficha) -->
     <header id="hud-top" class="hud-top grid-top" role="banner"></header>
 
     <!-- Left-edge tap/swipe handle (visible when left panel is collapsed) + scrim backdrop -->

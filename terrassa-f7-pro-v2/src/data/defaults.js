@@ -7,7 +7,7 @@
 
 import { DEFAULT_TEAM_ID, stampEntity } from '../utils/ids.js';
 
-export const APP_VERSION = 'v3.2';
+export const APP_VERSION = 'v3.3';
 export const OFFICIAL_SQUAD_VERSION = 'terrassa-s12c-official-2026-v2.24';
 
 export const F7_POSITIONS = ['P', 'DD', 'DI', 'C', 'BD', 'BI', 'MC', 'ED', 'EI', 'DC'];

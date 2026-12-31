@@ -1,11 +1,12 @@
 /**
- * Barra superior v2.3:
- *   Izquierda: Selector esquema propio + ojo (`teamVisible`) + badge (`1, 2, 3, 4, P`)
- *   Centro:    `LOCAL X-Y RIVAL` + Play/Pausa + `00:00` + Reinicio
- *   Derecha:   `RIVAL` + selector esquema rival + ojo (`rivalVisible`)
+ * Barra superior aislada por modo (`match` | `training`) — Terrassa F7 Pro v3.2:
+ *   - Partido:  Esquema propio + ojo + Parte + Vista rápida | Marcador + Reloj + Entreno | Rival + Progreso P1–PN
+ *   - Entreno:  Cabecera compacta: modo `Entreno` (salida limpia a Selector/Partido), bloque actual (`S1/4`),
+ *               temporizador de tarea y botón de ficha/edición (cero marcador, cero rival, cero P1–P4).
  */
 
 import { FORMATIONS, RIVAL_FORMATION_IDS } from '../data/defaults.js';
+import { formatTrainingClock } from '../engines/trainingEngine.js';
 import { escapeHtml } from '../utils/ids.js';
 import { icon } from './icons.js';
 import { renderMatchProgressBar } from './matchProgressBar.js';
@@ -15,11 +16,104 @@ export function formatClock(totalSec) {
   return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
 }
 
+function renderTrainingTopBar(container, store) {
+  const { state } = store;
+  const active = state.ui.trainingActive;
+  const t = active?.timer || null;
+  const isWork = !t || t.phase === 'work';
+  const isRest = Boolean(t && t.phase === 'rest');
+  const isDone = Boolean(t && t.phase === 'done');
+  const isTransition = Boolean(active?.isTransition);
+  const isUrgent = Boolean(t && !isDone && t.running && t.remainingSec > 0 && t.remainingSec <= 10);
+  const phaseCls = isDone ? 'is-done' : isRest ? 'is-rest' : isTransition ? 'is-transition' : 'is-work';
+  const phaseLabel = !t
+    ? 'LISTO'
+    : isDone
+      ? 'COMPLETADO'
+      : isRest
+        ? 'DESCANSO'
+        : isTransition
+          ? '5M TRANSICIÓN'
+          : t.running
+            ? 'TRABAJO'
+            : 'LISTO';
+  const blockBadge = t ? `S${t.currentSeries}/${t.totalSeries}` : 'S—';
+  const clockText = t ? formatTrainingClock(t.remainingSec) : '00:00';
+  const drillTitle = active
+    ? `${active.drillCode ? `${active.drillCode} · ` : ''}${active.drillTitle}`
+    : 'Sin tarea cargada — abre Ficha';
+  const sessionIds = Array.isArray(state.ui.trainingSessionIds) ? state.ui.trainingSessionIds : [];
+  const hasNextInSession = Boolean(active && sessionIds.length > 1 && sessionIds.includes(active.drillId));
+
+  container.innerHTML = `
+    <div class="tr-topbar-shell ${phaseCls} ${isUrgent ? 'is-urgent' : ''}" role="region" aria-label="Cabecera de modo Entreno">
+      <div class="tr-topbar-row">
+        <div class="tr-topbar-left">
+          <button
+            type="button"
+            class="tr-hud-mode-btn"
+            data-action="launch:open"
+            title="Modo Entreno — abrir selector de modo"
+            aria-label="Modo Entreno — cambiar modo"
+          >
+            ${icon('chevronLeft', 'hud-ico-2xs')}
+            <span>Entreno</span>
+          </button>
+          <button
+            type="button"
+            class="tr-hud-exit-match-btn"
+            data-action="training:exit"
+            title="Salir de Entreno y volver a Partido"
+            aria-label="Volver a Partido"
+          >
+            ${icon('ball', 'hud-ico-2xs')}
+            <span>Partido</span>
+          </button>
+        </div>
+
+        <div class="tr-topbar-center" aria-live="polite">
+          <span class="tr-hud-block-pill ${phaseCls}" id="training-hud-block" title="Serie actual (${phaseLabel})">${blockBadge}</span>
+          <strong id="training-hud-clock" class="tr-hud-clock ${t?.running ? 'is-running' : ''} ${isUrgent ? 'is-urgent' : ''}">${clockText}</strong>
+        </div>
+
+        <div class="tr-topbar-right">
+          <button
+            type="button"
+            class="tr-hud-edit-btn"
+            data-action="training:open"
+            title="Abrir ficha, ejercicios y edición de series"
+            aria-label="Ficha y edición de entrenamiento"
+          >
+            ${icon('edit', 'hud-ico-xs')}
+            <span>Ficha</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="tr-topbar-sub">
+        <span class="tr-hud-phase-dot ${phaseCls}" aria-hidden="true"></span>
+        <span class="tr-hud-phase-lbl ${phaseCls}" id="training-hud-phase">${phaseLabel}</span>
+        <span class="tr-hud-drill-title" title="${escapeHtml(drillTitle)}">${escapeHtml(drillTitle)}</span>
+        ${
+          hasNextInSession
+            ? `<button type="button" class="tr-hud-next-drill-btn" data-action="training:nextDrill" title="Cargar siguiente tarea de tu sesión"><span>Sig. tarea</span>${icon('next', 'hud-ico-2xs')}</button>`
+            : ''
+        }
+      </div>
+    </div>
+  `;
+}
+
 export function renderTopBar(container, store) {
   const { state } = store;
 
   if (state.ui.explainMode) {
     container.innerHTML = '';
+    return;
+  }
+
+  if (store.isTrainingMode?.()) {
+    renderTrainingTopBar(container, store);
     return;
   }
 
@@ -120,7 +214,7 @@ export function renderTopBar(container, store) {
 
         <button
           type="button"
-          class="topbar-training-btn ${state.ui.trainingOpen || state.ui.trainingActive ? 'is-active' : ''}"
+          class="topbar-training-btn ${state.ui.trainingOpen ? 'is-active' : ''}"
           data-action="training:open"
           title="Abrir planificador de entrenamientos (46 ejercicios · 75 min)"
           aria-label="Abrir Modo Entrenamiento"
@@ -153,4 +247,20 @@ export function renderTopBar(container, store) {
 export function updateClockOnly(seconds) {
   const el = document.getElementById('hud-clock');
   if (el) el.textContent = formatClock(seconds);
+}
+
+export function updateTrainingClockOnly(store) {
+  if (!store?.isTrainingMode?.()) return;
+  const active = store.state.ui.trainingActive;
+  if (!active?.timer) return;
+  const t = active.timer;
+  const clockEl = document.getElementById('training-hud-clock');
+  if (clockEl) {
+    clockEl.textContent = formatTrainingClock(t.remainingSec);
+    const urgent = t.phase !== 'done' && t.running && t.remainingSec > 0 && t.remainingSec <= 10;
+    clockEl.classList.toggle('is-urgent', urgent);
+    clockEl.classList.toggle('is-running', Boolean(t.running));
+    const shell = clockEl.closest('.tr-topbar-shell');
+    if (shell) shell.classList.toggle('is-urgent', urgent);
+  }
 }

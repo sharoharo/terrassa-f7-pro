@@ -13,7 +13,9 @@ export function renderTrainingTimerPill(container, store) {
   if (!container) return;
   const { state } = store;
   const active = state.ui.trainingActive;
+  const inTraining = typeof store.isTrainingMode === 'function' ? store.isTrainingMode() : Boolean(active);
   const blocked = Boolean(
+    !inTraining ||
     !active ||
     state.ui.explainMode ||
     state.mode === 'config' ||

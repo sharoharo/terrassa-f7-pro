@@ -8377,12 +8377,378 @@ body:has(#play-editor-bar.is-editing:not([hidden])) .layer-toast {
   }
 }
 
+/* ==========================================================================
+   v3.2 — Separación total Partido vs Entreno (`data-app-mode="match"|"training"`)
+   Cero HUD compartido, cero tarjeta flotante sobre el tercio superior del campo,
+   100dvh sin scroll ni solapes en móvil y tablet.
+   ========================================================================== */
 
+/* Reglas de aislamiento estricto de capas */
+.app-grid[data-app-mode="training"] .break-banner-layer,
+.app-grid[data-app-mode="training"] .threat-pills-dock,
+.app-grid[data-app-mode="training"] .layer-notes,
+.app-grid[data-app-mode="training"] .layer-parts-quick,
+.app-grid[data-app-mode="training"] .play-editor-bar {
+  display: none !important;
+}
 
+/* La píldora flotante antigua nunca tapa el tercio superior del campo ni en Partido ni en Entreno */
+.app-grid[data-app-mode="match"] .training-timer-layer,
+.app-grid[data-app-mode="training"] .training-timer-layer {
+  display: none !important;
+}
 
+/* Tema discreto de cabecera/pie en Modo Entreno (distinguible al instante de Partido) */
+.app-grid[data-app-mode="training"] .grid-top {
+  background: linear-gradient(180deg, #0b2419 0%, #103223 100%);
+  border-bottom: 1px solid rgba(52, 211, 153, 0.24);
+  padding: calc(4px + var(--safe-t)) calc(8px + var(--safe-r)) 4px calc(8px + var(--safe-l));
+}
 
+.app-grid[data-app-mode="training"] .grid-bottom {
+  background: linear-gradient(0deg, #0b2419 0%, #103223 100%);
+  border-top: 1px solid rgba(52, 211, 153, 0.24);
+}
 
+.app-grid[data-app-mode="training"] .rail-left-drawer,
+.app-grid[data-app-mode="training"] .rail-right-drawer {
+  top: calc(72px + var(--safe-t));
+}
 
+/* Cabecera compacta de Entreno */
+.tr-topbar-shell {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  width: 100%;
+  min-width: 0;
+}
 
+.tr-topbar-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-height: 34px;
+  width: 100%;
+  min-width: 0;
+}
 
+.tr-topbar-left {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  flex-shrink: 0;
+}
 
+.tr-topbar-center {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 2px 9px;
+  height: 32px;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.68);
+  border: 1px solid rgba(52, 211, 153, 0.34);
+  flex-shrink: 0;
+}
+
+.tr-topbar-shell.is-rest .tr-topbar-center {
+  border-color: rgba(250, 204, 21, 0.62);
+}
+
+.tr-topbar-shell.is-done .tr-topbar-center {
+  border-color: rgba(56, 189, 248, 0.62);
+}
+
+.tr-topbar-shell.is-transition .tr-topbar-center {
+  border-color: rgba(45, 212, 191, 0.65);
+}
+
+.tr-topbar-shell.is-urgent .tr-topbar-center {
+  border-color: #ef4444;
+  box-shadow: 0 0 0 2px rgba(239, 68, 68, 0.3);
+}
+
+.tr-topbar-right {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 5px;
+  justify-self: end;
+}
+
+.tr-hud-mode-btn,
+.tr-hud-exit-match-btn,
+.tr-hud-edit-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 32px;
+  padding: 0 9px;
+  border-radius: 9px;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.tr-hud-mode-btn {
+  background: rgba(34, 197, 94, 0.22);
+  border: 1px solid rgba(74, 222, 128, 0.52);
+  color: #dcfce7;
+}
+
+.tr-hud-exit-match-btn {
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  color: #e2e8f0;
+}
+
+.tr-hud-edit-btn {
+  background: rgba(56, 189, 248, 0.18);
+  border: 1px solid rgba(125, 211, 252, 0.45);
+  color: #e0f2fe;
+}
+
+.tr-hud-block-pill {
+  font-family: var(--font-display);
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: rgba(34, 197, 94, 0.2);
+  color: #86efac;
+}
+
+.tr-hud-block-pill.is-rest {
+  background: rgba(250, 204, 21, 0.2);
+  color: #fde047;
+}
+
+.tr-hud-block-pill.is-done {
+  background: rgba(56, 189, 248, 0.2);
+  color: #7dd3fc;
+}
+
+.tr-hud-block-pill.is-transition {
+  background: rgba(20, 184, 166, 0.22);
+  color: #5eead4;
+}
+
+.tr-hud-clock {
+  font-family: var(--font-display);
+  font-size: 18px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  color: #f8fafc;
+  font-variant-numeric: tabular-nums;
+  min-width: 44px;
+  text-align: center;
+}
+
+.tr-hud-clock.is-running {
+  color: #86efac;
+}
+
+.tr-hud-clock.is-urgent {
+  color: #fca5a5;
+}
+
+/* Sub-franja informativa de la tarea integrada en #hud-top (cero solape sobre el campo) */
+.tr-topbar-sub {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 20px;
+  padding: 1px 2px 0;
+  min-width: 0;
+}
+
+.tr-hud-phase-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: #4ade80;
+  flex-shrink: 0;
+}
+
+.tr-hud-phase-dot.is-rest { background: #facc15; }
+.tr-hud-phase-dot.is-done { background: #38bdf8; }
+.tr-hud-phase-dot.is-transition { background: #2dd4bf; }
+
+.tr-hud-phase-lbl {
+  font-family: var(--font-display);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  color: #86efac;
+  flex-shrink: 0;
+}
+
+.tr-hud-phase-lbl.is-rest { color: #fde047; }
+.tr-hud-phase-lbl.is-done { color: #7dd3fc; }
+.tr-hud-phase-lbl.is-transition { color: #5eead4; }
+
+.tr-hud-drill-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #cbd5e1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tr-hud-next-drill-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 999px;
+  background: rgba(56, 189, 248, 0.16);
+  border: 1px solid rgba(125, 211, 252, 0.36);
+  color: #bae6fd;
+  font-size: 10.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+/* Barra inferior limpia de Entreno (Iniciar/Pausar, Siguiente, Repetir, Voz bajo demanda + versión) */
+.tr-bottom-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  padding: 2px 0;
+}
+
+.bench-version-tag.is-training-ver {
+  border-color: rgba(74, 222, 128, 0.35);
+  color: #86efac;
+  background: rgba(15, 23, 42, 0.55);
+  flex-shrink: 0;
+}
+
+.tr-bottom-controls {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  align-items: center;
+}
+
+.tr-ctrl-btn {
+  height: 38px;
+  padding: 0 8px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(15, 23, 42, 0.72);
+  color: #f8fafc;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 800;
+  white-space: nowrap;
+  cursor: pointer;
+  min-width: 0;
+}
+
+.tr-ctrl-btn.is-primary {
+  background: rgba(34, 197, 94, 0.28);
+  border-color: rgba(74, 222, 128, 0.75);
+  color: #dcfce7;
+}
+
+.tr-ctrl-btn.is-primary.is-running {
+  background: rgba(250, 204, 21, 0.24);
+  border-color: rgba(250, 204, 21, 0.75);
+  color: #fef08a;
+}
+
+.tr-ctrl-btn.is-voice {
+  background: rgba(56, 189, 248, 0.16);
+  border-color: rgba(125, 211, 252, 0.45);
+  color: #e0f2fe;
+}
+
+.tr-ctrl-btn.is-voice.is-speaking {
+  background: rgba(239, 68, 68, 0.24);
+  border-color: rgba(248, 113, 113, 0.75);
+  color: #fee2e2;
+}
+
+/* Fichas de oposición / peto de práctica en Entreno (sin badges de rival R#) */
+.token-practice-opp .token-disc.is-practice-disc {
+  background: var(--token-bg, #f59e0b);
+  border: var(--token-border, 2px) solid #fef3c7;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.42);
+}
+
+.token-practice-opp .token-disc.is-practice-disc .token-role {
+  color: #0f172a;
+  font-weight: 900;
+  letter-spacing: 0.02em;
+}
+
+@media (max-width: 420px) {
+  .tr-hud-mode-btn,
+  .tr-hud-exit-match-btn,
+  .tr-hud-edit-btn {
+    padding: 0 7px;
+    font-size: 11.5px;
+    height: 30px;
+  }
+  .tr-topbar-center {
+    padding: 2px 7px;
+    gap: 5px;
+    height: 30px;
+  }
+  .tr-hud-clock {
+    font-size: 16.5px;
+    min-width: 40px;
+  }
+  .tr-bottom-wrap {
+    gap: 5px;
+  }
+  .tr-bottom-controls {
+    gap: 4px;
+  }
+  .tr-ctrl-btn {
+    height: 36px;
+    padding: 0 5px;
+    gap: 3px;
+    font-size: 11px;
+  }
+}
+
+@media (max-width: 360px) {
+  .tr-hud-mode-btn,
+  .tr-hud-exit-match-btn,
+  .tr-hud-edit-btn {
+    padding: 0 6px;
+    font-size: 11px;
+  }
+  .tr-ctrl-btn {
+    font-size: 10.5px;
+  }
+}
+
+@media (max-width: 335px) {
+  .tr-hud-exit-match-btn > span:not(.hud-ico-2xs) {
+    display: none;
+  }
+}

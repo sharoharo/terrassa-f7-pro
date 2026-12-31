@@ -247,7 +247,7 @@ export class VoiceCoach {
  * Evaluador de alertas automáticas de alta señal para el banquillo.
  */
 export function evaluateVoiceAlerts(store, coach, reason = '') {
-  if (!coach) return;
+  if (!coach || store?.isTrainingMode?.()) return;
   const { state } = store;
   const part = store.getCurrentPart();
 

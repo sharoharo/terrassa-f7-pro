@@ -156,7 +156,7 @@ export function buildPartsQuickData(store) {
 
 export function renderPartsQuickPopover(container, store) {
   if (!container) return;
-  if (!store.state.ui.partsQuickOpen) {
+  if (!store.state.ui.partsQuickOpen || store.isTrainingMode?.()) {
     container.hidden = true;
     container.innerHTML = '';
     return;

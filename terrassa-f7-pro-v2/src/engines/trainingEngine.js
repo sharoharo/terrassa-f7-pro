@@ -2423,8 +2423,34 @@ export function generateBalancedSession75(seedIndex = 0) {
   ];
 }
 
+const PRACTICE_OPP_ROLE_BY_CAT = {
+  CAL: 'PRE',
+  POS: 'PRE',
+  ATA: 'DEF',
+  TRA: 'OP',
+  ABP: 'DEF',
+  POR: 'ATA',
+  DEF: 'ATA',
+  SEG: 'OP',
+  PRE: 'SAL',
+  ABD: 'ATA',
+  DEC: 'OP',
+  TRS: 'OP',
+};
+
+const PRACTICE_HOME_ROLE_BY_SLOT = {
+  P: 'POR',
+  CI: 'DEF',
+  CD: 'DEF',
+  MC: 'MED',
+  EI: 'EXT',
+  ED: 'EXT',
+  DC: 'DEL',
+};
+
 /**
  * Adapta los slots del ejercicio a los jugadores reales disponibles de la plantilla S12C.
+ * Asigna roles de práctica (sin etiquetas de rival `R#`) para mantener el campo de entreno limpio.
  */
 export function resolveDrillToPlayers(drill, players = []) {
   const list = Array.isArray(players) ? players : [];
@@ -2439,22 +2465,31 @@ export function resolveDrillToPlayers(drill, players = []) {
       pool.find((p) => !used.has(p.id)) ||
       null;
     if (pick) used.add(pick.id);
+    const practiceRole = st.role || PRACTICE_HOME_ROLE_BY_SLOT[st.slot] || st.slot || 'JUG';
     return {
       id: `tr_h_${idx}`,
       slot: st.slot,
+      practiceRole,
       x: st.x,
       y: st.y,
       playerId: pick?.id || null,
     };
   });
 
-  const awayTokens = (drill?.layout?.awayTokens || []).map((a, idx) => ({
-    id: `tr_a_${idx}`,
-    number: a.number ?? idx + 1,
-    slot: `R${a.number ?? idx + 1}`,
-    x: a.x,
-    y: a.y,
-  }));
+  const defaultOppRole = PRACTICE_OPP_ROLE_BY_CAT[drill?.category] || 'OP';
+  const awayTokens = (drill?.layout?.awayTokens || []).map((a, idx) => {
+    const rawRole = String(a.role || a.practiceRole || defaultOppRole).trim().toUpperCase();
+    const safeRole = /^R\d*$/i.test(rawRole) ? 'OP' : rawRole;
+    return {
+      id: `tr_a_${idx}`,
+      number: a.number ?? idx + 1,
+      slot: safeRole,
+      practiceRole: safeRole,
+      isPracticeOpposition: true,
+      x: a.x,
+      y: a.y,
+    };
+  });
 
   const extraItems = (drill?.layout?.cones || []).map((c, idx) => ({
     id: `tr_cone_${idx}_${uuidv4().slice(0, 4)}`,
