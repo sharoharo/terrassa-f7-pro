@@ -48,7 +48,9 @@ import { renderPartsOverviewModal } from './modes/partsOverviewModal.js';
 import { buildLockerBriefingData, renderLockerBriefingModal } from './modes/lockerBriefingModal.js';
 import { renderTrainingModal } from './modes/trainingModal.js';
 import { renderLaunchPickerModal } from './modes/launchPickerModal.js';
+import { renderStageScreens } from './modes/stageScreens.js';
 import {
+  TRAINING_SESSION_TEMPLATES,
   buildTrainingSessionPrintHtml,
   exportTrainingSessionToPNG,
   formatTrainingSessionText,
@@ -91,6 +93,7 @@ const dom = {
   drawer: document.getElementById('drawer-layer'),
   config: document.getElementById('config-layer'),
   partsQuick: document.getElementById('parts-quick-layer'),
+  stageScreen: document.getElementById('stage-screen-layer'),
   lockerBriefing: document.getElementById('locker-briefing-layer'),
   trainingModal: document.getElementById('training-modal-layer'),
   launchPicker: document.getElementById('launch-picker-layer'),
@@ -635,18 +638,21 @@ function handleBreakTimerTick() {
 
 function render(reason = 'update') {
   const appMode = store.getAppMode();
+  const navStage = store.getNavStage();
+  const stageBlocking = store.isBlockingStageScreenOpen();
   const isTraining = appMode === 'training';
   const explainMode = !isTraining && Boolean(store.state.ui.explainMode);
   const explainLocked = Boolean(store.state.ui.explainLocked);
   const screenLocked = Boolean(store.state.ui.screenLocked);
 
   dom.app.dataset.appMode = appMode;
+  dom.app.dataset.navStage = navStage;
   dom.app.dataset.mode = store.state.mode;
   dom.app.dataset.orientation = 'portrait';
   dom.app.dataset.explain = String(explainMode);
   dom.app.dataset.locked = String(screenLocked);
   dom.app.dataset.railLabels = String(Boolean(store.state.ui.showRailLabels));
-  const modalBlocked = explainMode || store.state.mode === 'config' || Boolean(store.state.ui.activeDrawer) || Boolean(store.state.ui.setupWizard) || Boolean(store.state.ui.gestureGuideOpen) || Boolean(store.state.ui.partsOverviewOpen) || Boolean(store.state.ui.partsQuickOpen) || Boolean(store.state.ui.lockerBriefingOpen) || Boolean(store.state.ui.trainingOpen) || Boolean(store.state.ui.launchPickerOpen);
+  const modalBlocked = explainMode || stageBlocking || store.state.mode === 'config' || Boolean(store.state.ui.activeDrawer) || Boolean(store.state.ui.setupWizard) || Boolean(store.state.ui.gestureGuideOpen) || Boolean(store.state.ui.partsOverviewOpen) || Boolean(store.state.ui.partsQuickOpen) || Boolean(store.state.ui.lockerBriefingOpen) || Boolean(store.state.ui.trainingOpen) || Boolean(store.state.ui.launchPickerOpen);
   const leftOpen = Boolean(store.state.ui.leftRailOpen) && !modalBlocked;
   const rightOpen = Boolean(store.state.ui.rightRailOpen) && !modalBlocked;
   dom.app.dataset.leftOpen = String(leftOpen);
@@ -674,7 +680,7 @@ function render(reason = 'update') {
   store.state.orientation = 'portrait';
 
   if (reason === 'timerTick') {
-    if (!isTraining) {
+    if (!isTraining && !stageBlocking) {
       updateClockOnly(store.getLiveElapsedSec());
       updateMatchProgressOnly(store);
     }
@@ -684,12 +690,13 @@ function render(reason = 'update') {
   const threatDockChanged = dom.pitch?.dataset?.hasThreatDock !== String(hasThreatDock);
   if (threatDockChanged && dom.pitch) dom.pitch.dataset.hasThreatDock = String(hasThreatDock);
 
-  if (threatDockChanged || ['init', 'hydrate', 'resize', 'explain', 'reset', 'import', 'playEditor', 'tool', 'playbookApply', 'appMode', 'training'].includes(reason)) {
+  if (threatDockChanged || ['init', 'hydrate', 'resize', 'explain', 'reset', 'import', 'playEditor', 'tool', 'playbookApply', 'appMode', 'training', 'navStage', 'team'].includes(reason)) {
     renderPitchSVG(dom.pitch, metrics);
   }
 
   const canAnimateMotion =
     !isTraining &&
+    !stageBlocking &&
     (reason === 'playbookApply' || reason === 'formation') &&
     Boolean(lastBoardSnapshot) &&
     !activeDraggingTokenId &&
@@ -704,7 +711,7 @@ function render(reason = 'update') {
           : 980;
     launchBoardTransition(getLiveBoardSnapshotForMotion(board), board, { durationMs });
   } else {
-    if (!['playEditor', 'clock', 'bench', 'drawer', 'guide', 'wizard', 'overview', 'partsQuick', 'locker', 'launchPicker'].includes(reason)) {
+    if (!['playEditor', 'clock', 'bench', 'drawer', 'guide', 'wizard', 'overview', 'partsQuick', 'locker', 'launchPicker', 'navStage', 'teamEditor', 'matchCreate'].includes(reason)) {
       cancelBoardTransition();
     }
     if (!activeTransition) {
@@ -756,7 +763,32 @@ function render(reason = 'update') {
     renderConfigView(dom.config, store);
     renderPartsQuickPopover(dom.partsQuick, store);
     renderLockerBriefingModal(dom.lockerBriefing, store);
+
+    // Preserve active text input focus in stageScreen or trainingModal during live typing
     const activeEl = document.activeElement;
+    let stageFocusSel = null;
+    if (activeEl && dom.stageScreen?.contains?.(activeEl)) {
+      if (activeEl.dataset?.teField) {
+        stageFocusSel = `[data-te-field="${activeEl.dataset.teField}"]`;
+      } else if (activeEl.dataset?.tePid && activeEl.dataset?.tePfield) {
+        stageFocusSel = `[data-te-pid="${activeEl.dataset.tePid}"][data-te-pfield="${activeEl.dataset.tePfield}"]`;
+      } else if (activeEl.dataset?.mcField) {
+        stageFocusSel = `[data-mc-field="${activeEl.dataset.mcField}"]`;
+      }
+    }
+    const stageSelStart = stageFocusSel ? activeEl.selectionStart : null;
+    const stageSelEnd = stageFocusSel ? activeEl.selectionEnd : null;
+    renderStageScreens(dom.stageScreen, store);
+    if (stageFocusSel && dom.stageScreen) {
+      const nextEl = dom.stageScreen.querySelector(stageFocusSel);
+      if (nextEl) {
+        nextEl.focus();
+        if (typeof stageSelStart === 'number' && typeof nextEl.setSelectionRange === 'function') {
+          try { nextEl.setSelectionRange(stageSelStart, stageSelEnd ?? stageSelStart); } catch {}
+        }
+      }
+    }
+
     const preserveAttr =
       activeEl?.matches?.('[data-training-search]')
         ? '[data-training-search]'
@@ -775,7 +807,14 @@ function render(reason = 'update') {
         }
       }
     }
-    renderLaunchPickerModal(dom.launchPicker, store);
+    if (stageBlocking) {
+      if (dom.launchPicker) {
+        dom.launchPicker.hidden = true;
+        dom.launchPicker.innerHTML = '';
+      }
+    } else {
+      renderLaunchPickerModal(dom.launchPicker, store);
+    }
     renderPartsOverviewModal(dom.partsOverview, store);
     renderMatchSetupWizard(dom.setupWizard, store);
     renderGestureGuideModal(dom.gestureGuide, store);
@@ -798,9 +837,10 @@ document.addEventListener('pointerdown', (e) => {
     return;
   }
 
-  // Block edge-swipe when modals/drawers/explain/config/wizard/guide/overview/partsQuick/locker/training/launchPicker are active
+  // Block edge-swipe when modals/drawers/staged screens are active
   if (
     store.state.ui.explainMode ||
+    store.isBlockingStageScreenOpen() ||
     store.state.mode === 'config' ||
     store.state.ui.activeDrawer ||
     store.state.ui.setupWizard ||
@@ -2124,27 +2164,225 @@ document.addEventListener('click', async (e) => {
     return;
   }
 
-  // Selector inicial de modo (Modo Partido vs Modo Entrenamiento, v2.30)
+  // Navegación por etapas estrictamente separada: Equipo → Hub → Entreno / Partido (v3.4)
+  if (act === 'nav:teamSelect') {
+    stopPlayAnim();
+    voiceCoach.stopAll?.();
+    store.openTeamSelector();
+    return;
+  }
+  if (act === 'nav:teamHub') {
+    stopPlayAnim();
+    voiceCoach.stopAll?.();
+    store.openTeamHub();
+    return;
+  }
+  if (act === 'nav:trainingMenu') {
+    stopPlayAnim();
+    voiceCoach.stopAll?.();
+    store.openTrainingMenu();
+    return;
+  }
+  if (act === 'nav:matchMenu') {
+    stopPlayAnim();
+    voiceCoach.stopAll?.();
+    await store.openMatchMenu();
+    return;
+  }
+
+  // Gestión de Equipos (`teams`)
+  if (act.startsWith('team:select:')) {
+    const tid = act.slice(12);
+    const t = await store.selectTeam(tid, { goToHub: true });
+    if (t) toast(`Equipo activo: ${t.name}`, { durationMs: 1800 });
+    return;
+  }
+  if (act === 'team:create') {
+    store.openTeamEditor(null, { required: store.state.teams.length === 0 });
+    return;
+  }
+  if (act === 'team:editActive') {
+    const t = store.getActiveTeam();
+    if (t) store.openTeamEditor(t.id);
+    return;
+  }
+  if (act.startsWith('team:edit:')) {
+    store.openTeamEditor(act.slice(10));
+    return;
+  }
+  if (act.startsWith('team:delete:')) {
+    const tid = act.slice(12);
+    const target = (store.state.teams || []).find((t) => t.id === tid);
+    if (!target) return;
+    const ok = window.confirm(`¿Eliminar el equipo «${target.name}» y sus partidos asociados?`);
+    if (!ok) return;
+    await store.deleteTeam(tid);
+    toast(store.state.teams.length === 0 ? 'Equipo borrado · Crea tu nuevo equipo' : `Equipo «${target.name}» eliminado`, { durationMs: 2400 });
+    return;
+  }
+  if (act === 'team:seedDefault') {
+    const seeded = await store.seedDefaultTerrassaTeam();
+    if (seeded) toast(`${seeded.name} (${seeded.season}) cargado`, { durationMs: 2200 });
+    return;
+  }
+  if (act.startsWith('teamEditor:color:')) {
+    store.updateTeamEditorDraft({ color: act.slice(17) });
+    return;
+  }
+  if (act === 'teamEditor:addPlayer') {
+    store.addTeamEditorPlayer();
+    return;
+  }
+  if (act.startsWith('teamEditor:togglePlayer:')) {
+    store.setTeamEditorEditingPlayer(act.slice(24));
+    return;
+  }
+  if (act.startsWith('teamEditor:removePlayer:')) {
+    store.removeTeamEditorPlayer(act.slice(24));
+    return;
+  }
+  if (act.startsWith('teamEditor:secUp:') || act.startsWith('teamEditor:secDown:') || act.startsWith('teamEditor:secRem:')) {
+    const [, op, pid, pos] = act.split(':');
+    const draft = store.state.ui.teamEditor?.draft;
+    const pl = (draft?.players || []).find((p) => p.id === pid);
+    if (!pl) return;
+    const list = [...(pl.secondaryPos || [])];
+    const idx = list.indexOf(pos);
+    if (idx < 0) return;
+    if (op === 'secUp' && idx > 0) {
+      [list[idx - 1], list[idx]] = [list[idx], list[idx - 1]];
+    } else if (op === 'secDown' && idx < list.length - 1) {
+      [list[idx], list[idx + 1]] = [list[idx + 1], list[idx]];
+    } else if (op === 'secRem') {
+      list.splice(idx, 1);
+    }
+    store.updateTeamEditorPlayer(pid, { secondaryPos: list });
+    return;
+  }
+  if (act === 'teamEditor:save') {
+    const res = await store.saveTeamEditor();
+    if (res.ok) {
+      toast(`Equipo guardado: ${res.team.name}`, { durationMs: 2200 });
+    } else if (res.error) {
+      toast(res.error, { durationMs: 2600 });
+    }
+    return;
+  }
+
+  // Submenú Entreno (Entreno nuevo / Entreno existente + resolveTrainingForTeam)
+  if (act === 'training:newBuilder') {
+    stopPlayAnim();
+    store.openNewTrainingBuilder();
+    return;
+  }
+  if (act.startsWith('trainingMenu:filter:')) {
+    store.setTrainingMenuFilter(act.slice(20));
+    return;
+  }
+  if (act.startsWith('training:runBuiltin:')) {
+    const tplId = act.slice(20);
+    const tpl = TRAINING_SESSION_TEMPLATES.find((t) => t.id === tplId);
+    if (tpl) {
+      const active = store.launchTrainingForActiveTeam(
+        { id: tpl.id, name: tpl.label, drillIds: [...tpl.drillIds] },
+        { startIndex: 0, autoStart: false }
+      );
+      if (active) toast(`Entreno adaptado a ${active.teamName}: ${active.drillTitle}`, { durationMs: 2400 });
+    }
+    return;
+  }
+  if (act.startsWith('training:runSaved:')) {
+    const sid = act.slice(18);
+    const sess = (store.state.trainingTemplates || []).find((s) => s.id === sid);
+    if (sess) {
+      const active = store.launchTrainingForActiveTeam(sess, { startIndex: 0, autoStart: false });
+      if (active) toast(`Ejecutando «${sess.name}» con ${active.teamName}`, { durationMs: 2400 });
+    }
+    return;
+  }
+  if (act.startsWith('training:editSaved:')) {
+    const sid = act.slice(19);
+    const sess = store.loadSavedTrainingSession(sid);
+    if (sess) {
+      store.openTrainingModal();
+    }
+    return;
+  }
+
+  // Submenú Partido (Partido nuevo / Partido existente por teamId)
+  if (act === 'match:newSetup') {
+    stopPlayAnim();
+    store.openNewMatchSetup();
+    return;
+  }
+  if (act.startsWith('match:open:')) {
+    const mid = act.slice(11);
+    const opened = await store.openExistingMatch(mid);
+    if (opened) {
+      toast(`Partido cargado: ${opened.homeName} vs ${opened.rival?.name || 'RIVAL'}`, { durationMs: 2200 });
+    }
+    return;
+  }
+  if (act.startsWith('match:delete:')) {
+    const mid = act.slice(13);
+    if (!window.confirm('¿Eliminar este partido guardado?')) return;
+    if (await store.deleteTeamMatch(mid)) {
+      toast('Partido eliminado', { durationMs: 1800 });
+    }
+    return;
+  }
+  if (act.startsWith('matchCreate:preset:')) {
+    store.updateMatchCreateDraft({ presetId: act.slice(19) });
+    return;
+  }
+  if (act.startsWith('matchCreate:periods:')) {
+    store.updateMatchCreateDraft({ periodCount: Number(act.slice(20)) });
+    return;
+  }
+  if (act.startsWith('matchCreate:duration:')) {
+    store.updateMatchCreateDraft({ periodDurationSec: Number(act.slice(21)) });
+    return;
+  }
+  if (act.startsWith('matchCreate:rivalForm:')) {
+    store.updateMatchCreateDraft({ rivalFormation: act.slice(22) });
+    return;
+  }
+  if (act.startsWith('matchCreate:rivalColor:')) {
+    store.updateMatchCreateDraft({ rivalColor: act.slice(23) });
+    return;
+  }
+  if (act.startsWith('matchCreate:cycleCallup:')) {
+    store.cycleMatchCreateCallup(act.slice(24));
+    return;
+  }
+  if (act === 'matchCreate:allPresent') {
+    store.setAllMatchCreateCallupPresent();
+    toast('Todos marcados como convocados', { durationMs: 1600 });
+    return;
+  }
+  if (act === 'match:createAndStart') {
+    const created = await store.createAndStartMatchFromDraft();
+    if (created) {
+      toast(`Partido listo: ${created.homeName} vs ${created.rival?.name || 'RIVAL'}`, { durationMs: 2400 });
+    }
+    return;
+  }
+
+  // Selector inicial de modo (compatibilidad)
   if (act === 'launch:open') {
     stopPlayAnim();
     voiceCoach.stopAll?.();
-    store.openLaunchPicker();
+    store.openTeamHub();
     return;
   }
   if (act === 'launch:match') {
     voiceCoach.stopAll?.();
-    if (store.isTrainingMode() || store.state.ui.trainingActive) {
-      store.setAppMode('match', { keepTrainingActive: false });
-    } else {
-      store.closeLaunchPicker();
-    }
-    store.maybeShowGestureGuideOnFirstVisit();
+    await store.openMatchMenu();
     return;
   }
   if (act === 'launch:training') {
     stopPlayAnim();
-    store.closeLaunchPicker();
-    store.openTrainingModal();
+    store.openTrainingMenu();
     return;
   }
   if (act === 'launch:locker') {
@@ -2415,9 +2653,14 @@ document.addEventListener('click', async (e) => {
     toast(`Voz: ${drill.code || drill.title}`, { durationMs: 1800 });
     return;
   }
+  if (act === 'training:prevDrill') {
+    const prev = store.prevTrainingSessionDrill();
+    if (prev) toast(`Ejercicio ${prev.drillIndex + 1}/${prev.totalDrills}: ${prev.drillTitle}`, { durationMs: 2200 });
+    return;
+  }
   if (act === 'training:nextDrill') {
     const next = store.nextTrainingSessionDrill();
-    if (next) toast(`Siguiente tarea lista: ${next.drillTitle}`, { durationMs: 2400 });
+    if (next) toast(`Ejercicio ${(next.drillIndex ?? 0) + 1}/${next.totalDrills || 1}: ${next.drillTitle}`, { durationMs: 2400 });
     return;
   }
   if (act === 'training:exit') {
@@ -2537,6 +2780,36 @@ document.addEventListener('click', async (e) => {
 
 // ---- Input / Change / Submit Listeners ----
 document.addEventListener('input', (e) => {
+  if (e.target?.dataset?.teField) {
+    store.updateTeamEditorDraft({ [e.target.dataset.teField]: e.target.value });
+    return;
+  }
+  if (e.target?.dataset?.mcField) {
+    store.updateMatchCreateDraft({ [e.target.dataset.mcField]: e.target.value });
+    return;
+  }
+  if (e.target?.dataset?.teSkillId) {
+    const pid = e.target.dataset.teSkillId;
+    const key = e.target.dataset.teSkillKey;
+    const clamped = Math.max(1, Math.min(5, Math.round(Number(e.target.value) || 3)));
+    const valEl = e.target.closest('.stg-skill-row')?.querySelector('[data-te-skill-val]');
+    if (valEl) valEl.textContent = String(clamped);
+    store.updateTeamEditorPlayer(pid, { skills: { [key]: clamped } }, { silent: true });
+    return;
+  }
+  if (e.target?.dataset?.tePid && e.target?.dataset?.tePfield) {
+    const pid = e.target.dataset.tePid;
+    const field = e.target.dataset.tePfield;
+    if (field === 'name' || field === 'fullName' || field === 'dorsal' || field === 'aliases') {
+      const val = field === 'dorsal'
+        ? Math.max(1, Math.min(99, Number(e.target.value) || 1))
+        : field === 'aliases'
+          ? e.target.value.split(',').map((a) => a.trim()).filter(Boolean)
+          : e.target.value;
+      store.updateTeamEditorPlayer(pid, { [field]: val }, { silent: field === 'aliases' });
+    }
+    return;
+  }
   if (e.target?.matches?.('[data-training-search]')) {
     store.setTrainingFilters({ query: e.target.value });
     return;
@@ -2600,6 +2873,42 @@ document.addEventListener('input', (e) => {
 });
 
 document.addEventListener('change', async (e) => {
+  if (e.target?.dataset?.teField) {
+    store.updateTeamEditorDraft({ [e.target.dataset.teField]: e.target.value });
+    return;
+  }
+  if (e.target?.dataset?.teAddSec) {
+    const pid = e.target.dataset.teAddSec;
+    const pos = e.target.value;
+    if (pos) {
+      const pl = (store.state.ui.teamEditor?.draft?.players || []).find((p) => p.id === pid);
+      if (pl) {
+        const list = [...(pl.secondaryPos || [])];
+        if (!list.includes(pos) && pos !== pl.primaryPos) {
+          list.push(pos);
+          store.updateTeamEditorPlayer(pid, { secondaryPos: list });
+        }
+      }
+    }
+    return;
+  }
+  if (e.target?.dataset?.tePid && e.target?.dataset?.tePfield) {
+    const pid = e.target.dataset.tePid;
+    const field = e.target.dataset.tePfield;
+    const val = field === 'dorsal'
+      ? Math.max(1, Math.min(99, Number(e.target.value) || 1))
+      : field === 'aliases'
+        ? e.target.value.split(',').map((a) => a.trim()).filter(Boolean)
+        : e.target.value;
+    store.updateTeamEditorPlayer(pid, { [field]: val });
+    return;
+  }
+  if (e.target?.dataset?.teSkillId) {
+    store.updateTeamEditorPlayer(e.target.dataset.teSkillId, {
+      skills: { [e.target.dataset.teSkillKey]: Math.max(1, Math.min(5, Math.round(Number(e.target.value) || 3))) },
+    });
+    return;
+  }
   if (e.target.matches('[data-training-voice-toggle]')) {
     const on = store.setTrainingVoiceEnabled(e.target.checked);
     toast(on ? 'Indicaciones por voz: activadas' : 'Indicaciones por voz: silenciadas', { durationMs: 1800 });
@@ -3449,6 +3758,13 @@ document.addEventListener('keydown', (e) => {
       store.closeTrainingModal();
       return;
     }
+    if (store.isBlockingStageScreenOpen()) {
+      const st = store.getNavStage();
+      if (st === 'match-create') store.openMatchMenu();
+      else if (st === 'match-menu' || st === 'training-menu') store.openTeamHub();
+      else if (st === 'team-editor' && !store.state.ui.teamEditor?.required) store.openTeamSelector();
+      return;
+    }
     if (store.state.ui.lockerBriefingOpen) {
       if (lockerAnimTimer) {
         window.clearInterval(lockerAnimTimer);
@@ -3492,7 +3808,7 @@ document.addEventListener('keydown', (e) => {
 new ResizeObserver(() => render('resize')).observe(dom.stage);
 
 function syncRightHandleIfNeeded() {
-  if (store.state.ui.rightRailOpen || store.state.ui.explainMode || store.state.ui.activeDrawer || store.state.ui.partsOverviewOpen || store.state.ui.partsQuickOpen || store.state.ui.lockerBriefingOpen || store.state.ui.trainingOpen || store.state.ui.launchPickerOpen || store.state.mode === 'config') return;
+  if (store.isBlockingStageScreenOpen() || store.state.ui.rightRailOpen || store.state.ui.explainMode || store.state.ui.activeDrawer || store.state.ui.partsOverviewOpen || store.state.ui.partsQuickOpen || store.state.ui.lockerBriefingOpen || store.state.ui.trainingOpen || store.state.ui.launchPickerOpen || store.state.mode === 'config') return;
   const s = store.getRightRailAlertSummary();
   const key = `${s.hasCritical ? 1 : 0}:${s.hasSuggestion ? 1 : 0}:${s.alertCount}`;
   if (key !== lastHandleCriticalKey) {
@@ -3575,8 +3891,8 @@ if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
 render('init');
 store.hydrate().then(() => {
   supabaseAdapter.updateConfig(store.state.syncConfig);
-  const openedLaunch = store.maybeOpenLaunchPickerOnStartup();
-  if (!openedLaunch) {
+  const startupStage = store.resolveStartupStage();
+  if (!startupStage) {
     store.maybeShowGestureGuideOnFirstVisit();
   }
 });

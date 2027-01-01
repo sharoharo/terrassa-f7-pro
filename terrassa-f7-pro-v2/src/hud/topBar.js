@@ -20,7 +20,6 @@ function renderTrainingTopBar(container, store) {
   const { state } = store;
   const active = state.ui.trainingActive;
   const t = active?.timer || null;
-  const isWork = !t || t.phase === 'work';
   const isRest = Boolean(t && t.phase === 'rest');
   const isDone = Boolean(t && t.phase === 'done');
   const isTransition = Boolean(active?.isTransition);
@@ -39,39 +38,41 @@ function renderTrainingTopBar(container, store) {
             : 'LISTO';
   const blockBadge = t ? `S${t.currentSeries}/${t.totalSeries}` : 'S—';
   const clockText = t ? formatTrainingClock(t.remainingSec) : '00:00';
+  const drillIndex = Number(active?.drillIndex ?? state.ui.trainingDrillIndex ?? 0);
+  const totalDrills = Math.max(1, Number(active?.totalDrills || state.ui.resolvedTraining?.drills?.length || state.ui.trainingSessionIds?.length || 1));
+  const stepBadge = `Ej.${drillIndex + 1}/${totalDrills}`;
   const drillTitle = active
     ? `${active.drillCode ? `${active.drillCode} · ` : ''}${active.drillTitle}`
     : 'Sin tarea cargada — abre Ficha';
-  const sessionIds = Array.isArray(state.ui.trainingSessionIds) ? state.ui.trainingSessionIds : [];
-  const hasNextInSession = Boolean(active && sessionIds.length > 1 && sessionIds.includes(active.drillId));
+  const teamLabel = active?.teamName || store.getActiveTeam?.()?.shortName || '';
 
   container.innerHTML = `
-    <div class="tr-topbar-shell ${phaseCls} ${isUrgent ? 'is-urgent' : ''}" role="region" aria-label="Cabecera de modo Entreno">
+    <div class="tr-topbar-shell ${phaseCls} ${isUrgent ? 'is-urgent' : ''}" role="region" aria-label="Cabecera del Ejecutor de Entreno">
       <div class="tr-topbar-row">
         <div class="tr-topbar-left">
           <button
             type="button"
             class="tr-hud-mode-btn"
-            data-action="launch:open"
-            title="Modo Entreno — abrir selector de modo"
-            aria-label="Modo Entreno — cambiar modo"
+            data-action="nav:trainingMenu"
+            title="Volver al menú de Entreno"
+            aria-label="Volver a Entrenos"
           >
             ${icon('chevronLeft', 'hud-ico-2xs')}
-            <span>Entreno</span>
+            <span>Entrenos</span>
           </button>
           <button
             type="button"
             class="tr-hud-exit-match-btn"
-            data-action="training:exit"
-            title="Salir de Entreno y volver a Partido"
-            aria-label="Volver a Partido"
+            data-action="nav:teamHub"
+            title="Volver al Hub del equipo"
+            aria-label="Volver al Hub del equipo"
           >
-            ${icon('ball', 'hud-ico-2xs')}
-            <span>Partido</span>
+            <span>Hub</span>
           </button>
         </div>
 
         <div class="tr-topbar-center" aria-live="polite">
+          <span class="tr-hud-step-pill" id="training-hud-step" title="Ejercicio ${drillIndex + 1} de ${totalDrills}">${stepBadge}</span>
           <span class="tr-hud-block-pill ${phaseCls}" id="training-hud-block" title="Serie actual (${phaseLabel})">${blockBadge}</span>
           <strong id="training-hud-clock" class="tr-hud-clock ${t?.running ? 'is-running' : ''} ${isUrgent ? 'is-urgent' : ''}">${clockText}</strong>
         </div>
@@ -94,11 +95,7 @@ function renderTrainingTopBar(container, store) {
         <span class="tr-hud-phase-dot ${phaseCls}" aria-hidden="true"></span>
         <span class="tr-hud-phase-lbl ${phaseCls}" id="training-hud-phase">${phaseLabel}</span>
         <span class="tr-hud-drill-title" title="${escapeHtml(drillTitle)}">${escapeHtml(drillTitle)}</span>
-        ${
-          hasNextInSession
-            ? `<button type="button" class="tr-hud-next-drill-btn" data-action="training:nextDrill" title="Cargar siguiente tarea de tu sesión"><span>Sig. tarea</span>${icon('next', 'hud-ico-2xs')}</button>`
-            : ''
-        }
+        ${teamLabel ? `<span class="tr-hud-team-tag">${escapeHtml(teamLabel)}</span>` : ''}
       </div>
     </div>
   `;
@@ -138,6 +135,16 @@ export function renderTopBar(container, store) {
   container.innerHTML = `
     <div class="topbar-shell">
       <div class="topbar-left">
+        <button
+          type="button"
+          class="topbar-back-stage-btn"
+          data-action="nav:matchMenu"
+          title="Volver a Partidos del equipo"
+          aria-label="Volver a Partidos"
+        >
+          ${icon('chevronLeft', 'hud-ico-xs')}
+        </button>
+
         <div class="topbar-pill formation-pill">
           <select class="topbar-select" data-team-formation aria-label="Esquema de nuestro equipo">${teamFormOpts}</select>
           <button
@@ -211,16 +218,6 @@ export function renderTopBar(container, store) {
             ${icon('reset', 'hud-ico-xs')}
           </button>
         </div>
-
-        <button
-          type="button"
-          class="topbar-training-btn ${state.ui.trainingOpen ? 'is-active' : ''}"
-          data-action="training:open"
-          title="Abrir planificador de entrenamientos (46 ejercicios · 75 min)"
-          aria-label="Abrir Modo Entrenamiento"
-        >
-          ${icon('cone', 'hud-ico-xs')}<span>Entreno</span>
-        </button>
       </div>
 
       <div class="topbar-right">

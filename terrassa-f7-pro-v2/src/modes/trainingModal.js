@@ -830,8 +830,8 @@ export function renderTrainingModal(container, store) {
     <div class="tr-backdrop" data-action="training:close"></div>
     <section class="tr-sheet is-clean" role="dialog" aria-modal="true" aria-label="Modo Entrenamiento">
       <header class="tr-head is-single-row">
-        <button type="button" class="tr-back-btn" data-action="launch:open" aria-label="Volver a modos">
-          <span>← Modos</span>
+        <button type="button" class="tr-back-btn" data-action="nav:trainingMenu" aria-label="Volver a Entrenos">
+          <span>← Entrenos</span>
         </button>
 
         <h1 class="tr-head-title">${escapeHtml(shortTitle)}</h1>
@@ -845,11 +845,11 @@ export function renderTrainingModal(container, store) {
           <details class="tr-more-menu">
             <summary class="tr-icon-btn" aria-label="Más opciones" title="Más opciones">⋯</summary>
             <div class="tr-more-popover" role="menu">
+              <button type="button" class="tr-more-item" role="menuitem" data-action="training:saveSession">${icon('check', 'hud-ico-xs')}<span>Guardar plantilla</span></button>
               <button type="button" class="tr-more-item" role="menuitem" data-action="training:exportPng">${icon('download', 'hud-ico-xs')}<span>Exportar PNG</span></button>
               <button type="button" class="tr-more-item" role="menuitem" data-action="training:exportText">${icon('copy', 'hud-ico-xs')}<span>Compartir texto</span></button>
               <button type="button" class="tr-more-item" role="menuitem" data-action="training:printSession">${icon('present', 'hud-ico-xs')}<span>Imprimir ficha</span></button>
-              <button type="button" class="tr-more-item" role="menuitem" data-action="training:openConfig">${icon('gear', 'hud-ico-xs')}<span>Ajustes</span></button>
-              <div class="tr-more-note">Sin tocar actas oficiales</div>
+              <div class="tr-more-note">Sin tocar actas de partido</div>
             </div>
           </details>
         </div>
@@ -866,8 +866,8 @@ export function renderTrainingModal(container, store) {
       <footer class="tr-foot is-two-actions">
         ${
           data.isActiveOnPitch
-            ? `<button type="button" class="tr-foot-btn is-exit" data-action="training:exit"><span>Volver al partido</span></button>`
-            : `<button type="button" class="tr-foot-btn" data-action="training:close"><span>Ir a Partido</span></button>`
+            ? `<button type="button" class="tr-foot-btn" data-action="training:close"><span>Volver al ejecutor</span></button>`
+            : `<button type="button" class="tr-foot-btn" data-action="nav:trainingMenu"><span>Volver a Entrenos</span></button>`
         }
         <button type="button" class="tr-foot-btn is-go" data-action="training:start:${selected.id}">
           ${icon('play', 'hud-ico-xs')}<span>Cargar en campo</span>

@@ -172,17 +172,17 @@ test('v2.29: sesión del día, comandos de voz de entrenamiento, accesos UI y ca
   assert.equal(rExit.ok, true);
   assert.equal(store.state.ui.trainingActive, null);
 
-  // Accesos UI en Playbook drawer y Vista rápida de partes
+  // Aislamiento v3.4: el drawer de Jugadas y la Vista rápida de partes en Partido ya NO mezclan accesos de Entreno
   const drawerEl = fakeContainer();
   store.setDrawer('playbook');
   renderDrawer(drawerEl, store);
-  assert.ok(drawerEl.innerHTML.includes('data-action="training:open"'));
+  assert.equal(drawerEl.innerHTML.includes('data-action="training:open"'), false);
 
   store.setDrawer(null);
   store.togglePartsQuick(true);
   const popEl = fakeContainer();
   renderPartsQuickPopover(popEl, store);
-  assert.ok(popEl.innerHTML.includes('data-action="training:open"'));
+  assert.equal(popEl.innerHTML.includes('data-action="training:open"'), false);
 
   // Versión v2.29 y caché sw.js con los 3 nuevos módulos
   assert.match(APP_VERSION, /^(?:v2\.(29|[3-9]\d)|v[3-9]\.\d+)$/);

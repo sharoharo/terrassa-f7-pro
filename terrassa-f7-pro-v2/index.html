@@ -3,12 +3,12 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-  <meta name="description" content="Terrassa F7 Pro (Sideline Tablet v3.3) — Modos Partido y Entreno 100% separados, Zona de Entrenos (46 ejercicios · 75 min), pizarra F7 y gestión de partido offline.">
+  <meta name="description" content="Terrassa F7 Pro (Sideline Tablet v4.1) — Flujo por etapas separado: Equipo → Hub → Entreno / Partido, IndexedDB multi-equipo y pizarra F7 offline.">
   <meta name="theme-color" content="#154720">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="Terrassa F7">
-  <title>Terrassa F7 Pro — Sideline Tablet v3.3</title>
+  <title>Terrassa F7 Pro — Sideline Tablet v4.1</title>
   <link rel="icon" type="image/svg+xml" href="./public/icon.svg">
   <link rel="manifest" href="./public/manifest.json">
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -17,7 +17,7 @@
   <link rel="stylesheet" href="./src/styles/sideline.css">
 </head>
 <body>
-  <div id="app" class="app-root app-grid" data-app-mode="match" data-mode="part1" data-orientation="portrait" data-explain="false" data-locked="false" data-left-open="false" data-right-open="false" data-rail-labels="false">
+  <div id="app" class="app-root app-grid" data-app-mode="match" data-nav-stage="match-exec" data-mode="part1" data-orientation="portrait" data-explain="false" data-locked="false" data-left-open="false" data-right-open="false" data-rail-labels="false">
     <!-- Top bar: Match mode (Formations + Score + Clock + P1-PN) OR isolated Training mode (Entreno + S1/4 + Task Clock + Ficha) -->
     <header id="hud-top" class="hud-top grid-top" role="banner"></header>
 
@@ -72,7 +72,8 @@
     <!-- z-45: 1-tap Compact Quick Parts Popover -->
     <div id="parts-quick-layer" class="layer-parts-quick" hidden aria-live="polite"></div>
 
-    <!-- z-46/48: Locker Briefing, Training Mode, Launch Picker, Parts Overview Extract, Lineup Intro Video Modal, Setup Wizard & 3-card Gesture Guide -->
+    <!-- z-46/48: Staged Flow Screens, Locker Briefing, Training Mode, Launch Picker, Parts Overview, Lineup Video, Setup Wizard & Gesture Guide -->
+    <div id="stage-screen-layer" class="layer-stage" hidden aria-live="polite"></div>
     <div id="locker-briefing-layer" class="layer-locker" hidden aria-live="polite"></div>
     <div id="training-modal-layer" class="layer-training" hidden aria-live="polite"></div>
     <div id="launch-picker-layer" class="layer-launch" hidden aria-live="polite"></div>

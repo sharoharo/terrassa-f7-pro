@@ -428,6 +428,7 @@ export function renderRightEdgeHandle(container, store) {
     Boolean(state.ui.lockerBriefingOpen) ||
     Boolean(state.ui.trainingOpen) ||
     Boolean(state.ui.launchPickerOpen) ||
+    Boolean(store.isBlockingStageScreenOpen?.()) ||
     state.mode === 'config';
 
   if (hideHandle) {
@@ -485,6 +486,7 @@ export function renderLeftEdgeHandle(container, store) {
     Boolean(state.ui.lockerBriefingOpen) ||
     Boolean(state.ui.trainingOpen) ||
     Boolean(state.ui.launchPickerOpen) ||
+    Boolean(store.isBlockingStageScreenOpen?.()) ||
     state.mode === 'config';
 
   if (hideHandle) {

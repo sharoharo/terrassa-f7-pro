@@ -960,7 +960,6 @@ function buildPlaybookDrawer(store) {
     <div class="play-list">${cards || '<p class="muted-xs">Sin jugadas para este filtro o búsqueda.</p>'}</div>
     <div class="play-foot-actions">
       <button type="button" class="btn-primary sm-btn" data-action="locker:open:1">${icon('present', 'hud-ico-xs')}<span>Charla vestuario (Plan)</span></button>
-      <button type="button" class="btn-secondary sm-btn" data-action="training:open">${icon('cone', 'hud-ico-xs')}<span>Entrenamiento</span></button>
       <button type="button" class="btn-secondary sm-btn" data-action="play:restoreSeeds">${icon('refresh', 'hud-ico-xs')}<span>Restaurar 26 ejemplos</span></button>
     </div>
     <div class="abp-scenes-box">

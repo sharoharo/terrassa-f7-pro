@@ -271,20 +271,37 @@ function renderTrainingBottomBar(container, store) {
   const hasTimer = Boolean(t);
   const isRunning = Boolean(t?.running);
   const isDone = Boolean(t?.phase === 'done');
-  const sessionIds = Array.isArray(state.ui.trainingSessionIds) ? state.ui.trainingSessionIds : [];
-  const hasNextDrill = Boolean(active && sessionIds.length > 1 && sessionIds.includes(active.drillId));
-  const canNext = hasTimer && (!isDone || hasNextDrill);
+  const drillIndex = Number(active?.drillIndex ?? state.ui.trainingDrillIndex ?? 0);
+  const totalDrills = Number(active?.totalDrills || state.ui.resolvedTraining?.drills?.length || state.ui.trainingSessionIds?.length || 1);
+  const hasMultiDrills = totalDrills > 1;
+  const canPrevDrill = hasMultiDrills && drillIndex > 0;
+  const canNext = hasTimer && (!isDone || hasMultiDrills);
   const speaking = Boolean(state.training?.speaking);
   const mainLabel = isRunning ? 'Pausar' : 'Iniciar';
   const mainIcon = isRunning ? 'pause' : 'play';
 
   container.innerHTML = `
-    <div class="tr-bottom-wrap" role="region" aria-label="Controles de entrenamiento">
+    <div class="tr-bottom-wrap" role="region" aria-label="Controles del Ejecutor de Entreno">
       <div class="bench-version-tag is-training-ver" title="Terrassa F7 Pro ${APP_VERSION}">
         ${escapeHtml(APP_VERSION)}
       </div>
 
-      <div class="tr-bottom-controls" role="toolbar" aria-label="Controles de serie">
+      <div class="tr-bottom-controls ${hasMultiDrills ? 'has-stepper' : ''}" role="toolbar" aria-label="Controles de ejercicio y series">
+        ${
+          hasMultiDrills
+            ? `<button
+                type="button"
+                class="tr-ctrl-btn is-step"
+                data-action="training:prevDrill"
+                ${canPrevDrill ? '' : 'disabled'}
+                title="Ejercicio anterior de la sesión"
+                aria-label="Ejercicio anterior"
+              >
+                ${icon('prev', 'hud-ico-xs')}
+              </button>`
+            : ''
+        }
+
         <button
           type="button"
           class="tr-ctrl-btn is-primary ${isRunning ? 'is-running' : ''}"
@@ -302,7 +319,7 @@ function renderTrainingBottomBar(container, store) {
           class="tr-ctrl-btn"
           data-action="training:timerSkip"
           ${canNext ? '' : 'disabled'}
-          title="${isDone && hasNextDrill ? 'Cargar siguiente tarea de la sesión' : 'Pasar a la siguiente fase o serie'}"
+          title="${isDone && hasMultiDrills ? 'Cargar siguiente ejercicio de la sesión' : 'Pasar a la siguiente fase o serie'}"
           aria-label="Siguiente fase o serie"
         >
           ${icon('next', 'hud-ico-xs')}
@@ -333,6 +350,20 @@ function renderTrainingBottomBar(container, store) {
           ${icon(speaking ? 'stop' : 'volume', 'hud-ico-xs')}
           <span>Voz</span>
         </button>
+
+        ${
+          hasMultiDrills
+            ? `<button
+                type="button"
+                class="tr-ctrl-btn is-step is-next-drill"
+                data-action="training:nextDrill"
+                title="Siguiente ejercicio de la sesión (${drillIndex + 1}/${totalDrills})"
+                aria-label="Siguiente ejercicio"
+              >
+                <span>Ej.</span>${icon('next', 'hud-ico-2xs')}
+              </button>`
+            : ''
+        }
       </div>
     </div>
   `;

@@ -5,9 +5,9 @@
  *   y: 0 (banda izquierda) → 1 (banda derecha)
  */
 
-import { DEFAULT_TEAM_ID, stampEntity } from '../utils/ids.js';
+import { DEFAULT_TEAM_ID, nowIso, stampEntity, uuidv4 } from '../utils/ids.js';
 
-export const APP_VERSION = 'v3.3';
+export const APP_VERSION = 'v4.1';
 export const OFFICIAL_SQUAD_VERSION = 'terrassa-s12c-official-2026-v2.24';
 
 export const F7_POSITIONS = ['P', 'DD', 'DI', 'C', 'BD', 'BI', 'MC', 'ED', 'EI', 'DC'];
@@ -559,6 +559,120 @@ export function createSeedPlayers(teamId = DEFAULT_TEAM_ID) {
   const matrix = buildMatrixFromPlayers(players, {});
 
   return { players, matrix };
+}
+
+export const TEAM_COLOR_PRESETS = [
+  '#d91b24',
+  '#0284c7',
+  '#15803d',
+  '#eab308',
+  '#7c3aed',
+  '#ea580c',
+  '#0f766e',
+  '#1e293b',
+];
+
+export const DEFAULT_SEED_TEAM_META = {
+  id: DEFAULT_TEAM_ID,
+  name: 'Terrassa FC S12C',
+  shortName: 'TERRASSA',
+  season: 'T26-27',
+  category: 'S12 F7',
+  color: '#d91b24',
+  defaultFormation: '3-3',
+};
+
+export function normalizeTeam(raw = {}) {
+  const id = String(raw?.id || raw?.team_id || `team_${uuidv4().slice(0, 8)}`).trim();
+  const name = String(raw?.name || 'Nuevo Equipo').trim().slice(0, 48) || 'Nuevo Equipo';
+  const shortName = String(raw?.shortName || name.split(/\s+/)[0] || 'EQUIPO')
+    .trim()
+    .toUpperCase()
+    .slice(0, 14) || 'EQUIPO';
+  const season = String(raw?.season || 'T26-27').trim().slice(0, 16) || 'T26-27';
+  const category = String(raw?.category || 'F7').trim().slice(0, 24) || 'F7';
+  const color = /^#[0-9a-fA-F]{3,8}$/.test(String(raw?.color || '').trim())
+    ? String(raw.color).trim()
+    : '#d91b24';
+  const defaultFormation = FORMATIONS[raw?.defaultFormation] ? raw.defaultFormation : '3-3';
+  const players = Array.isArray(raw?.players)
+    ? raw.players.map((p) => normalizePlayer(p, id))
+    : [];
+  const created_at = raw?.created_at || nowIso();
+
+  return stampEntity(
+    {
+      id,
+      team_id: id,
+      name,
+      shortName,
+      season,
+      category,
+      color,
+      defaultFormation,
+      players,
+      created_at,
+    },
+    id
+  );
+}
+
+/**
+ * Siembra oficial del equipo base Terrassa FC S12C (T26-27) con sus 10 jugadores,
+ * alias (incl. pepe/cristian), posiciones principales, secundarias ordenadas y habilidades 1–5.
+ */
+export function createSeedTeam(teamId = DEFAULT_TEAM_ID, existingPlayers = null) {
+  const players =
+    Array.isArray(existingPlayers) && existingPlayers.length > 0
+      ? existingPlayers.map((p) => normalizePlayer(p, teamId))
+      : createSeedPlayers(teamId).players;
+
+  return normalizeTeam({
+    ...DEFAULT_SEED_TEAM_META,
+    id: teamId,
+    team_id: teamId,
+    players,
+  });
+}
+
+export function createBlankTeamDraft() {
+  const id = `team_${uuidv4().slice(0, 8)}`;
+  const starterSlots = [
+    { dorsal: 1, name: 'Portero', primaryPos: 'P', secondaryPos: [] },
+    { dorsal: 2, name: 'Defensa 1', primaryPos: 'DD', secondaryPos: ['C'] },
+    { dorsal: 3, name: 'Defensa 2', primaryPos: 'DI', secondaryPos: ['C'] },
+    { dorsal: 4, name: 'Central', primaryPos: 'C', secondaryPos: ['MC'] },
+    { dorsal: 7, name: 'Extremo D', primaryPos: 'ED', secondaryPos: ['DC'] },
+    { dorsal: 10, name: 'Extremo I', primaryPos: 'EI', secondaryPos: ['DC'] },
+    { dorsal: 9, name: 'Delantero', primaryPos: 'DC', secondaryPos: ['ED', 'EI'] },
+  ];
+  return normalizeTeam({
+    id,
+    name: '',
+    shortName: '',
+    season: 'T26-27',
+    category: 'F7',
+    color: '#0284c7',
+    defaultFormation: '3-3',
+    players: starterSlots.map((s) =>
+      normalizePlayer(
+        {
+          id: `p_${uuidv4().slice(0, 8)}`,
+          name: s.name,
+          fullName: '',
+          dorsal: s.dorsal,
+          primaryPos: s.primaryPos,
+          secondaryPos: s.secondaryPos,
+          aliases: [],
+          skills: { ritmo: 3, gol: 3, defensa: 3, pase: 3, unoVsUno: 3, balonParado: 3 },
+          available: true,
+          status: 'available',
+          userEdited: true,
+        },
+        id
+      )
+    ),
+  });
 }
 
 function cleanLookupKey(s) {

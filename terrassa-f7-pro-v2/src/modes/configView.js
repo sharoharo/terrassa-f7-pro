@@ -615,12 +615,12 @@ function buildDataTab(store) {
           <button type="button" class="chip-btn sm-chip ${Math.abs((store.state.voice.voiceRate || 0.98) - 1.1) < 0.04 ? 'is-active' : ''}" data-action="voice:rate:1.10">Ágil</button>
           <button type="button" class="btn-secondary sm-btn" data-action="voice:test">${icon('volume', 'hud-ico-xs')}<span>Probar</span></button>
         </div>
-        <button type="button" class="btn-primary full-w" style="margin-top:6px;" data-action="training:open">
-          ${icon('cone', 'hud-ico-sm')}<span>Abrir Modo Entrenamiento (46 ejercicios · 75m)</span>
+        <button type="button" class="btn-secondary full-w" style="margin-top:6px;" data-action="nav:teamHub">
+          ${icon('swap', 'hud-ico-sm')}<span>Ir al Hub del equipo (Entreno / Partido / Equipos)</span>
         </button>
         <label class="cfg-switch" style="margin-top:6px;">
           <input type="checkbox" data-launch-pref-toggle ${store.state.ui.showLaunchPickerPref !== false ? 'checked' : ''} />
-          <span>Preguntar Modo Partido / Entrenamiento al abrir la app</span>
+          <span>Mostrar Selector de equipo al abrir la app</span>
         </label>
         <button type="button" class="btn-secondary full-w" style="margin-top:6px;" data-action="drawer:voiceHelp">
           ${icon('help', 'hud-ico-sm')}<span>Ayuda: Guía de gestos y comandos de voz</span>

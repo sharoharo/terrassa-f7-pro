@@ -18,9 +18,12 @@ import {
   buildMatrixFromPlayers,
   buildRivalPositions,
   buildSubWindowsForMode,
+  createBlankTeamDraft,
   createSeedPlayers,
+  createSeedTeam,
   migrateLegacySeedPlayers,
   normalizePlayer,
+  normalizeTeam,
 } from '../data/defaults.js';
 import {
   buildPlayedCountsBeforePart,
@@ -58,6 +61,7 @@ import {
   generateBalancedSession75,
   getTrainingDrillById,
   resolveDrillToPlayers,
+  resolveTrainingForTeam,
   tickTrainingTimer,
 } from '../engines/trainingEngine.js';
 import {
@@ -97,6 +101,16 @@ import { buildMatchArchiveReport, filterMatchHistory } from './slices/matchHisto
 
 export { formatDurationShort };
 export const APP_MODES = ['match', 'training'];
+export const NAV_STAGES = [
+  'team-select',
+  'team-editor',
+  'team-hub',
+  'training-menu',
+  'training-exec',
+  'match-menu',
+  'match-create',
+  'match-exec',
+];
 export const MODES = ['part1', 'part2', 'part3', 'part4', 'config'];
 export const PART_IDS = ['part1', 'part2', 'part3', 'part4'];
 
@@ -170,11 +184,11 @@ function buildStarterMapFromPlayers(players, formationId = '3-3') {
   return map;
 }
 
-export function createInitialMatchDoc(teamId = DEFAULT_TEAM_ID, customPlayers = null, customRival = null) {
+export function createInitialMatchDoc(teamId = DEFAULT_TEAM_ID, customPlayers = null, customRival = null, teamMeta = null) {
   let players;
   let matrix;
   if (Array.isArray(customPlayers) && customPlayers.length > 0) {
-    players = customPlayers.map((p) => normalizePlayer({ ...p, status: p.available === false ? 'injured' : 'available' }, teamId));
+    players = customPlayers.map((p) => normalizePlayer({ ...p, status: p.available === false ? 'injured' : (p.status || 'available') }, teamId));
     matrix = buildMatrixFromPlayers(players);
   } else {
     const seeded = createSeedPlayers(teamId);
@@ -183,8 +197,11 @@ export function createInitialMatchDoc(teamId = DEFAULT_TEAM_ID, customPlayers = 
   }
 
   const rules = deepClone(COMPETITION_PROFILES[0]);
+  const homeFormation = FORMATIONS[teamMeta?.defaultFormation] ? teamMeta.defaultFormation : '3-3';
+  const homeName = String(teamMeta?.shortName || teamMeta?.name || 'TERRASSA').trim().toUpperCase().slice(0, 18) || 'TERRASSA';
+  const homeColor = teamMeta?.color || '#d91b24';
   const rivalFormation = customRival?.formation || '2-3-1';
-  const starterMap = buildStarterMapFromPlayers(players, '3-3');
+  const starterMap = buildStarterMapFromPlayers(players, homeFormation);
 
   const rivalDoc = customRival
     ? {
@@ -210,9 +227,9 @@ export function createInitialMatchDoc(teamId = DEFAULT_TEAM_ID, customPlayers = 
   return stampEntity(
     {
       id: uuidv4(),
-      name: `TERRASSA vs ${rivalDoc.name}`,
-      homeName: 'TERRASSA',
-      homeColor: '#d91b24',
+      name: `${homeName} vs ${rivalDoc.name}`,
+      homeName,
+      homeColor,
       date: new Date().toISOString().slice(0, 10),
       competition: 'Liga F7',
       formatPresetId: 'liga_f7',
@@ -247,8 +264,8 @@ export function createInitialMatchDoc(teamId = DEFAULT_TEAM_ID, customPlayers = 
       keyEvents: [],
 
       tacticBoard: {
-        formationId: '3-3',
-        homeTokens: buildHomeTokens(starterMap, '3-3'),
+        formationId: homeFormation,
+        homeTokens: buildHomeTokens(starterMap, homeFormation),
         awayTokens: buildRivalPositions(rivalFormation, false),
         extraItems: [],
         ball: { x: 0.50, y: 0.50 },
@@ -256,10 +273,10 @@ export function createInitialMatchDoc(teamId = DEFAULT_TEAM_ID, customPlayers = 
       },
 
       parts: {
-        part1: createInitialPart('part1', 1, '3-3', starterMap, rivalFormation, '', []),
-        part2: createInitialPart('part2', 2, '3-3', starterMap, rivalFormation, '', []),
-        part3: createInitialPart('part3', 3, '3-3', starterMap, rivalFormation, '', []),
-        part4: createInitialPart('part4', 4, '3-3', starterMap, rivalFormation, '', []),
+        part1: createInitialPart('part1', 1, homeFormation, starterMap, rivalFormation, '', []),
+        part2: createInitialPart('part2', 2, homeFormation, starterMap, rivalFormation, '', []),
+        part3: createInitialPart('part3', 3, homeFormation, starterMap, rivalFormation, '', []),
+        part4: createInitialPart('part4', 4, homeFormation, starterMap, rivalFormation, '', []),
       },
     },
     teamId
@@ -275,6 +292,8 @@ export class SidelineStore {
     this.persistTimer = null;
     this.trainingPersistTimer = null;
 
+    const initialTeam = createSeedTeam(DEFAULT_TEAM_ID);
+
     this.state = {
       appMode: 'match', // 'match' | 'training' (strictly isolated HUD, clock, board & IndexedDB stores)
       mode: 'part1', // 'part1' | 'part2' | 'part3' | 'part4' | 'config'
@@ -282,7 +301,12 @@ export class SidelineStore {
       orientation: 'portrait',
       storageDriver: 'pending',
 
-      match: createInitialMatchDoc(),
+      teams: [initialTeam],
+      activeTeamId: initialTeam.id,
+      teamMatches: [],
+      trainingTemplates: [],
+
+      match: createInitialMatchDoc(initialTeam.id, initialTeam.players, null, initialTeam),
       training: {
         mode: 'training',
         board: createEmptyTrainingBoard(),
@@ -405,6 +429,12 @@ export class SidelineStore {
         trainingAttendance: {},
         trainingPlayerNotes: [],
         trainingActive: null,
+        resolvedTraining: null,
+        trainingDrillIndex: 0,
+        trainingMenuFilter: 'all', // 'all' | 'team'
+        navStage: 'match-exec', // 'team-select' | 'team-editor' | 'team-hub' | 'training-menu' | 'training-exec' | 'match-menu' | 'match-create' | 'match-exec'
+        teamEditor: null, // null | { mode: 'create'|'edit', required: boolean, draft: Team, editingPlayerId: string|null, error: string }
+        matchCreateDraft: null, // null | { presetId, periodCount, periodDurationSec, rivalName, rivalColor, rivalFormation, callup: {} }
         launchPickerOpen: false,
         showLaunchPickerPref: true,
       },
@@ -504,12 +534,15 @@ export class SidelineStore {
     }
 
     const savedCatalogVersion = await this.storage.getMeta?.('playersCatalogVersion');
+    const supportsTeamsStore = typeof this.storage?.listTeams === 'function' && typeof this.storage?.saveTeam === 'function';
+    const teamsClearedByUser = Boolean(await this.storage.getMeta?.('teamsClearedByUser'));
     let playersMigrated = false;
+
     let savedPlayers = (await this.storage.loadPlayers?.()) || [];
     if (savedPlayers.length > 0) {
       const mig = migrateLegacySeedPlayers(savedPlayers, {
         currentVersion: savedCatalogVersion,
-        teamId: this.state.match.team_id,
+        teamId: DEFAULT_TEAM_ID,
       });
       savedPlayers = mig.players;
       playersMigrated = mig.migrated;
@@ -517,19 +550,72 @@ export class SidelineStore {
         await this.storage.savePlayers?.(savedPlayers);
         await this.storage.setMeta?.('playersCatalogVersion', OFFICIAL_SQUAD_VERSION);
       }
-      // Corrección segura de dorsal #14 duplicado heredado (Pepe / Pepe QA vs Luc #14):
-      // si Pepe comparte el #14 con Luc y el #3 oficial está libre, reasigna Pepe a #3 sin tocar el partido.
       if (this._reconcilePepeDuplicateDorsal(savedPlayers)) {
         await this.storage.savePlayers?.(savedPlayers);
       }
-    } else {
-      savedPlayers = this.state.match.players.map((p) => normalizePlayer(p, this.state.match.team_id));
-      await this.storage.savePlayers?.(savedPlayers);
-      await this.storage.setMeta?.('playersCatalogVersion', OFFICIAL_SQUAD_VERSION);
     }
 
-    const savedMatch = await this.storage.loadActiveMatch();
+    if (supportsTeamsStore) {
+      const rawTeams = (await this.storage.listTeams()) || [];
+      if (rawTeams.length === 0) {
+        if (teamsClearedByUser) {
+          this.state.teams = [];
+          this.state.activeTeamId = null;
+          this.state.teamMatches = [];
+        } else {
+          // Siembra automática inicial: Terrassa FC S12C (T26-27)
+          const seedTeam = createSeedTeam(DEFAULT_TEAM_ID, savedPlayers.length > 0 ? savedPlayers : null);
+          await this.storage.saveTeam(seedTeam);
+          await this.storage.savePlayers?.(seedTeam.players);
+          await this.storage.setMeta?.('playersCatalogVersion', OFFICIAL_SQUAD_VERSION);
+          await this.storage.setMeta?.('activeTeamId', seedTeam.id);
+          this.state.teams = [seedTeam];
+          this.state.activeTeamId = seedTeam.id;
+        }
+      } else {
+        this.state.teams = rawTeams.map((t) => normalizeTeam(t));
+        const savedActiveTeamId = await this.storage.getMeta?.('activeTeamId');
+        const foundTeam = this.state.teams.find((t) => t.id === savedActiveTeamId) || this.state.teams[0];
+        this.state.activeTeamId = foundTeam ? foundTeam.id : null;
+        if (foundTeam) {
+          if (this._reconcilePepeDuplicateDorsal(foundTeam.players)) {
+            await this.storage.saveTeam(foundTeam);
+          }
+          await this.storage.savePlayers?.(foundTeam.players);
+        }
+      }
+    } else {
+      if (savedPlayers.length === 0) {
+        savedPlayers = this.state.match.players.map((p) => normalizePlayer(p, this.state.match.team_id));
+        await this.storage.savePlayers?.(savedPlayers);
+        await this.storage.setMeta?.('playersCatalogVersion', OFFICIAL_SQUAD_VERSION);
+      }
+      const fallbackTeam = createSeedTeam(DEFAULT_TEAM_ID, savedPlayers);
+      this.state.teams = [fallbackTeam];
+      this.state.activeTeamId = fallbackTeam.id;
+    }
+
+    const activeTeam = this.getActiveTeam();
+    const activeTeamId = activeTeam?.id || DEFAULT_TEAM_ID;
+    const activeRoster = activeTeam ? activeTeam.players : savedPlayers;
+
+    let savedMatch = null;
+    if (activeTeam) {
+      if (typeof this.storage.loadActiveMatchForTeam === 'function') {
+        savedMatch = await this.storage.loadActiveMatchForTeam(activeTeamId);
+      }
+      if (!savedMatch) {
+        const legacyMatch = await this.storage.loadActiveMatch();
+        if (legacyMatch && (!legacyMatch.team_id || legacyMatch.team_id === activeTeamId)) {
+          savedMatch = legacyMatch;
+        }
+      }
+    }
+
     if (savedMatch && savedMatch.tacticBoard && savedMatch.parts) {
+      savedMatch.team_id = savedMatch.team_id || activeTeamId;
+      savedMatch.homeName = savedMatch.homeName || activeTeam?.shortName || 'TERRASSA';
+      savedMatch.homeColor = savedMatch.homeColor || activeTeam?.color || '#d91b24';
       savedMatch.score = { team: 0, rival: 0, events: [], ...(savedMatch.score || {}) };
       savedMatch.clock = {
         period: 1,
@@ -545,7 +631,7 @@ export class SidelineStore {
       savedMatch.autoPauseOnPeriodEnd = savedMatch.autoPauseOnPeriodEnd !== false;
       savedMatch.testMode = Boolean(savedMatch.testMode);
       this._normalizeMatchFormat(savedMatch);
-      savedMatch.players = savedPlayers.map((sp) => {
+      savedMatch.players = activeRoster.map((sp) => {
         const prev = (savedMatch.players || []).find((mp) => mp.id === sp.id);
         return normalizePlayer(
           {
@@ -555,6 +641,7 @@ export class SidelineStore {
             aliases: Array.isArray(sp.aliases) ? [...sp.aliases] : [],
             traits: undefined,
             status: prev ? (prev.status || sp.status) : sp.status,
+            callupStatus: prev?.callupStatus || sp.callupStatus,
           },
           savedMatch.team_id
         );
@@ -573,9 +660,15 @@ export class SidelineStore {
       if (playersMigrated) {
         await this.storage.saveMatch(this.state.match);
       }
-    } else {
-      this.state.match = createInitialMatchDoc(this.state.match.team_id, savedPlayers);
+    } else if (activeTeam) {
+      this.state.match = createInitialMatchDoc(activeTeamId, activeRoster, null, activeTeam);
       await this.storage.saveMatch(this.state.match);
+    }
+
+    if (activeTeam && typeof this.storage.listMatchesByTeam === 'function') {
+      this.state.teamMatches = await this.storage.listMatchesByTeam(activeTeamId, { includeTests: true });
+    } else {
+      this.state.teamMatches = activeTeam && this.state.match ? [this.state.match] : [];
     }
 
     // Load matchTelemetry for active match
@@ -604,10 +697,32 @@ export class SidelineStore {
       this.state.ui.trainingVoiceEnabled = savedTrainingVoice;
     }
 
-    const savedTrainingSessions = await this._getTrainingStoreItem('trainingSavedSessions');
-    if (Array.isArray(savedTrainingSessions)) {
-      this.state.ui.trainingSavedSessions = savedTrainingSessions.filter((s) => s && s.id);
+    // Load reusable training templates (merging legacy trainingSavedSessions seamlessly)
+    const legacySessions = await this._getTrainingStoreItem('trainingSavedSessions');
+    const storedTemplates = typeof this.storage.listTrainingTemplates === 'function'
+      ? (await this.storage.listTrainingTemplates()) || []
+      : [];
+    const tplMap = new Map();
+    if (Array.isArray(legacySessions)) {
+      for (const s of legacySessions) {
+        if (!s?.id) continue;
+        const normalized = createTrainingSessionRecord({
+          ...s,
+          teamId: s.team_id || activeTeamId,
+          reusable: s.reusable !== false,
+        });
+        tplMap.set(normalized.id, normalized);
+      }
     }
+    for (const t of storedTemplates) {
+      if (!t?.id) continue;
+      tplMap.set(t.id, createTrainingSessionRecord(t));
+    }
+    const mergedTemplates = [...tplMap.values()].sort((a, b) =>
+      String(b.updated_at || b.updatedAt || b.date || '').localeCompare(String(a.updated_at || a.updatedAt || a.date || ''))
+    );
+    this.state.trainingTemplates = mergedTemplates;
+    this.state.ui.trainingSavedSessions = mergedTemplates;
 
     const savedActiveSessionId = await this._getTrainingStoreItem('trainingActiveSessionId');
     if (savedActiveSessionId && this.state.ui.trainingSavedSessions.some((s) => s.id === savedActiveSessionId)) {
@@ -644,6 +759,10 @@ export class SidelineStore {
       this.state.previousMode = startPart;
     }
     this.state.appMode = 'match';
+
+    if (this.state.teams.length === 0) {
+      this.openTeamEditor(null, { required: true, silent: true });
+    }
 
     this.notify('hydrate', false);
   }
@@ -4094,6 +4213,12 @@ export class SidelineStore {
 
   _persistPlayers() {
     this.storage.savePlayers?.(this.state.match.players).catch(() => {});
+    const team = this.getActiveTeam?.();
+    if (team) {
+      team.players = (this.state.match.players || []).map((p) => normalizePlayer(p, team.id));
+      team.updated_at = nowIso();
+      this.storage.saveTeam?.(team).catch?.(() => {});
+    }
   }
 
   /**
@@ -4795,7 +4920,7 @@ export class SidelineStore {
     if (!this.state.ui.trainingOpen) return false;
     this.state.ui.trainingOpen = false;
     if (!this.state.ui.trainingActive && this.isTrainingMode()) {
-      this.state.appMode = 'match';
+      this.state.ui.navStage = 'training-menu';
     }
     this.notify('training', false);
     return true;
@@ -4861,18 +4986,10 @@ export class SidelineStore {
       this.state.mode = PART_IDS.includes(this.state.previousMode) ? this.state.previousMode : this.getDefaultPartMode();
     }
 
-    const resolved = resolveDrillToPlayers(drill, this.state.match.players || []);
-    const trBoard = this.state.training.board;
-    trBoard.homeTokens = resolved.homeTokens;
-    trBoard.awayTokens = resolved.awayTokens;
-    trBoard.extraItems = resolved.extraItems;
-    trBoard.zones = resolved.zones;
-    trBoard.vectors = resolved.vectors;
-    trBoard.ball = resolved.ball;
-
-    // Reset isolated training undo/redo stack (never affects match undo stacks)
-    this.undoStacks.training = [];
-    this.redoStacks.training = [];
+    const activeTeam = this.getActiveTeam();
+    const effectiveTeam = activeTeam
+      ? { ...activeTeam, players: this.state.match.players || activeTeam.players || [] }
+      : { id: this.state.match.team_id, name: this.state.match.homeName || 'Equipo', color: this.state.match.homeColor || '#d91b24', players: this.state.match.players || [] };
 
     const series = drillId && drillId !== this.state.ui.trainingSelectedId
       ? drill.series
@@ -4884,8 +5001,41 @@ export class SidelineStore {
       ? drill.restSec
       : (this.state.ui.trainingRestSec ?? drill.restSec);
 
+    const sessionIds = Array.isArray(this.state.ui.trainingSessionIds) && this.state.ui.trainingSessionIds.length
+      ? this.state.ui.trainingSessionIds
+      : [drill.id];
+    const planIds = sessionIds.includes(drill.id) ? sessionIds : [drill.id];
+    const drillIndex = Math.max(0, planIds.indexOf(drill.id));
+
+    const resolvedPlan = resolveTrainingForTeam(
+      {
+        id: this.state.ui.trainingActiveSessionId || null,
+        name: this.state.ui.trainingSessionName || 'Sesión de entrenamiento',
+        date: this.state.ui.trainingSessionDate,
+        drillIds: planIds,
+        drillConfigs: { [drill.id]: { series, workSec, restSec } },
+      },
+      effectiveTeam,
+      { attendance: this.state.ui.trainingAttendance }
+    );
+    const resolvedItem = resolvedPlan.drills[drillIndex] || resolvedPlan.drills[0];
+    const trBoard = this.state.training.board;
+    trBoard.homeTokens = deepClone(resolvedItem.board.homeTokens);
+    trBoard.awayTokens = deepClone(resolvedItem.board.awayTokens);
+    trBoard.extraItems = deepClone(resolvedItem.board.extraItems);
+    trBoard.zones = deepClone(resolvedItem.board.zones);
+    trBoard.vectors = deepClone(resolvedItem.board.vectors);
+    trBoard.ball = deepClone(resolvedItem.board.ball);
+
+    // Reset isolated training undo/redo stack (never affects match undo stacks)
+    this.undoStacks.training = [];
+    this.redoStacks.training = [];
+
     this.state.appMode = 'training';
     this.state.training.speaking = false;
+    this.state.ui.navStage = 'training-exec';
+    this.state.ui.resolvedTraining = resolvedPlan;
+    this.state.ui.trainingDrillIndex = drillIndex;
     this.state.ui.trainingSelectedId = drill.id;
     this.state.ui.trainingSeries = series;
     this.state.ui.trainingWorkSec = workSec;
@@ -4911,29 +5061,169 @@ export class SidelineStore {
     this.state.ui.selectedTokenTeam = null;
     this.state.ui.selectedVectorId = null;
     this.state.ui.trainingActive = {
-      drillId: drill.id,
-      drillCode: drill.code,
-      drillTitle: drill.title,
-      category: drill.category,
-      isTransition: Boolean(drill.isTransition),
-      spokenIntro: drill.spokenIntro,
-      coachingPoints: Array.isArray(drill.coachingPoints) ? [...drill.coachingPoints] : [],
+      drillId: resolvedItem.drillId,
+      drillCode: resolvedItem.code,
+      drillTitle: resolvedItem.title,
+      category: resolvedItem.category,
+      isTransition: Boolean(resolvedItem.isTransition),
+      spokenIntro: resolvedItem.spokenIntro,
+      coachingPoints: Array.isArray(resolvedItem.coachingPoints) ? [...resolvedItem.coachingPoints] : [],
+      objective: resolvedItem.objective || '',
+      material: resolvedItem.material || '',
+      drillIndex,
+      totalDrills: resolvedPlan.drills.length,
+      sessionName: resolvedPlan.name,
+      teamId: resolvedPlan.teamId,
+      teamName: resolvedPlan.teamName,
+      assignments: resolvedItem.assignments,
       timer: createTrainingTimerState({
-        drillId: drill.id,
-        series,
-        workSec,
-        restSec,
+        drillId: resolvedItem.drillId,
+        series: resolvedItem.series,
+        workSec: resolvedItem.workSec,
+        restSec: resolvedItem.restSec,
         autoStart,
       }),
     };
 
     // Persist ONLY to dedicated training store (never touches matches store)
     this._setTrainingStoreItem('trainingBoardState', {
-      drillId: drill.id,
+      teamId: resolvedPlan.teamId,
+      drillId: resolvedItem.drillId,
       board: deepClone(trBoard),
     });
     this.notify('training', false);
     return this.state.ui.trainingActive;
+  }
+
+  /**
+   * Abre cualquier plantilla o sesión de entreno reutilizable con el equipo activo,
+   * adaptándola con `resolveTrainingForTeam` SIN mutar la plantilla base, y arranca el Ejecutor.
+   */
+  launchTrainingForActiveTeam(trainingSource, { startIndex = 0, autoStart = false } = {}) {
+    const team = this.getActiveTeam();
+    if (!team) return null;
+
+    if (this.state.match.clock?.running) {
+      slicePauseClock(this.state.match, Date.now());
+    }
+    if (this.state.mode === 'config') {
+      this.state.mode = PART_IDS.includes(this.state.previousMode) ? this.state.previousMode : this.getDefaultPartMode();
+    }
+
+    const resolvedPlan = resolveTrainingForTeam(trainingSource, team, {
+      attendance: this.state.ui.trainingAttendance,
+    });
+    if (!resolvedPlan.drills.length) return null;
+
+    const idx = Math.max(0, Math.min(resolvedPlan.drills.length - 1, Number(startIndex) || 0));
+    this.state.ui.resolvedTraining = resolvedPlan;
+    this.state.ui.trainingDrillIndex = idx;
+    this.state.ui.trainingSessionIds = [...resolvedPlan.drillIds];
+    this.state.ui.trainingSessionName = resolvedPlan.name;
+    if (resolvedPlan.templateId && (this.state.trainingTemplates || []).some((t) => t.id === resolvedPlan.templateId)) {
+      this.state.ui.trainingActiveSessionId = resolvedPlan.templateId;
+    }
+
+    return this._applyResolvedTrainingStep(idx, { autoStart });
+  }
+
+  _applyResolvedTrainingStep(index, { autoStart = false } = {}) {
+    const plan = this.state.ui.resolvedTraining;
+    if (!plan || !Array.isArray(plan.drills) || !plan.drills.length) return null;
+    const idx = Math.max(0, Math.min(plan.drills.length - 1, Number(index) || 0));
+    const item = plan.drills[idx];
+
+    const trBoard = this.state.training.board;
+    trBoard.homeTokens = deepClone(item.board.homeTokens);
+    trBoard.awayTokens = deepClone(item.board.awayTokens);
+    trBoard.extraItems = deepClone(item.board.extraItems);
+    trBoard.zones = deepClone(item.board.zones);
+    trBoard.vectors = deepClone(item.board.vectors);
+    trBoard.ball = deepClone(item.board.ball);
+
+    this.undoStacks.training = [];
+    this.redoStacks.training = [];
+
+    this.state.appMode = 'training';
+    this.state.training.speaking = false;
+    this.state.ui.navStage = 'training-exec';
+    this.state.ui.trainingDrillIndex = idx;
+    this.state.ui.trainingSelectedId = item.drillId;
+    this.state.ui.trainingSeries = item.series;
+    this.state.ui.trainingWorkSec = item.workSec;
+    this.state.ui.trainingRestSec = item.restSec;
+    this.state.ui.trainingOpen = false;
+    this.state.ui.launchPickerOpen = false;
+    this.state.ui.activeDrawer = null;
+    this.state.ui.partsQuickOpen = false;
+    this.state.ui.partsOverviewOpen = false;
+    this.state.ui.lockerBriefingOpen = false;
+    this.state.ui.lockerPlayPlaying = false;
+    this.state.ui.notesOpen = false;
+    this.state.ui.explainMode = false;
+    this.state.ui.blueCardPrompt = null;
+    this.state.ui.benchSwapPlayerId = null;
+    this.state.ui.pitchSwapTokenId = null;
+    this.state.ui.subHoverPreview = null;
+    this.state.ui.activePlaybookId = null;
+    this.state.ui.editingPlayId = null;
+    this.state.ui.leftRailOpen = false;
+    this.state.ui.rightRailOpen = false;
+    this.state.ui.selectedTokenId = null;
+    this.state.ui.selectedTokenTeam = null;
+    this.state.ui.selectedVectorId = null;
+    this.state.ui.trainingActive = {
+      drillId: item.drillId,
+      drillCode: item.code,
+      drillTitle: item.title,
+      category: item.category,
+      isTransition: Boolean(item.isTransition),
+      spokenIntro: item.spokenIntro,
+      coachingPoints: Array.isArray(item.coachingPoints) ? [...item.coachingPoints] : [],
+      objective: item.objective || '',
+      material: item.material || '',
+      drillIndex: idx,
+      totalDrills: plan.drills.length,
+      sessionName: plan.name,
+      teamId: plan.teamId,
+      teamName: plan.teamName,
+      assignments: item.assignments,
+      timer: createTrainingTimerState({
+        drillId: item.drillId,
+        series: item.series,
+        workSec: item.workSec,
+        restSec: item.restSec,
+        autoStart,
+      }),
+    };
+
+    this._setTrainingStoreItem('trainingBoardState', {
+      teamId: plan.teamId,
+      drillId: item.drillId,
+      board: deepClone(trBoard),
+    });
+    this.notify('training', false);
+    return this.state.ui.trainingActive;
+  }
+
+  goToTrainingDrillIndex(index) {
+    if (!this.state.ui.resolvedTraining?.drills?.length) return null;
+    return this._applyResolvedTrainingStep(index, { autoStart: false });
+  }
+
+  prevTrainingSessionDrill() {
+    const plan = this.state.ui.resolvedTraining;
+    if (plan?.drills?.length > 1) {
+      const prevIdx = Math.max(0, (Number(this.state.ui.trainingDrillIndex) || 0) - 1);
+      if (prevIdx === this.state.ui.trainingDrillIndex) return null;
+      return this._applyResolvedTrainingStep(prevIdx, { autoStart: false });
+    }
+    const sessionIds = Array.isArray(this.state.ui.trainingSessionIds) ? this.state.ui.trainingSessionIds : [];
+    if (sessionIds.length < 2) return null;
+    const curId = this.state.ui.trainingActive?.drillId || this.state.ui.trainingSelectedId;
+    const idx = sessionIds.indexOf(curId);
+    const prevId = sessionIds[(idx - 1 + sessionIds.length) % sessionIds.length];
+    return this.startTrainingDrillOnPitch(prevId, { autoStart: false });
   }
 
   setTrainingSpeaking(speaking) {
@@ -5008,6 +5298,11 @@ export class SidelineStore {
   }
 
   nextTrainingSessionDrill() {
+    const plan = this.state.ui.resolvedTraining;
+    if (plan?.drills?.length > 1) {
+      const nextIdx = ((Number(this.state.ui.trainingDrillIndex) || 0) + 1) % plan.drills.length;
+      return this._applyResolvedTrainingStep(nextIdx, { autoStart: false });
+    }
     const sessionIds = Array.isArray(this.state.ui.trainingSessionIds) ? this.state.ui.trainingSessionIds : [];
     if (!sessionIds.length) return null;
     const curId = this.state.ui.trainingActive?.drillId || this.state.ui.trainingSelectedId;
@@ -5016,11 +5311,20 @@ export class SidelineStore {
     return this.startTrainingDrillOnPitch(nextId, { autoStart: false });
   }
 
-  exitTrainingMode() {
+  exitTrainingMode({ toStage = null } = {}) {
     const wasActive = Boolean(this.state.ui.trainingActive || this.isTrainingMode());
     this.state.ui.trainingOpen = false;
-    if (!wasActive) return false;
+    if (!wasActive) {
+      if (toStage) this.setNavStage(toStage);
+      return false;
+    }
     this.setAppMode('match', { keepTrainingActive: false });
+    if (toStage) {
+      this.setNavStage(toStage);
+    } else {
+      this.state.ui.navStage = 'match-exec';
+      this.notify('navStage', false);
+    }
     return true;
   }
 
@@ -5055,6 +5359,11 @@ export class SidelineStore {
     const valid = ['drills', 'planner', 'attendance'];
     this.state.ui.trainingPlannerTab = valid.includes(tab) ? tab : 'drills';
     this.notify('training', false);
+  }
+
+  setTrainingMenuFilter(filter = 'all') {
+    this.state.ui.trainingMenuFilter = filter === 'team' ? 'team' : 'all';
+    this.notify('navStage', false);
   }
 
   setTrainingFilters({ query, maxPlayers, material } = {}) {
@@ -5100,15 +5409,24 @@ export class SidelineStore {
       id: this.state.ui.trainingActiveSessionId || null,
       name,
       date,
+      teamId: this.state.activeTeamId || this.state.match?.team_id || null,
+      reusable: true,
       drillIds: [...(this.state.ui.trainingSessionIds || [])],
       attendance: { ...(this.state.ui.trainingAttendance || {}) },
     });
   }
 
-  _persistSavedTrainingSessions() {
+  _persistSavedTrainingSessions(savedRecord = null, deletedId = null) {
     const list = Array.isArray(this.state.ui.trainingSavedSessions) ? this.state.ui.trainingSavedSessions : [];
+    this.state.trainingTemplates = list;
     this._setTrainingStoreItem('trainingSavedSessions', deepClone(list));
     this._setTrainingStoreItem('trainingActiveSessionId', this.state.ui.trainingActiveSessionId || null);
+    if (savedRecord && typeof this.storage.saveTrainingTemplate === 'function') {
+      this.storage.saveTrainingTemplate(deepClone(savedRecord)).catch?.(() => {});
+    }
+    if (deletedId && typeof this.storage.deleteTrainingTemplate === 'function') {
+      this.storage.deleteTrainingTemplate(deletedId).catch?.(() => {});
+    }
   }
 
   saveCurrentTrainingSession({ asNew = false, name = null, date = null } = {}) {
@@ -5125,6 +5443,8 @@ export class SidelineStore {
       id: existing?.id || null,
       name: this.state.ui.trainingSessionName || existing?.name || '',
       date: this.state.ui.trainingSessionDate || existing?.date || '',
+      teamId: this.state.activeTeamId || existing?.team_id || this.state.match?.team_id || null,
+      reusable: true,
       drillIds: [...(this.state.ui.trainingSessionIds || [])],
       attendance: { ...(this.state.ui.trainingAttendance || {}) },
       completed: Boolean(existing?.completed),
@@ -5140,7 +5460,7 @@ export class SidelineStore {
     this.state.ui.trainingActiveSessionId = record.id;
     this.state.ui.trainingSessionName = record.name;
     this.state.ui.trainingSessionDate = record.date;
-    this._persistSavedTrainingSessions();
+    this._persistSavedTrainingSessions(record, null);
     this.notify('training', false);
     return record;
   }
@@ -5171,12 +5491,14 @@ export class SidelineStore {
       id: null,
       name: `${orig.name} (copia)`,
       date: orig.date,
+      teamId: this.state.activeTeamId || orig.team_id || null,
+      reusable: true,
       drillIds: [...(orig.drillIds || [])],
       attendance: { ...(orig.attendance || {}) },
       completed: false,
     });
     this.state.ui.trainingSavedSessions.unshift(copy);
-    this._persistSavedTrainingSessions();
+    this._persistSavedTrainingSessions(copy, null);
     this.notify('training', false);
     return copy;
   }
@@ -5189,7 +5511,7 @@ export class SidelineStore {
     if (this.state.ui.trainingActiveSessionId === sessionId) {
       this.state.ui.trainingActiveSessionId = null;
     }
-    this._persistSavedTrainingSessions();
+    this._persistSavedTrainingSessions(null, sessionId);
     this.notify('training', false);
     return true;
   }
@@ -5199,7 +5521,8 @@ export class SidelineStore {
     if (!sess) return null;
     sess.completed = !sess.completed;
     sess.updatedAt = nowIso();
-    this._persistSavedTrainingSessions();
+    sess.updated_at = sess.updatedAt;
+    this._persistSavedTrainingSessions(sess, null);
     this.notify('training', false);
     return sess.completed;
   }
@@ -5217,7 +5540,8 @@ export class SidelineStore {
       if (sess) {
         sess.attendance = { ...this.state.ui.trainingAttendance };
         sess.updatedAt = nowIso();
-        this._persistSavedTrainingSessions();
+        sess.updated_at = sess.updatedAt;
+        this._persistSavedTrainingSessions(sess, null);
       }
     }
     this.notify('training', false);
@@ -5236,7 +5560,8 @@ export class SidelineStore {
       if (sess) {
         sess.attendance = { ...map };
         sess.updatedAt = nowIso();
-        this._persistSavedTrainingSessions();
+        sess.updated_at = sess.updatedAt;
+        this._persistSavedTrainingSessions(sess, null);
       }
     }
     this.notify('training', false);
@@ -5252,6 +5577,7 @@ export class SidelineStore {
     const date = this.state.ui.trainingSessionDate || new Date().toISOString().slice(0, 10);
     const note = {
       id: `trnote_${uuidv4().slice(0, 8)}`,
+      teamId: this.state.activeTeamId || this.state.match?.team_id || null,
       playerId: player.id,
       playerName: player.name,
       drillId: drill?.id || null,
@@ -5294,6 +5620,599 @@ export class SidelineStore {
     this.notify('rival', true);
   }
 
+  // ---- Gestión de Equipos (`teams`) y Flujo por Etapas (`navStage`) ----
+  getActiveTeam() {
+    const list = Array.isArray(this.state.teams) ? this.state.teams : [];
+    if (!list.length) return null;
+    return list.find((t) => t.id === this.state.activeTeamId) || list[0] || null;
+  }
+
+  getNavStage() {
+    return this.state.ui.navStage || (this.isTrainingMode() ? 'training-exec' : 'match-exec');
+  }
+
+  isBlockingStageScreenOpen() {
+    const st = this.getNavStage();
+    return ['team-select', 'team-editor', 'team-hub', 'training-menu', 'match-menu', 'match-create'].includes(st);
+  }
+
+  setNavStage(stage, { silent = false } = {}) {
+    if (!NAV_STAGES.includes(stage)) return false;
+    // Freeze clocks and dismiss cross-overlays whenever transitioning between stages
+    if (stage !== 'match-exec' && this.state.match.clock?.running) {
+      slicePauseClock(this.state.match, Date.now());
+    }
+    if (stage !== 'training-exec' && this.state.ui.trainingActive?.timer?.running) {
+      tickTrainingTimer(this.state.ui.trainingActive.timer, Date.now());
+      this.state.ui.trainingActive.timer.running = false;
+      this.state.ui.trainingActive.timer.lastTickAt = null;
+    }
+
+    this.state.ui.activeDrawer = null;
+    this.state.ui.partsQuickOpen = false;
+    this.state.ui.partsOverviewOpen = false;
+    this.state.ui.lockerBriefingOpen = false;
+    this.state.ui.lockerPlayPlaying = false;
+    this.state.ui.leftRailOpen = false;
+    this.state.ui.rightRailOpen = false;
+    this.state.ui.setupWizard = null;
+    this.state.ui.gestureGuideOpen = false;
+    this.state.ui.notesOpen = false;
+    this.state.ui.explainMode = false;
+    this.state.ui.launchPickerOpen = false;
+
+    if (stage !== 'team-editor') {
+      this.state.ui.teamEditor = null;
+    }
+    if (stage !== 'match-create') {
+      this.state.ui.matchCreateDraft = null;
+    }
+    if (stage === 'training-exec') {
+      this.state.appMode = 'training';
+      this.state.ui.trainingOpen = false;
+    } else if (stage === 'match-exec') {
+      this.state.appMode = 'match';
+      this.state.ui.trainingOpen = false;
+      this.state.ui.trainingActive = null;
+      this.state.training.speaking = false;
+      if (this.state.tool.active === 'cone') {
+        this.state.tool.active = 'move';
+      }
+    } else {
+      this.state.ui.trainingOpen = false;
+      if (stage !== 'training-menu') {
+        this.state.ui.trainingActive = null;
+        this.state.training.speaking = false;
+      }
+    }
+
+    this.state.ui.navStage = stage;
+    if (!silent) this.notify('navStage', false);
+    return true;
+  }
+
+  async selectTeam(teamId, { goToHub = true } = {}) {
+    const team = (this.state.teams || []).find((t) => t.id === teamId);
+    if (!team) return null;
+
+    if (this.state.match.clock?.running) {
+      slicePauseClock(this.state.match, Date.now());
+    }
+
+    this.state.activeTeamId = team.id;
+    await this.storage.setMeta?.('activeTeamId', team.id);
+    await this.storage.savePlayers?.(team.players);
+
+    const teamMatches = typeof this.storage.listMatchesByTeam === 'function'
+      ? await this.storage.listMatchesByTeam(team.id, { includeTests: true })
+      : [];
+    this.state.teamMatches = teamMatches;
+
+    let matchForTeam = null;
+    if (typeof this.storage.loadActiveMatchForTeam === 'function') {
+      matchForTeam = await this.storage.loadActiveMatchForTeam(team.id);
+    } else if (teamMatches.length) {
+      matchForTeam = teamMatches[0];
+    }
+
+    if (matchForTeam && matchForTeam.tacticBoard && matchForTeam.parts) {
+      this._normalizeMatchFormat(matchForTeam);
+      matchForTeam.players = team.players.map((sp) => {
+        const prev = (matchForTeam.players || []).find((mp) => mp.id === sp.id);
+        return normalizePlayer(
+          {
+            ...sp,
+            status: prev ? (prev.status || sp.status) : sp.status,
+            callupStatus: prev?.callupStatus || sp.callupStatus,
+          },
+          team.id
+        );
+      });
+      matchForTeam.matrix = buildMatrixFromPlayers(matchForTeam.players, matchForTeam.matrix);
+      matchForTeam.homeName = team.shortName || matchForTeam.homeName;
+      matchForTeam.homeColor = team.color || matchForTeam.homeColor;
+      this.state.match = matchForTeam;
+      this.syncScoreFromParts();
+      this.state.telemetry = (await this.storage.loadTelemetry?.(matchForTeam.id)) || [];
+    } else {
+      this.state.match = createInitialMatchDoc(team.id, team.players, null, team);
+      this.state.telemetry = [];
+    }
+
+    this.state.mode = this.getDefaultPartMode();
+    this.state.previousMode = this.state.mode;
+    this.state.ui.resolvedTraining = null;
+    this.state.ui.trainingActive = null;
+
+    if (goToHub) {
+      this.setNavStage('team-hub');
+    } else {
+      this.notify('team', false);
+    }
+    return team;
+  }
+
+  openTeamSelector() {
+    if (!this.state.teams.length) {
+      return this.openTeamEditor(null, { required: true });
+    }
+    return this.setNavStage('team-select');
+  }
+
+  openTeamHub() {
+    if (!this.state.teams.length) {
+      return this.openTeamEditor(null, { required: true });
+    }
+    if (!this.state.activeTeamId && this.state.teams[0]) {
+      this.state.activeTeamId = this.state.teams[0].id;
+    }
+    return this.setNavStage('team-hub');
+  }
+
+  openTeamEditor(teamId = null, { required = false, silent = false } = {}) {
+    const existing = teamId ? (this.state.teams || []).find((t) => t.id === teamId) : null;
+    const draft = existing ? deepClone(existing) : createBlankTeamDraft();
+    this.state.ui.teamEditor = {
+      mode: existing ? 'edit' : 'create',
+      required: Boolean(required || this.state.teams.length === 0),
+      draft,
+      editingPlayerId: null,
+      error: '',
+    };
+    this.setNavStage('team-editor', { silent });
+    return this.state.ui.teamEditor;
+  }
+
+  updateTeamEditorDraft(patch = {}) {
+    const ed = this.state.ui.teamEditor;
+    if (!ed?.draft) return false;
+    if (patch.name !== undefined) {
+      ed.draft.name = String(patch.name).slice(0, 48);
+      if (!ed.draft._shortTouched) {
+        ed.draft.shortName = String(patch.name).trim().split(/\s+/)[0]?.toUpperCase().slice(0, 14) || '';
+      }
+    }
+    if (patch.shortName !== undefined) {
+      ed.draft._shortTouched = true;
+      ed.draft.shortName = String(patch.shortName).toUpperCase().slice(0, 14);
+    }
+    if (patch.season !== undefined) ed.draft.season = String(patch.season).slice(0, 16);
+    if (patch.category !== undefined) ed.draft.category = String(patch.category).slice(0, 24);
+    if (patch.color !== undefined) ed.draft.color = String(patch.color);
+    if (patch.defaultFormation !== undefined && FORMATIONS[patch.defaultFormation]) {
+      ed.draft.defaultFormation = patch.defaultFormation;
+    }
+    ed.error = '';
+    this.notify('teamEditor', false);
+    return true;
+  }
+
+  setTeamEditorEditingPlayer(playerId = null) {
+    const ed = this.state.ui.teamEditor;
+    if (!ed) return;
+    ed.editingPlayerId = ed.editingPlayerId === playerId ? null : playerId;
+    this.notify('teamEditor', false);
+  }
+
+  addTeamEditorPlayer() {
+    const ed = this.state.ui.teamEditor;
+    if (!ed?.draft) return null;
+    const usedDorsals = new Set((ed.draft.players || []).map((p) => Number(p.dorsal ?? p.number)));
+    let nextDorsal = 1;
+    while (usedDorsals.has(nextDorsal) && nextDorsal < 99) nextDorsal += 1;
+    const np = normalizePlayer(
+      {
+        id: `p_${uuidv4().slice(0, 8)}`,
+        name: `Jugador ${ed.draft.players.length + 1}`,
+        fullName: '',
+        dorsal: nextDorsal,
+        primaryPos: 'C',
+        secondaryPos: [],
+        aliases: [],
+        skills: { ritmo: 3, gol: 3, defensa: 3, pase: 3, unoVsUno: 3, balonParado: 3 },
+        available: true,
+        status: 'available',
+        userEdited: true,
+      },
+      ed.draft.id
+    );
+    ed.draft.players.push(np);
+    ed.editingPlayerId = np.id;
+    ed.error = '';
+    this.notify('teamEditor', false);
+    return np;
+  }
+
+  updateTeamEditorPlayer(playerId, patch = {}, { silent = false } = {}) {
+    const ed = this.state.ui.teamEditor;
+    if (!ed?.draft) return false;
+    const idx = (ed.draft.players || []).findIndex((p) => p.id === playerId);
+    if (idx < 0) return false;
+    const cur = ed.draft.players[idx];
+    const nextSkills = patch.skills ? { ...(cur.skills || {}), ...patch.skills } : cur.skills;
+    const nextSec = patch.secondaryPos !== undefined ? patch.secondaryPos : cur.secondaryPos;
+    const updated = normalizePlayer(
+      {
+        ...cur,
+        ...patch,
+        skills: nextSkills,
+        secondaryPos: nextSec,
+        traits: undefined,
+        userEdited: true,
+      },
+      ed.draft.id
+    );
+    ed.draft.players[idx] = updated;
+    ed.error = '';
+    if (!silent) this.notify('teamEditor', false);
+    return true;
+  }
+
+  removeTeamEditorPlayer(playerId) {
+    const ed = this.state.ui.teamEditor;
+    if (!ed?.draft) return false;
+    const before = ed.draft.players.length;
+    ed.draft.players = ed.draft.players.filter((p) => p.id !== playerId);
+    if (ed.draft.players.length === before) return false;
+    if (ed.editingPlayerId === playerId) ed.editingPlayerId = null;
+    this.notify('teamEditor', false);
+    return true;
+  }
+
+  async saveTeamEditor() {
+    const ed = this.state.ui.teamEditor;
+    if (!ed?.draft) return { ok: false, error: 'Sin borrador activo' };
+
+    const cleanName = String(ed.draft.name || '').trim();
+    if (!cleanName) {
+      ed.error = 'Introduce un nombre para el equipo.';
+      this.notify('teamEditor', false);
+      return { ok: false, error: ed.error };
+    }
+    const players = Array.isArray(ed.draft.players) ? ed.draft.players : [];
+    if (players.length < 1) {
+      ed.error = 'Añade al menos 1 jugador a la plantilla.';
+      this.notify('teamEditor', false);
+      return { ok: false, error: ed.error };
+    }
+    const dups = this.getDuplicateDorsals(players);
+    if (dups.length > 0) {
+      ed.error = `Dorsal duplicado (#${dups[0].dorsal}). Corrige los dorsales antes de guardar.`;
+      this.notify('teamEditor', false);
+      return { ok: false, error: ed.error };
+    }
+
+    const cleanTeam = normalizeTeam({
+      ...ed.draft,
+      name: cleanName,
+      shortName: String(ed.draft.shortName || cleanName.split(/\s+/)[0] || 'EQUIPO').trim().toUpperCase(),
+      players,
+    });
+
+    await this.storage.saveTeam?.(cleanTeam);
+    await this.storage.setMeta?.('teamsClearedByUser', false);
+
+    const existingIdx = this.state.teams.findIndex((t) => t.id === cleanTeam.id);
+    if (existingIdx >= 0) {
+      this.state.teams[existingIdx] = cleanTeam;
+    } else {
+      this.state.teams.push(cleanTeam);
+    }
+
+    this.state.ui.teamEditor = null;
+    await this.selectTeam(cleanTeam.id, { goToHub: true });
+    return { ok: true, team: cleanTeam };
+  }
+
+  async deleteTeam(teamId) {
+    if (!teamId) return false;
+    const before = this.state.teams.length;
+    this.state.teams = this.state.teams.filter((t) => t.id !== teamId);
+    if (this.state.teams.length === before) return false;
+
+    await this.storage.deleteTeam?.(teamId);
+    await this.storage.deleteMatchesByTeam?.(teamId);
+
+    if (this.state.teams.length === 0) {
+      this.state.activeTeamId = null;
+      this.state.teamMatches = [];
+      await this.storage.setMeta?.('activeTeamId', null);
+      await this.storage.setMeta?.('teamsClearedByUser', true);
+      await this.storage.savePlayers?.([]);
+      this.openTeamEditor(null, { required: true });
+      return true;
+    }
+
+    if (this.state.activeTeamId === teamId) {
+      const next = this.state.teams[0];
+      await this.selectTeam(next.id, { goToHub: false });
+    }
+    this.setNavStage('team-select');
+    return true;
+  }
+
+  async seedDefaultTerrassaTeam() {
+    const seedTeam = createSeedTeam(DEFAULT_TEAM_ID);
+    await this.storage.saveTeam?.(seedTeam);
+    await this.storage.savePlayers?.(seedTeam.players);
+    await this.storage.setMeta?.('playersCatalogVersion', OFFICIAL_SQUAD_VERSION);
+    await this.storage.setMeta?.('teamsClearedByUser', false);
+    const idx = this.state.teams.findIndex((t) => t.id === seedTeam.id);
+    if (idx >= 0) this.state.teams[idx] = seedTeam;
+    else this.state.teams.unshift(seedTeam);
+    this.state.ui.teamEditor = null;
+    await this.selectTeam(seedTeam.id, { goToHub: true });
+    return seedTeam;
+  }
+
+  // ---- Flujo Entreno (Submenú + Plantillas Reutilizables) ----
+  openTrainingMenu() {
+    if (!this.getActiveTeam()) {
+      return this.openTeamEditor(null, { required: true });
+    }
+    return this.setNavStage('training-menu');
+  }
+
+  openNewTrainingBuilder() {
+    if (!this.getActiveTeam()) {
+      return this.openTeamEditor(null, { required: true });
+    }
+    this.state.ui.trainingActiveSessionId = null;
+    this.state.ui.trainingSessionName = '';
+    this.state.ui.trainingSessionDate = new Date().toISOString().slice(0, 10);
+    this.state.ui.trainingCategory = 'SESSION';
+    this.state.ui.trainingPlannerTab = 'drills';
+    this.state.ui.navStage = 'training-menu';
+    this.state.ui.trainingOpen = true;
+    this.notify('training', false);
+    return true;
+  }
+
+  // ---- Flujo Partido (Submenú + Partido Nuevo / Existente aislado por `teamId`) ----
+  async openMatchMenu() {
+    const team = this.getActiveTeam();
+    if (!team) {
+      return this.openTeamEditor(null, { required: true });
+    }
+    if (typeof this.storage.listMatchesByTeam === 'function') {
+      this.state.teamMatches = await this.storage.listMatchesByTeam(team.id, { includeTests: true });
+    }
+    this.setNavStage('match-menu');
+    return true;
+  }
+
+  openNewMatchSetup() {
+    const team = this.getActiveTeam();
+    if (!team) {
+      return this.openTeamEditor(null, { required: true });
+    }
+    const callup = {};
+    (team.players || []).forEach((p) => {
+      callup[p.id] = 'present';
+    });
+    const preset = MATCH_FORMAT_PRESETS[0]; // liga_f7
+    this.state.ui.matchCreateDraft = {
+      presetId: preset.id,
+      periodCount: preset.periodCount,
+      periodDurationSec: preset.periodDurationSec,
+      rivalName: '',
+      rivalColor: '#0ea5e9',
+      rivalFormation: '2-3-1',
+      callup,
+    };
+    this.setNavStage('match-create');
+    return this.state.ui.matchCreateDraft;
+  }
+
+  updateMatchCreateDraft(patch = {}) {
+    const d = this.state.ui.matchCreateDraft;
+    if (!d) return false;
+    if (patch.presetId !== undefined) {
+      const preset = MATCH_FORMAT_PRESETS.find((p) => p.id === patch.presetId);
+      if (preset) {
+        d.presetId = preset.id;
+        d.periodCount = preset.periodCount;
+        d.periodDurationSec = preset.periodDurationSec;
+      }
+    }
+    if (patch.periodCount !== undefined) {
+      d.periodCount = normalizePeriodCount(patch.periodCount, d.periodCount || 4);
+    }
+    if (patch.periodDurationSec !== undefined) {
+      d.periodDurationSec = Math.max(30, Math.min(3600, Math.round(Number(patch.periodDurationSec) || 900)));
+    }
+    if (patch.rivalName !== undefined) {
+      d.rivalName = String(patch.rivalName).slice(0, 32);
+    }
+    if (patch.rivalColor !== undefined) {
+      d.rivalColor = String(patch.rivalColor);
+    }
+    if (patch.rivalFormation !== undefined) {
+      d.rivalFormation = String(patch.rivalFormation);
+    }
+    this.notify('matchCreate', false);
+    return true;
+  }
+
+  setMatchCreateCallupStatus(playerId, status = 'present') {
+    const d = this.state.ui.matchCreateDraft;
+    if (!d || !playerId) return false;
+    const valid = ['present', 'doubtful', 'late', 'absent'];
+    d.callup[playerId] = valid.includes(status) ? status : 'present';
+    this.notify('matchCreate', false);
+    return true;
+  }
+
+  cycleMatchCreateCallup(playerId) {
+    const d = this.state.ui.matchCreateDraft;
+    if (!d || !playerId) return null;
+    const order = ['present', 'doubtful', 'late', 'absent'];
+    const cur = d.callup[playerId] || 'present';
+    const next = order[(order.indexOf(cur) + 1) % order.length];
+    d.callup[playerId] = next;
+    this.notify('matchCreate', false);
+    return next;
+  }
+
+  setAllMatchCreateCallupPresent() {
+    const d = this.state.ui.matchCreateDraft;
+    const team = this.getActiveTeam();
+    if (!d || !team) return false;
+    (team.players || []).forEach((p) => {
+      d.callup[p.id] = 'present';
+    });
+    this.notify('matchCreate', false);
+    return true;
+  }
+
+  async createAndStartMatchFromDraft() {
+    const team = this.getActiveTeam();
+    const draft = this.state.ui.matchCreateDraft;
+    if (!team || !draft) return null;
+
+    const preset = MATCH_FORMAT_PRESETS.find((p) => p.id === draft.presetId) || MATCH_FORMAT_PRESETS[0];
+    const rivalName = String(draft.rivalName || '').trim() || 'RIVAL';
+    const rival = {
+      name: rivalName,
+      color: draft.rivalColor || '#0ea5e9',
+      formation: draft.rivalFormation || '2-3-1',
+    };
+
+    const rosterForMatch = (team.players || []).map((p) => {
+      const cStatus = draft.callup?.[p.id] || 'present';
+      const isAbsent = cStatus === 'absent';
+      return normalizePlayer(
+        {
+          ...p,
+          available: !isAbsent,
+          status: isAbsent ? 'injured' : 'available',
+          callupStatus: cStatus,
+        },
+        team.id
+      );
+    });
+
+    const newMatch = createInitialMatchDoc(team.id, rosterForMatch, rival, team);
+    newMatch.formatPresetId = preset.id;
+    newMatch.competition = preset.name;
+    newMatch.periodCount = normalizePeriodCount(draft.periodCount, preset.periodCount);
+    newMatch.periodDurationSec = Math.max(30, Math.min(3600, Number(draft.periodDurationSec) || preset.periodDurationSec));
+    newMatch.partDurationMin = Math.max(1, Math.round(newMatch.periodDurationSec / 60));
+    newMatch.changesMode = preset.changesMode;
+    newMatch.blueCardLocksRest = preset.blueCardLocksRest;
+    newMatch.strictNormative = preset.strictNormative;
+    newMatch.testMode = Boolean(preset.testMode || newMatch.periodDurationSec <= 180);
+    newMatch.competitionRules = {
+      ...deepClone(preset),
+      periodCount: newMatch.periodCount,
+      periodsCount: newMatch.periodCount,
+      periodDurationSec: newMatch.periodDurationSec,
+      subWindows: buildSubWindowsForMode(preset.changesMode, newMatch.periodCount),
+      testMode: newMatch.testMode,
+    };
+    this._normalizeMatchFormat(newMatch);
+
+    this.undoStacks = {};
+    this.redoStacks = {};
+    this.state.match = newMatch;
+    this.state.telemetry = [];
+    this.state.mode = 'part1';
+    this.state.previousMode = 'part1';
+    this.state.ui.matchCreateDraft = null;
+    this.state.ui.breakTimer = null;
+
+    this.autoGenerateAllParts();
+    await this.storage.saveMatch(this.state.match);
+    if (typeof this.storage.listMatchesByTeam === 'function') {
+      this.state.teamMatches = await this.storage.listMatchesByTeam(team.id, { includeTests: true });
+    } else {
+      this.state.teamMatches = [this.state.match, ...(this.state.teamMatches || []).filter((m) => m.id !== this.state.match.id)];
+    }
+
+    this.setNavStage('match-exec');
+    return this.state.match;
+  }
+
+  async openExistingMatch(matchId) {
+    const team = this.getActiveTeam();
+    if (!team || !matchId) return null;
+    const found = typeof this.storage.getMatch === 'function'
+      ? await this.storage.getMatch(matchId)
+      : (this.state.teamMatches || []).find((m) => m.id === matchId);
+    if (!found || (found.team_id && found.team_id !== team.id)) return null;
+
+    this._normalizeMatchFormat(found);
+    found.homeName = team.shortName || found.homeName;
+    found.homeColor = team.color || found.homeColor;
+    found.players = (team.players || []).map((sp) => {
+      const prev = (found.players || []).find((mp) => mp.id === sp.id);
+      return normalizePlayer(
+        {
+          ...sp,
+          status: prev ? (prev.status || sp.status) : sp.status,
+          available: prev ? prev.available : sp.available,
+          callupStatus: prev?.callupStatus || sp.callupStatus,
+        },
+        team.id
+      );
+    });
+    found.matrix = buildMatrixFromPlayers(found.players, found.matrix);
+
+    this.undoStacks = {};
+    this.redoStacks = {};
+    this.state.match = found;
+    this.syncScoreFromParts();
+    this.state.telemetry = (await this.storage.loadTelemetry?.(found.id)) || [];
+    await this.storage.setMeta?.('activeMatchId', found.id);
+    const map = (await this.storage.getMeta?.('activeMatchByTeam')) || {};
+    await this.storage.setMeta?.('activeMatchByTeam', { ...map, [team.id]: found.id });
+
+    this.state.mode = this.getDefaultPartMode();
+    this.state.previousMode = this.state.mode;
+    this.setNavStage('match-exec');
+    return found;
+  }
+
+  async deleteTeamMatch(matchId) {
+    const team = this.getActiveTeam();
+    if (!team || !matchId) return false;
+    await this.storage.clearMatchOnly?.(matchId);
+    if (typeof this.storage.listMatchesByTeam === 'function') {
+      this.state.teamMatches = await this.storage.listMatchesByTeam(team.id, { includeTests: true });
+    } else {
+      this.state.teamMatches = (this.state.teamMatches || []).filter((m) => m.id !== matchId);
+    }
+    if (this.state.match?.id === matchId) {
+      if (this.state.teamMatches[0]) {
+        this.state.match = this.state.teamMatches[0];
+      } else {
+        this.state.match = createInitialMatchDoc(team.id, team.players, null, team);
+      }
+    }
+    this.notify('navStage', false);
+    return true;
+  }
+
   openLaunchPicker() {
     this.state.ui.activeDrawer = null;
     this.state.ui.partsQuickOpen = false;
@@ -5306,6 +6225,7 @@ export class SidelineStore {
     this.state.ui.setupWizard = null;
     this.state.ui.gestureGuideOpen = false;
     this.state.ui.launchPickerOpen = true;
+    this.state.ui.navStage = this.state.teams.length ? 'team-hub' : 'team-editor';
     this.notify('launchPicker', false);
     return true;
   }
@@ -5325,10 +6245,27 @@ export class SidelineStore {
     return val;
   }
 
+  resolveStartupStage() {
+    if (this.state.teams.length === 0) {
+      this.openTeamEditor(null, { required: true });
+      return 'team-editor';
+    }
+    if (this.state.ui.showLaunchPickerPref === false) return null;
+    if (this.state.match.clock?.running) return null;
+    this.setNavStage('team-select');
+    return 'team-select';
+  }
+
   maybeOpenLaunchPickerOnStartup() {
+    if (this.state.teams.length === 0) {
+      this.openTeamEditor(null, { required: true });
+      return true;
+    }
     if (this.state.ui.showLaunchPickerPref === false) return false;
     if (this.state.match.clock?.running) return false;
     this.openLaunchPicker();
+    this.state.ui.navStage = 'team-select';
+    this.notify('navStage', false);
     return true;
   }
 
@@ -5392,7 +6329,11 @@ export class SidelineStore {
       board: createEmptyTrainingBoard(),
       speaking: false,
     };
+    this.state.trainingTemplates = [];
+    this.state.ui.trainingSavedSessions = [];
     this.state.ui.trainingActive = null;
+    this.state.ui.resolvedTraining = null;
+    this.state.ui.trainingDrillIndex = 0;
     this.state.ui.trainingOpen = false;
     this.state.ui.dismissedSuggestionIds = [];
     this.state.ui.sessionDecisions = { entries: [], lastApplied: null, rivalEpoch: 0, suppressed: {} };
@@ -5425,13 +6366,24 @@ export class SidelineStore {
     this.state.ui.breakBriefingOpen = true;
     this.state.ui.selectedTokenId = null;
     this.state.ui.selectedTokenTeam = null;
+    this.state.ui.teamEditor = null;
+    this.state.ui.matchCreateDraft = null;
     this.state.mode = 'part1';
     this.state.previousMode = 'part1';
-    this.state.match = createInitialMatchDoc();
+
+    const seedTeam = createSeedTeam(DEFAULT_TEAM_ID);
+    this.state.teams = [seedTeam];
+    this.state.activeTeamId = seedTeam.id;
+    this.state.match = createInitialMatchDoc(seedTeam.id, seedTeam.players, null, seedTeam);
+    this.state.teamMatches = [this.state.match];
     this.state.playbook = createSeedPlaybook();
+    await this.storage.saveTeam?.(seedTeam);
+    await this.storage.setMeta?.('activeTeamId', seedTeam.id);
+    await this.storage.setMeta?.('teamsClearedByUser', false);
     await this.storage.savePlayers(this.state.match.players);
     await this.storage.setMeta?.('playersCatalogVersion', OFFICIAL_SQUAD_VERSION);
     await this.persistNow();
+    this.state.ui.navStage = 'team-select';
     this.notify('reset', false);
   }
 }

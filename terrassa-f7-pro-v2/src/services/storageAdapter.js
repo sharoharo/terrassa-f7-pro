@@ -1,25 +1,29 @@
 /**
  * Adaptador de persistencia Local-First sobre IndexedDB (con respaldo en localStorage).
- * DB v3 con stores separados:
- *   - matches:         partidos
- *   - players:         plantilla persistente (NO se borra al resetear partidos)
- *   - matchTelemetry:  telemetría táctica y de voz por partido
- *   - playbook:        biblioteca conceptual de jugadas
- *   - training:        estado, sesiones, asistencia, notas y pizarra de entrenamiento (100% aislado de partidos)
- *   - meta:            metadatos generales (activeMatchId, audioPrefs, uxPrefs, etc.)
+ * DB v4 con stores separados y aislamiento por equipo (`team_id`):
+ *   - teams:             equipos con su plantilla (jugadores, alias, posiciones y habilidades 1–5)
+ *   - matches:           partidos aislados por `team_id` (índice `by_team_id`)
+ *   - trainingTemplates: plantillas y sesiones de entreno reutilizables (adaptables a cualquier equipo)
+ *   - training:          estado vivo de pizarra, notas y preferencias de entrenamiento (100% aislado de partidos)
+ *   - players:           espejo retrocompatible de la plantilla del equipo activo
+ *   - matchTelemetry:    telemetría táctica y de voz por partido
+ *   - playbook:          biblioteca conceptual de jugadas
+ *   - meta:              metadatos generales (`activeTeamId`, `teamsClearedByUser`, `activeMatchByTeam`, etc.)
  *
  * Todas las entidades llevan `id` (UUID), `team_id` y `updated_at` para futura
  * sincronización con Supabase (Auth + RLS + JSONB).
  */
 
-const DB_NAME = 'terrassa_f7_pro_v2_db';
-const DB_VERSION = 3;
-const STORE_MATCHES = 'matches';
-const STORE_PLAYERS = 'players';
-const STORE_TELEMETRY = 'matchTelemetry';
-const STORE_PLAYBOOK = 'playbook';
-const STORE_TRAINING = 'training';
-const STORE_META = 'meta';
+export const DB_NAME = 'terrassa_f7_pro_v2_db';
+export const DB_VERSION = 4;
+export const STORE_TEAMS = 'teams';
+export const STORE_MATCHES = 'matches';
+export const STORE_PLAYERS = 'players';
+export const STORE_TELEMETRY = 'matchTelemetry';
+export const STORE_PLAYBOOK = 'playbook';
+export const STORE_TRAINING_TEMPLATES = 'trainingTemplates';
+export const STORE_TRAINING = 'training';
+export const STORE_META = 'meta';
 
 const FALLBACK_KEY = 'terrassa_f7_pro_v2_idb_fallback';
 const FALLBACK_TRAINING_KEY = 'terrassa_f7_pro_v2_training_fallback';
@@ -31,10 +35,20 @@ function openDatabase() {
       return;
     }
     const req = indexedDB.open(DB_NAME, DB_VERSION);
-    req.onupgradeneeded = () => {
+    req.onupgradeneeded = (event) => {
       const db = req.result;
+      const tx = event?.target?.transaction || req.transaction;
+      if (!db.objectStoreNames.contains(STORE_TEAMS)) {
+        db.createObjectStore(STORE_TEAMS, { keyPath: 'id' });
+      }
+      let matchStore;
       if (!db.objectStoreNames.contains(STORE_MATCHES)) {
-        db.createObjectStore(STORE_MATCHES, { keyPath: 'id' });
+        matchStore = db.createObjectStore(STORE_MATCHES, { keyPath: 'id' });
+      } else if (tx) {
+        matchStore = tx.objectStore(STORE_MATCHES);
+      }
+      if (matchStore && !matchStore.indexNames.contains('by_team_id')) {
+        matchStore.createIndex('by_team_id', 'team_id', { unique: false });
       }
       if (!db.objectStoreNames.contains(STORE_PLAYERS)) {
         db.createObjectStore(STORE_PLAYERS, { keyPath: 'id' });
@@ -44,6 +58,9 @@ function openDatabase() {
       }
       if (!db.objectStoreNames.contains(STORE_PLAYBOOK)) {
         db.createObjectStore(STORE_PLAYBOOK, { keyPath: 'id' });
+      }
+      if (!db.objectStoreNames.contains(STORE_TRAINING_TEMPLATES)) {
+        db.createObjectStore(STORE_TRAINING_TEMPLATES, { keyPath: 'id' });
       }
       if (!db.objectStoreNames.contains(STORE_TRAINING)) {
         db.createObjectStore(STORE_TRAINING, { keyPath: 'key' });
@@ -72,14 +89,16 @@ function readFallback() {
     const raw = localStorage.getItem(FALLBACK_KEY);
     const parsed = raw ? JSON.parse(raw) : {};
     return {
+      teams: parsed.teams || {},
       matches: parsed.matches || {},
       players: parsed.players || {},
       matchTelemetry: parsed.matchTelemetry || {},
       playbook: parsed.playbook || {},
+      trainingTemplates: parsed.trainingTemplates || {},
       meta: parsed.meta || {},
     };
   } catch {
-    return { matches: {}, players: {}, matchTelemetry: {}, playbook: {}, meta: {} };
+    return { teams: {}, matches: {}, players: {}, matchTelemetry: {}, playbook: {}, trainingTemplates: {}, meta: {} };
   }
 }
 
@@ -126,7 +145,54 @@ export class StorageAdapter {
     return this.driver;
   }
 
-  // ---- Matches ----
+  // ---- Teams Store (`teams`) ----
+  async saveTeam(teamDoc) {
+    if (!teamDoc || !teamDoc.id) return null;
+    const stamped = {
+      ...teamDoc,
+      team_id: teamDoc.team_id || teamDoc.id,
+      updated_at: new Date().toISOString(),
+    };
+    if (this.db && this.db.objectStoreNames.contains(STORE_TEAMS)) {
+      await txPromise(this.db, STORE_TEAMS, 'readwrite', (s) => s.put(stamped));
+    } else {
+      const fb = readFallback();
+      fb.teams[stamped.id] = stamped;
+      writeFallback(fb);
+    }
+    return stamped;
+  }
+
+  async getTeam(id) {
+    if (!id) return null;
+    if (this.db && this.db.objectStoreNames.contains(STORE_TEAMS)) {
+      return (await txPromise(this.db, STORE_TEAMS, 'readonly', (s) => s.get(id))) || null;
+    }
+    return readFallback().teams[id] || null;
+  }
+
+  async listTeams() {
+    let items;
+    if (this.db && this.db.objectStoreNames.contains(STORE_TEAMS)) {
+      items = (await txPromise(this.db, STORE_TEAMS, 'readonly', (s) => s.getAll())) || [];
+    } else {
+      items = Object.values(readFallback().teams || {});
+    }
+    return items.sort((a, b) => String(a.created_at || a.updated_at || '').localeCompare(String(b.created_at || b.updated_at || '')));
+  }
+
+  async deleteTeam(id) {
+    if (!id) return;
+    if (this.db && this.db.objectStoreNames.contains(STORE_TEAMS)) {
+      await txPromise(this.db, STORE_TEAMS, 'readwrite', (s) => s.delete(id));
+    } else {
+      const fb = readFallback();
+      delete fb.teams[id];
+      writeFallback(fb);
+    }
+  }
+
+  // ---- Matches (isolated per `team_id`) ----
   async saveMatch(matchDoc) {
     if (!matchDoc || !matchDoc.id) return null;
     const stamped = {
@@ -142,10 +208,17 @@ export class StorageAdapter {
       writeFallback(fb);
     }
     await this.setMeta('activeMatchId', stamped.id);
+    if (stamped.team_id) {
+      const map = (await this.getMeta('activeMatchByTeam')) || {};
+      await this.setMeta('activeMatchByTeam', { ...map, [stamped.team_id]: stamped.id });
+    }
     return stamped;
   }
 
-  async loadActiveMatch() {
+  async loadActiveMatch(teamId = null) {
+    if (teamId) {
+      return this.loadActiveMatchForTeam(teamId);
+    }
     const activeId = await this.getMeta('activeMatchId');
     if (activeId) {
       const found = await this.getMatch(activeId);
@@ -155,6 +228,18 @@ export class StorageAdapter {
     return all[0] || null;
   }
 
+  async loadActiveMatchForTeam(teamId) {
+    if (!teamId) return null;
+    const map = (await this.getMeta('activeMatchByTeam')) || {};
+    const teamActiveId = map[teamId];
+    if (teamActiveId) {
+      const found = await this.getMatch(teamActiveId);
+      if (found && found.team_id === teamId) return found;
+    }
+    const teamMatches = await this.listMatchesByTeam(teamId, { includeTests: true });
+    return teamMatches[0] || null;
+  }
+
   async getMatch(id) {
     if (this.db) {
       return txPromise(this.db, STORE_MATCHES, 'readonly', (s) => s.get(id));
@@ -162,17 +247,42 @@ export class StorageAdapter {
     return readFallback().matches[id] || null;
   }
 
-  async listMatches({ includeTests = true } = {}) {
+  async listMatches({ includeTests = true, teamId = null } = {}) {
     let items;
     if (this.db) {
       items = (await txPromise(this.db, STORE_MATCHES, 'readonly', (s) => s.getAll())) || [];
     } else {
       items = Object.values(readFallback().matches);
     }
+    if (teamId) {
+      items = items.filter((m) => m.team_id === teamId);
+    }
     if (!includeTests) {
       items = items.filter((m) => !(m.clock?.testMode || m.isTestMatch));
     }
     return items.sort((a, b) => String(b.updated_at).localeCompare(String(a.updated_at)));
+  }
+
+  async listMatchesByTeam(teamId, { includeTests = true } = {}) {
+    if (!teamId) return [];
+    if (this.db) {
+      try {
+        const items = await txPromise(this.db, STORE_MATCHES, 'readonly', (s) => {
+          if (s.indexNames.contains('by_team_id')) {
+            return s.index('by_team_id').getAll(teamId);
+          }
+          return s.getAll();
+        });
+        let filtered = (items || []).filter((m) => m.team_id === teamId);
+        if (!includeTests) {
+          filtered = filtered.filter((m) => !(m.clock?.testMode || m.isTestMatch));
+        }
+        return filtered.sort((a, b) => String(b.updated_at).localeCompare(String(a.updated_at)));
+      } catch {
+        return this.listMatches({ includeTests, teamId });
+      }
+    }
+    return this.listMatches({ includeTests, teamId });
   }
 
   async deleteMatch(id) {
@@ -182,6 +292,21 @@ export class StorageAdapter {
       const fb = readFallback();
       delete fb.matches[id];
       writeFallback(fb);
+    }
+  }
+
+  async deleteMatchesByTeam(teamId) {
+    if (!teamId) return;
+    const list = await this.listMatchesByTeam(teamId, { includeTests: true });
+    for (const m of list) {
+      await this.clearTelemetry(m.id);
+      await this.deleteMatch(m.id);
+    }
+    const map = (await this.getMeta('activeMatchByTeam')) || {};
+    if (map[teamId]) {
+      const next = { ...map };
+      delete next[teamId];
+      await this.setMeta('activeMatchByTeam', next);
     }
   }
 
@@ -302,6 +427,53 @@ export class StorageAdapter {
     return Object.values(readFallback().playbook || {});
   }
 
+  // ---- Reusable Training Templates Store (`trainingTemplates`) ----
+  async saveTrainingTemplate(tpl) {
+    if (!tpl || !tpl.id) return null;
+    const stamped = {
+      ...tpl,
+      reusable: tpl.reusable !== false,
+      updated_at: new Date().toISOString(),
+    };
+    if (this.db && this.db.objectStoreNames.contains(STORE_TRAINING_TEMPLATES)) {
+      await txPromise(this.db, STORE_TRAINING_TEMPLATES, 'readwrite', (s) => s.put(stamped));
+    } else {
+      const fb = readFallback();
+      fb.trainingTemplates[stamped.id] = stamped;
+      writeFallback(fb);
+    }
+    return stamped;
+  }
+
+  async getTrainingTemplate(id) {
+    if (!id) return null;
+    if (this.db && this.db.objectStoreNames.contains(STORE_TRAINING_TEMPLATES)) {
+      return (await txPromise(this.db, STORE_TRAINING_TEMPLATES, 'readonly', (s) => s.get(id))) || null;
+    }
+    return readFallback().trainingTemplates?.[id] || null;
+  }
+
+  async listTrainingTemplates() {
+    let items;
+    if (this.db && this.db.objectStoreNames.contains(STORE_TRAINING_TEMPLATES)) {
+      items = (await txPromise(this.db, STORE_TRAINING_TEMPLATES, 'readonly', (s) => s.getAll())) || [];
+    } else {
+      items = Object.values(readFallback().trainingTemplates || {});
+    }
+    return items.sort((a, b) => String(b.updated_at || b.date || '').localeCompare(String(a.updated_at || a.date || '')));
+  }
+
+  async deleteTrainingTemplate(id) {
+    if (!id) return;
+    if (this.db && this.db.objectStoreNames.contains(STORE_TRAINING_TEMPLATES)) {
+      await txPromise(this.db, STORE_TRAINING_TEMPLATES, 'readwrite', (s) => s.delete(id));
+    } else {
+      const fb = readFallback();
+      if (fb.trainingTemplates) delete fb.trainingTemplates[id];
+      writeFallback(fb);
+    }
+  }
+
   // ---- Training Store (100% isolated from matches / matchTelemetry) ----
   async setTrainingItem(key, value) {
     if (!key) return;
@@ -371,8 +543,17 @@ export class StorageAdapter {
 
   async clearAll() {
     if (this.db) {
-      const stores = [STORE_MATCHES, STORE_PLAYERS, STORE_TELEMETRY, STORE_PLAYBOOK, STORE_META];
-      if (this.db.objectStoreNames.contains(STORE_TRAINING)) stores.push(STORE_TRAINING);
+      const candidates = [
+        STORE_TEAMS,
+        STORE_MATCHES,
+        STORE_PLAYERS,
+        STORE_TELEMETRY,
+        STORE_PLAYBOOK,
+        STORE_TRAINING_TEMPLATES,
+        STORE_TRAINING,
+        STORE_META,
+      ];
+      const stores = candidates.filter((name) => this.db.objectStoreNames.contains(name));
       const tx = this.db.transaction(stores, 'readwrite');
       stores.forEach((name) => tx.objectStore(name).clear());
       await new Promise((resolve, reject) => {

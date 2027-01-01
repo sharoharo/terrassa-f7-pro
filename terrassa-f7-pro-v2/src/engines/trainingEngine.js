@@ -2440,30 +2440,79 @@ const PRACTICE_OPP_ROLE_BY_CAT = {
 
 const PRACTICE_HOME_ROLE_BY_SLOT = {
   P: 'POR',
+  DD: 'DEF',
+  DI: 'DEF',
+  C: 'DEF',
   CI: 'DEF',
   CD: 'DEF',
+  BD: 'MED',
+  BI: 'MED',
   MC: 'MED',
   EI: 'EXT',
   ED: 'EXT',
   DC: 'DEL',
 };
 
+const SLOT_FAMILY = {
+  P: ['P'],
+  C: ['C', 'DD', 'DI', 'MC'],
+  DD: ['DD', 'C', 'DI', 'BD', 'ED'],
+  DI: ['DI', 'C', 'DD', 'BI', 'EI'],
+  MC: ['MC', 'C', 'BD', 'BI', 'ED', 'EI'],
+  BD: ['BD', 'ED', 'DD', 'MC'],
+  BI: ['BI', 'EI', 'DI', 'MC'],
+  ED: ['ED', 'EI', 'DC', 'BD', 'DD'],
+  EI: ['EI', 'ED', 'DC', 'BI', 'DI'],
+  DC: ['DC', 'ED', 'EI', 'MC'],
+};
+
+function pickPlayerForSlot(slot, pool, used) {
+  const candidates = pool.filter((p) => p && !used.has(p.id));
+  if (!candidates.length) return null;
+
+  // 1) Coincidencia exacta en posición principal
+  const exact = candidates.find((p) => (p.primaryPos || p.primarySlot) === slot);
+  if (exact) return exact;
+
+  // 2) Coincidencia en posiciones secundarias respetando el orden de preferencia (`secondaryPos[]`)
+  const secMatches = candidates
+    .filter((p) => Array.isArray(p.secondaryPos) && p.secondaryPos.includes(slot))
+    .sort((a, b) => a.secondaryPos.indexOf(slot) - b.secondaryPos.indexOf(slot));
+  if (secMatches.length) return secMatches[0];
+
+  // 3) Familia posicional compatible (evitando sacar al portero P a campo salvo último recurso)
+  const family = SLOT_FAMILY[slot] || [];
+  const outfieldPool = slot === 'P' ? candidates : candidates.filter((p) => (p.primaryPos || p.primarySlot) !== 'P');
+  const searchPool = outfieldPool.length ? outfieldPool : candidates;
+  for (const famSlot of family) {
+    const famPrim = searchPool.find((p) => (p.primaryPos || p.primarySlot) === famSlot);
+    if (famPrim) return famPrim;
+    const famSec = searchPool.find((p) => Array.isArray(p.secondaryPos) && p.secondaryPos.includes(famSlot));
+    if (famSec) return famSec;
+  }
+
+  // 4) Fallback al primer jugador libre (protegiendo al portero para slots de campo)
+  return searchPool[0] || candidates[0] || null;
+}
+
+function adaptCopyToTeam(text, gkName) {
+  const str = String(text || '');
+  if (!str || !gkName || gkName === 'Akon') return str;
+  return str.replace(/\bAkon\b/g, gkName);
+}
+
 /**
- * Adapta los slots del ejercicio a los jugadores reales disponibles de la plantilla S12C.
- * Asigna roles de práctica (sin etiquetas de rival `R#`) para mantener el campo de entreno limpio.
+ * Adapta los slots del ejercicio a los jugadores reales disponibles de un equipo.
+ * Asigna roles de práctica (sin etiquetas de rival `R#`) sin mutar el ejercicio base.
  */
 export function resolveDrillToPlayers(drill, players = []) {
   const list = Array.isArray(players) ? players : [];
-  const avail = list.filter((p) => p.available !== false && p.callupStatus !== 'absent');
+  const avail = list.filter((p) => p && p.available !== false && p.callupStatus !== 'absent');
   const pool = avail.length >= 7 ? avail : list;
   const used = new Set();
 
   const homeTokens = (drill?.layout?.homeSlots || []).map((st, idx) => {
-    let pick =
-      pool.find((p) => !used.has(p.id) && (p.primaryPos || p.primarySlot) === st.slot) ||
-      pool.find((p) => !used.has(p.id) && Array.isArray(p.secondaryPos) && p.secondaryPos.includes(st.slot)) ||
-      pool.find((p) => !used.has(p.id)) ||
-      null;
+    const pick = pickPlayerForSlot(st.slot, pool, used);
     if (pick) used.add(pick.id);
     const practiceRole = st.role || PRACTICE_HOME_ROLE_BY_SLOT[st.slot] || st.slot || 'JUG';
     return {
@@ -2523,6 +2572,102 @@ export function resolveDrillToPlayers(drill, players = []) {
     zones,
     vectors,
     ball: drill?.layout?.ball ? { ...drill.layout.ball } : { x: 0.5, y: 0.5 },
+  };
+}
+
+/**
+ * Adaptador puro `resolveTrainingForTeam(training, team, options)`:
+ * Resuelve cualquier plantilla o sesión de entreno reutilizable a los roles y jugadores
+ * de un equipo concreto SIN mutar nunca la plantilla base ni `TRAINING_DRILLS`.
+ */
+export function resolveTrainingForTeam(training, team, { attendance = null } = {}) {
+  const teamPlayers = Array.isArray(team?.players) ? team.players : [];
+  const effectivePlayers = attendance && typeof attendance === 'object'
+    ? teamPlayers.map((p) => ({
+        ...p,
+        available: attendance[p.id] === false ? false : p.available !== false,
+      }))
+    : teamPlayers.map((p) => ({ ...p }));
+
+  const gkPlayer = effectivePlayers.find((p) => (p.primaryPos || p.primarySlot) === 'P' && p.available !== false)
+    || teamPlayers.find((p) => (p.primaryPos || p.primarySlot) === 'P')
+    || null;
+  const gkName = gkPlayer?.name || 'el portero';
+  const byId = new Map(teamPlayers.map((p) => [p.id, p]));
+
+  const rawDrillIds = Array.isArray(training)
+    ? training
+    : Array.isArray(training?.drillIds)
+      ? training.drillIds
+      : training?.id && TRAINING_DRILLS.some((d) => d.id === training.id)
+        ? [training.id]
+        : [...DEFAULT_TRAINING_SESSION_IDS];
+
+  const drillConfigs = training && typeof training === 'object' && !Array.isArray(training) && training.drillConfigs
+    ? training.drillConfigs
+    : {};
+
+  const validDrills = rawDrillIds
+    .map((id) => TRAINING_DRILLS.find((d) => d.id === id))
+    .filter(Boolean);
+
+  const list = validDrills.length ? validDrills : [TRAINING_DRILLS[0]];
+  const total = list.length;
+
+  const resolvedDrills = list.map((drill, idx) => {
+    const cfg = drillConfigs[drill.id] || {};
+    const series = Math.max(1, Math.min(10, Math.round(Number(cfg.series ?? drill.series) || 3)));
+    const workSec = Math.max(15, Math.min(1200, Math.round(Number(cfg.workSec ?? drill.workSec) || 180)));
+    const restSec = Math.max(0, Math.min(600, Math.round(Number(cfg.restSec ?? drill.restSec) || 45)));
+    const durationMin = Math.round((series * workSec + Math.max(0, series - 1) * restSec) / 60);
+    const board = resolveDrillToPlayers(drill, effectivePlayers);
+
+    const assignments = board.homeTokens.map((tok) => {
+      const pl = tok.playerId ? byId.get(tok.playerId) : null;
+      return {
+        tokenId: tok.id,
+        slot: tok.slot,
+        practiceRole: tok.practiceRole,
+        playerId: pl?.id || null,
+        playerName: pl?.name || tok.slot,
+        dorsal: pl ? (pl.dorsal ?? pl.number) : null,
+      };
+    });
+
+    return {
+      index: idx,
+      total,
+      drillId: drill.id,
+      code: drill.code,
+      category: drill.category,
+      title: adaptCopyToTeam(drill.title, gkName),
+      isTransition: Boolean(drill.isTransition),
+      transitionFocus: drill.transitionFocus || null,
+      playersNeeded: drill.playersNeeded || '',
+      material: drill.material || '',
+      series,
+      workSec,
+      restSec,
+      durationMin,
+      objective: adaptCopyToTeam(drill.objective, gkName),
+      coachingPoints: (drill.coachingPoints || []).map((pt) => adaptCopyToTeam(pt, gkName)),
+      spokenIntro: adaptCopyToTeam(drill.spokenIntro, gkName),
+      assignments,
+      board,
+    };
+  });
+
+  return {
+    templateId: (training && !Array.isArray(training) && training.id) || null,
+    name: (training && !Array.isArray(training) && (training.name || training.label)) || 'Sesión de entrenamiento',
+    date: (training && !Array.isArray(training) && training.date) || new Date().toISOString().slice(0, 10),
+    teamId: team?.id || team?.team_id || null,
+    teamName: team?.name || 'Equipo',
+    teamShortName: team?.shortName || team?.name || 'EQUIPO',
+    teamColor: team?.color || '#d91b24',
+    totalDurationMin: resolvedDrills.reduce((acc, d) => acc + d.durationMin, 0),
+    drillIds: resolvedDrills.map((d) => d.drillId),
+    drills: resolvedDrills,
   };
 }
 
@@ -3161,6 +3306,10 @@ export function createTrainingSessionRecord({
   name = '',
   date = '',
   drillIds = [],
+  drillConfigs = {},
+  teamId = null,
+  team_id = null,
+  reusable = true,
   attendance = {},
   completed = false,
 } = {}) {
@@ -3169,16 +3318,22 @@ export function createTrainingSessionRecord({
   const cleanDrills = (Array.isArray(drillIds) ? drillIds : []).filter((did) =>
     TRAINING_DRILLS.some((d) => d.id === did)
   );
+  const resolvedTeamId = teamId || team_id || null;
+  const now = new Date().toISOString();
   return {
     id: id || `trsess_${uuidv4().slice(0, 8)}`,
     name: String(name || '').trim() || `Entreno ${formatShortDateEs(cleanDate)}`,
     date: cleanDate,
     weekKey: getIsoWeekKey(cleanDate),
     monthKey: cleanDate.slice(0, 7),
+    team_id: resolvedTeamId,
+    reusable: reusable !== false,
     drillIds: cleanDrills.length ? cleanDrills : [...DEFAULT_TRAINING_SESSION_IDS],
+    drillConfigs: drillConfigs && typeof drillConfigs === 'object' ? { ...drillConfigs } : {},
     attendance: attendance && typeof attendance === 'object' ? { ...attendance } : {},
     completed: Boolean(completed),
-    updatedAt: new Date().toISOString(),
+    updatedAt: now,
+    updated_at: now,
   };
 }
 

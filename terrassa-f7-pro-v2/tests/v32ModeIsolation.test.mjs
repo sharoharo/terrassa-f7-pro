@@ -202,9 +202,10 @@ test('v3.2 aislamiento Partido vs Entreno: HUD superior/inferior limpio, cero fu
   assert.equal(topTrain.innerHTML.includes('match-progress-bar'), false, 'Sin barra P1-P4 en Entreno');
   assert.equal(topTrain.innerHTML.includes('15:00'), false, 'Sin reloj 15:00 de partido en Entreno');
   assert.ok(topTrain.innerHTML.includes('tr-topbar-shell'));
-  assert.ok(topTrain.innerHTML.includes('Entreno'));
-  assert.ok(topTrain.innerHTML.includes('data-action="launch:open"'), 'Salida limpia al selector');
-  assert.ok(topTrain.innerHTML.includes('data-action="training:exit"'), 'Salida limpia a Partido');
+  assert.ok(topTrain.innerHTML.includes('Entrenos'));
+  assert.ok(topTrain.innerHTML.includes('data-action="nav:trainingMenu"'), 'Salida limpia al menú de Entreno');
+  assert.ok(topTrain.innerHTML.includes('data-action="nav:teamHub"'), 'Salida limpia al Hub del equipo');
+  assert.equal(topTrain.innerHTML.includes('data-action="training:exit"'), false, 'Sin salto cruzado directo a Partido desde Entreno');
   assert.ok(topTrain.innerHTML.includes(`S1/${active.timer.totalSeries}`), 'Bloque actual S1/N visible');
   assert.ok(topTrain.innerHTML.includes('id="training-hud-clock"'), 'Temporizador de tarea en cabecera');
   assert.ok(topTrain.innerHTML.includes('data-action="training:open"'), 'Botón Ficha/edición en cabecera');
@@ -405,10 +406,10 @@ test('v3.2 campo de Entreno: conos, zonas y roles de práctica sin badges R# ni 
   assert.equal(allHtml.includes('token-status-badge'), false, 'Sin badges AZ/R de partido en Entreno');
   assert.equal(/>R\d+</.test(allHtml), false, 'Sin texto R# en fichas de Entreno');
 
-  // Verificar versión v3.3, sw.js y CSS 100dvh
-  assert.equal(APP_VERSION, 'v3.3');
+  // Verificar versión v3.3+, sw.js y CSS 100dvh
+  assert.match(APP_VERSION, /^(?:v3\.[3-9]|v[4-9]\.\d+)$/);
   const swText = fs.readFileSync(new URL('../public/sw.js', import.meta.url), 'utf8');
-  assert.ok(swText.includes("CACHE_NAME = 'terrassa-f7-pro-v3.3-shell-v1'"), 'sw.js debe actualizar caché a v3.3');
+  assert.match(swText, /CACHE_NAME\s*=\s*'terrassa-f7-pro-(?:v3\.[3-9]|v[4-9]\.\d+)-shell-v\d+'/, 'sw.js debe actualizar caché a v3.3+');
   const cssText = fs.readFileSync(new URL('../src/styles/sideline.css', import.meta.url), 'utf8');
   assert.ok(cssText.includes('[data-app-mode="training"]'), 'CSS debe incluir reglas de aislamiento training');
   assert.ok(cssText.includes('.tr-topbar-shell'), 'CSS debe incluir cabecera compacta de Entreno');

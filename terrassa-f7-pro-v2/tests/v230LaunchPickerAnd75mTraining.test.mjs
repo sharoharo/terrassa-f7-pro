@@ -169,7 +169,7 @@ test('v2.30: plantillas 75m, generador, modal de entreno con botón Modos y píl
   const modalEl = fakeContainer();
   renderTrainingModal(modalEl, store);
   assert.equal(modalEl.hidden, false);
-  assert.ok(modalEl.innerHTML.includes('data-action="launch:open"'));
+  assert.ok(modalEl.innerHTML.includes('data-action="nav:trainingMenu"'));
   assert.ok(modalEl.innerHTML.includes('is-transition'));
 
   store.setTrainingPlannerTab('planner');
@@ -244,11 +244,12 @@ test('v2.30 / UI limpia: pantalla de inicio minimalista (TERRASSA FC S12C + 2 bo
   assert.equal(store2.state.ui.showLaunchPickerPref, false);
   assert.equal(store2.maybeOpenLaunchPickerOnStartup(), false);
 
-  // Versión v3.3 y sw.js con launchPickerModal.js
-  assert.match(APP_VERSION, /^v3\.[2-9]$/);
+  // Versión v4.1 y sw.js con launchPickerModal.js y stageScreens.js
+  assert.match(APP_VERSION, /^(?:v3\.[2-9]|v[4-9]\.\d+)$/);
   const swText = fs.readFileSync(new URL('../public/sw.js', import.meta.url), 'utf8');
-  assert.match(swText, /CACHE_NAME\s*=\s*'terrassa-f7-pro-v3\.[2-9]-/);
+  assert.match(swText, /CACHE_NAME\s*=\s*'terrassa-f7-pro-(?:v3\.[2-9]|v[4-9]\.\d+)-/);
   assert.ok(swText.includes("'../src/modes/launchPickerModal.js'"));
+  assert.ok(swText.includes("'../src/modes/stageScreens.js'"));
 
   if (store.persistTimer) clearTimeout(store.persistTimer);
   if (store2.persistTimer) clearTimeout(store2.persistTimer);
@@ -271,12 +272,12 @@ test('v3.1 (1, 4, 5, 9) + UI portrait 3-5-2: botón directo Entreno, cronómetro
   assert.equal(notesEl.innerHTML.includes('is-rotated-180'), false);
   store.setNotesOpen(false);
 
-  // 1) Botón directo Entreno siempre visible en topBar junto al marcador/reloj
+  // 1) En v3.4 la barra superior de Partido está estrictamente aislada (vuelve a Partidos, sin botón cruzado de Entreno)
   const topEl = fakeContainer();
   renderTopBar(topEl, store);
-  assert.ok(topEl.innerHTML.includes('data-action="training:open"'));
-  assert.ok(topEl.innerHTML.includes('topbar-training-btn'));
-  assert.ok(topEl.innerHTML.includes('Entreno'));
+  assert.ok(topEl.innerHTML.includes('data-action="nav:matchMenu"'));
+  assert.equal(topEl.innerHTML.includes('data-action="training:open"'), false);
+  assert.equal(topEl.innerHTML.includes('topbar-training-btn'), false);
 
   // 4) Cargar ejercicio en campo NO arranca solo; botón dice «Empezar serie» / «Pausar serie» (nunca «Iniciar») y badge dice «ENTRENO»
   const active = store.startTrainingDrillOnPitch('drill_pre_n5');
@@ -306,14 +307,14 @@ test('v3.1 (1, 4, 5, 9) + UI portrait 3-5-2: botón directo Entreno, cronómetro
   renderTrainingModal(modalEl, store);
   const voiceTogglesCount = (modalEl.innerHTML.match(/data-training-voice-toggle/g) || []).length;
   assert.equal(voiceTogglesCount, 1, 'Debe haber exactamente 1 toggle de voz (sin duplicados)');
-  assert.ok(modalEl.innerHTML.includes('← Modos'));
+  assert.ok(modalEl.innerHTML.includes('← Entrenos'));
   assert.ok(modalEl.innerHTML.includes('tr-more-menu'));
   assert.ok(modalEl.innerHTML.includes('>Ejercicios<'));
   assert.ok(modalEl.innerHTML.includes('>Plan<'));
   assert.ok(modalEl.innerHTML.includes('>Asistencia<'));
   assert.equal(modalEl.innerHTML.includes('tr-rec-banner'), false, 'Sin banner amarillo grande de recomendación');
   assert.ok(modalEl.innerHTML.includes('tr-drill-list'), 'Lista de ejercicios en 1 columna');
-  assert.ok(modalEl.innerHTML.includes('Ir a Partido') || modalEl.innerHTML.includes('Volver al partido'));
+  assert.ok(modalEl.innerHTML.includes('Volver a Entrenos') || modalEl.innerHTML.includes('Volver al ejecutor'));
   assert.ok(modalEl.innerHTML.includes('Cargar en campo'));
 
   const prevMatchVoiceMode = store.state.voice.mode;

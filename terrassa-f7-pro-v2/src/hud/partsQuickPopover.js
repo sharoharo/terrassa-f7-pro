@@ -220,9 +220,6 @@ export function renderPartsQuickPopover(container, store) {
             <button type="button" class="pq-link-btn" data-action="locker:open">
               ${icon('present', 'hud-ico-2xs')}<span>Charla vestuario</span>
             </button>
-            <button type="button" class="pq-link-btn is-secondary" data-action="training:open">
-              ${icon('cone', 'hud-ico-2xs')}<span>Entreno</span>
-            </button>
             <button type="button" class="pq-link-btn is-secondary" data-action="drawer:callup">
               ${icon('squad', 'hud-ico-2xs')}<span>Convocatoria</span>
             </button>
@@ -249,9 +246,6 @@ export function renderPartsQuickPopover(container, store) {
           <div class="pq-next-links">
             <button type="button" class="pq-link-btn" data-action="locker:open">
               ${icon('present', 'hud-ico-2xs')}<span>Charla vestuario</span>
-            </button>
-            <button type="button" class="pq-link-btn is-secondary" data-action="training:open">
-              ${icon('cone', 'hud-ico-2xs')}<span>Entreno</span>
             </button>
             <button type="button" class="pq-link-btn is-secondary" data-action="drawer:callup">
               ${icon('squad', 'hud-ico-2xs')}<span>Convocatoria</span>
